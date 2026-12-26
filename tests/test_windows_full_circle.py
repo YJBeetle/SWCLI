@@ -163,6 +163,26 @@ class FullCircleHostTests(unittest.TestCase):
         self.doc.ClearSelection2.assert_not_called()
         self.assertIs(self.chosen[-1][1], self.hole)
 
+    def test_selected_creation_is_proven_before_cleanup(self):
+        def selected(definition):
+            self.chosen[:] = [(0, self.feature)]
+            return self.create(definition)
+        self.manager.CreateFeature.side_effect = selected
+        result, _ = self.write()
+        self.assertTrue(result["ok"], result)
+        self.doc.ClearSelection2.assert_called_once_with(True)
+
+    def test_other_pattern_after_creation_is_preserved(self):
+        def replaced(definition):
+            self.chosen[:] = [(0, NS(GetTypeName2="CirPattern"))]
+            return self.create(definition)
+        self.manager.CreateFeature.side_effect = replaced
+        result, _ = self.write()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["mutation"]["creation_returned"])
+        self.doc.ClearSelection2.assert_not_called()
+        self.doc.ForceRebuild3.assert_not_called()
+
     def test_consumed_selection(self):
         def consume(definition):
             self.chosen.clear()

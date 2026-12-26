@@ -123,16 +123,24 @@ def _selected(app, document, initial, selection, face, seed):
     _check(_guard(app, document, initial) == initial, "part changed during selection")
 
 
-def _clear_owned(app, document, initial, selection, face, seed, acquired):
+def _clear_owned(app, document, initial, selection, face, seed, acquired, feature):
     # A failed second selection may leave just the axis. After creation
     # the host may already have consumed both selections.
     count = _count(selection)
     if count == 0:
         return
-    _check(count == acquired, "selection ownership changed")
+    _check(0 < count <= acquired, f"selection ownership changed (count={count})")
     _guard(app, document, initial)
     if count == 1:
-        _axis_only(app, selection, face)
+        mark = _integer(selection.GetSelectedObjectMark(1), "selection mark")
+        if mark == 1:
+            _axis_only(app, selection, face)
+        elif mark == 4 and acquired == 2:
+            _match(app, selection.GetSelectedObject6(1, 4), seed, "remaining seed")
+        else:
+            _check(mark == 0 and feature is not None and get(feature, "GetTypeName2") == "CirPattern",
+                   f"unexpected remaining selection mark {mark}")
+            _match(app, selection.GetSelectedObject6(1, 0), feature, "new pattern")
     else:
         _marked_pair(app, selection, face, seed)
     _check(_count(selection) == count, "selection changed before cleanup")
@@ -168,7 +176,7 @@ def create_full_circle(*, app, document, binding, seed, total_instances, capture
         owned = True
         acquired = 0
         with _cleanup(result, "ClearSelection2", lambda: _clear_owned(
-                app, document, initial, selection, binding.face, seed, acquired)):
+                app, document, initial, selection, binding.face, seed, acquired, feature)):
             _check(binding.face.Select4(True, mark) is True, "axis selection failed")
             acquired = 1
             _axis_only(app, selection, binding.face)
