@@ -61,3 +61,15 @@ while True:
 - `body_face_counts` 和 `total_face_count` 为未过滤的数量。`offset` 是本页之前已访问的面数，`visited_count` 包括未匹配的面。`body_index` 和体内的 `face_index` 从零开始，仅对这次遍历有效。页内返回近似面积与解析曲面参数，不提供编辑句柄。跨页结束也不能将位置当作持久引用。
 - 续读只需 `cursor`，沿用首个请求的大小和过滤条件。每次取走一个续读凭据。每个打开的文档最多保留四条未完成遍历，超出时淘汰最早保留的一条。重启、关闭、换配置、修改、更新戳变化或续读失败后应重新开始，不能拼接新旧页面。
 - 宿主沿 [SOLIDWORKS 的逐面遍历接口](https://help.solidworks.com/2025/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IBody2~EnumFaces.html) 前进，核对实体身份、面数、归属、持久引用回读和跨页衔接。重复的引用摘要只用于拒绝。每个实体结束时核对链尾和面数。单页成功不保证其余面的完整性，不能代替需要全量双向身份核验的写入检查。
+
+### 跨客户端续读实测
+
+`fede5c17`，Windows x64、SOLIDWORKS 2025 SP5。[验证脚本](../../scripts/ci/verify_surface_pages.py)在同一会话中用 CLI 读取首页，MCP 标准流读取第二页，SDK 读取剩余页。各次请求均核对请求 ID、文档状态、过滤条件和访问位置。
+
+| 只读副本 | 每页访问面数 | 每页返回面数 | 核对结果 |
+| --- | --- | --- | --- |
+| 128 面台阶件 | 37、37、37、17 | 37、37、37、17 | 覆盖全部 128 个位置，链尾与原生面数一致 |
+| 六孔支架，筛选圆柱面 | 4、4、4 | 0、2、4 | 空页后继续读取，六个圆柱面的参数和面积与完整读取一致 |
+| 双实体放样件 | 2、2、2、1 | 2、2、2、1 | 跨实体读取，七个面的参数和面积与完整读取一致 |
+
+三份原件及副本的 SHA-256 均保持不变，CLI、MCP、工作进程、CAD 和计划任务正常退出。候选 wheel SHA-256 为 `71cac34dafb850e7c2db231712dd880edd4b7a666d14e37126addb3c8631bd0e`，原始证据包 SHA-256 为 `eabfcf6a4c40173476bd4b828679dee3f7638361a07f9e643e9cf6fae0758bf2`。129 至 1001 面由[模拟测试](../../tests/test_surface_page.py)覆盖，未实测千面件耗时。
