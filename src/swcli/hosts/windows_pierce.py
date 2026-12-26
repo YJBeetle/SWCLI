@@ -94,7 +94,10 @@ def verify_pair(profiles, doc, relation, definitions, inputs, refs):
     current, xy = target.resolve(roles[0])
     if inputs is None:
         original = current
-        refs = bind_inputs(app, doc, target, {(0, 2, key): original})
+        try:
+            refs = bind_inputs(app, doc, target, {(0, 2, key): original})
+        except Exception as exc:
+            raise ValueError(f"pierce graph point binding at {roles[0]}: {exc}") from exc
     else:
         # Keep the pre-write input as the anchor even when querying its
         # segment after AddRelation now returns a different point wrapper.
@@ -102,13 +105,17 @@ def verify_pair(profiles, doc, relation, definitions, inputs, refs):
         require(refs is not None, "missing pierce input binding")
         if not _identity(app, current, original):
             _verify_point(app, ext, target, key, original, current, refs)
-    for wrapper in (point, pair[0]):
-        _identity(app, wrapper, original)  # Reject unsupported or asymmetric comparisons.
-        _verify_point(app, ext, target, key, original, wrapper, refs)
+    for source, wrapper in (("GetDefinitionEntities2", point), ("GetEntities", pair[0])):
+        try:
+            _identity(app, wrapper, original)  # Reject unsupported or asymmetric comparisons.
+            _verify_point(app, ext, target, key, original, wrapper, refs)
+        except Exception as exc:
+            raise ValueError(f"pierce {source} point at {roles[0]}: {exc}") from exc
 
     internal = pair[-1]
     require(point_key(app, target.sketch, internal) not in target.points
-            and not _identity(app, internal, original) and not _identity(app, internal, pair[0]),
+            and all(not _identity(app, internal, obj)
+                    for obj in (original, current, refs.points[key].anchor, point, pair[0])),
             "internal pierce point aliases a sketch point")
     xyz = tuple(read(internal, name) for name in "XYZ")
     require(all(type(v) in (int, float) for v in xyz)
