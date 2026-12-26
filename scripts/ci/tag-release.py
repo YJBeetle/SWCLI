@@ -44,6 +44,10 @@ def source_version(source):
     return values[0]
 
 
+def is_prerelease(version):
+    return bool(re.search(r"(?:a|b|rc)[0-9]+|\.dev[0-9]+", version.split("+", 1)[0]))
+
+
 def validate_tag(root, env):
     require(env.get("GITHUB_REPOSITORY") == REPOSITORY, "Only the upstream repository can publish")
     require(env.get("GITHUB_EVENT_NAME") == "push", "Publication requires a tag push")
@@ -58,7 +62,7 @@ def validate_tag(root, env):
     require(source_version(git(root, "show", commit + ":src/swcli/__init__.py")) == version,
             "Tag version differs from source version")
     return {"tag": "v" + version, "version": version, "commit": commit,
-            "prerelease": bool(re.search(r"(?:a|b|rc)[0-9]+|\.dev[0-9]+", version.split("+", 1)[0]))}
+            "prerelease": is_prerelease(version)}
 
 
 def read_json(path):

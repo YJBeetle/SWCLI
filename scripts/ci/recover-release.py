@@ -29,6 +29,11 @@ def load_publisher(path):
     return module
 
 
+# Interpret versions using the current tag policy, even when recovering an
+# older commit whose publisher only supplies the original verification logic.
+POLICY = load_publisher(Path(__file__).with_name("tag-release.py"))
+
+
 def source_context(api, run_id, *, allow_running=False, main_tag=None):
     require(re.fullmatch(r"[1-9][0-9]*", str(run_id)), "Invalid original run ID")
     run_id = str(run_id)
@@ -41,7 +46,6 @@ def source_context(api, run_id, *, allow_running=False, main_tag=None):
                 and run.get("status") in (("completed", "in_progress") if allow_running else ("completed",)),
                 "Original tag workflow is not complete/trusted")
         tag = run.get("head_branch", "")
-        require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?", tag), "Original run is not a version tag")
         required = JOBS
     else:
         # Only first attempts: a partial rerun can inherit a distribution from another attempt.
@@ -52,6 +56,8 @@ def source_context(api, run_id, *, allow_running=False, main_tag=None):
                 "Not a successful first-attempt main candidate for this commit")
         tag = main_tag["tag"]
         required = JOBS[1:]
+    require(isinstance(tag, str) and tag.startswith("v") and POLICY.VERSION.fullmatch(tag[1:]),
+            "Original run is not a version tag")
     require(re.fullmatch(r"[0-9a-f]{40}", commit), "Invalid original source SHA")
     jobs = api.api("actions/runs/" + run_id + "/jobs?filter=latest&per_page=100")["jobs"]
     for name in required:
@@ -129,7 +135,7 @@ def publish_original(context, root, dist, evidence, output, api, env):
     run_url = "https://github.com/" + REPOSITORY + "/actions/runs/"
     proof = {"schema_version": 1, "repository": REPOSITORY, "tag": context["tag"],
         "version": context["version"], "commit": context["commit"],
-        "prerelease": bool(re.search(r"(?:a|b|rc)[0-9]+", context["version"])),
+        "prerelease": POLICY.is_prerelease(context["version"]),
         "run_id": context["run_id"], "run_attempt": context["run_attempt"],
         "source_workflow_attempt": context["workflow_attempt"],
         "run_url": run_url + context["run_id"],
@@ -155,8 +161,7 @@ def main():
     for name in ("root", "dist", "evidence", "output"):
         parser.add_argument("--" + name, type=Path)
     args = parser.parse_args()
-    current = load_publisher(Path(__file__).with_name("tag-release.py"))
-    api = current.GitHub()
+    api = POLICY.GitHub()
     if args.mode == "inspect":
         context = source_context(api, args.source_run)
         args.context.write_text(json.dumps(context, indent=2) + "\n", encoding="utf-8")
