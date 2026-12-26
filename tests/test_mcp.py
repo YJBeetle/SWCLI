@@ -331,6 +331,9 @@ class MCPStdioIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     payload=response(request["request_id"],result=health())
                 elif operation=="daemon.shutdown":
                     state["running"]=False;payload=response(request["request_id"],result={"stopping":True})
+                elif operation=="document.list":
+                    payload=response(request["request_id"],result=dict(ok=True, action=operation,
+                        session_id=request["session_id"], current_document_id=None, documents=[], count=0))
                 elif operation=="document.save":
                     payload=response(request["request_id"],success=False,result=None,error={"code":"UpdateStampConflict","message":"changed"})
                 else:
@@ -400,6 +403,7 @@ class MCPStdioIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     capabilities=await session.call_tool("capabilities",{"operation":"document.summary"})
                     self.assertEqual(capabilities.structuredContent["result"]["echo"]["parameters"],{"include_schemas":False,"operation":"document.summary"})
                     result=await session.call_tool("execute",{"operation":"document.list","parameters":{},"request_id":"once"})
+                    self.assertFalse(result.isError)
                     self.assertEqual(result.structuredContent["request_id"],"once")
                     self.assertEqual(json.loads(result.content[0].text),result.structuredContent)
                     refused=await session.call_tool("execute",{"operation":"document.save","parameters":{}})
@@ -426,6 +430,6 @@ class MCPStdioIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         await first.initialize()
                         one=await first.call_tool("execute",{"operation":"document.list","parameters":{}})
                         two=await second.call_tool("execute",{"operation":"document.list","parameters":{}})
-                        self.assertNotEqual(one.structuredContent["result"]["echo"]["session_id"],two.structuredContent["result"]["echo"]["session_id"])
+                        self.assertNotEqual(one.structuredContent["result"]["session_id"],two.structuredContent["result"]["session_id"])
                 self.assertFalse((await second.call_tool("status",{})).isError)
         self.assertNotIn("daemon.shutdown",[r["operation"] for r in captured])

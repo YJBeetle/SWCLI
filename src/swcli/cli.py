@@ -44,13 +44,23 @@ from .document_display_options import DISPLAY_FIELDS
 from .document_drafting_standard import NAMED_DRAFTING_STANDARDS
 from .document_preferences_schemas import validate_document_preference_request
 from .document_tables import HOLE_TABLE_FIELDS, TABLE_FIELDS
-from .daemon.client import DEFAULT_ENDPOINT, call_daemon
+from .daemon.client import (
+    DEFAULT_ENDPOINT, InvalidActionReply, call_checked_daemon as call_daemon,
+    check_action_status, validate_selectors,
+)
 from .daemon.main import (
     configure_parser as configure_daemon_parser,
     is_local_daemon_unreachable_error,
     is_local_endpoint,
     run as run_daemon_command,
 )
+
+
+def _lease_seconds(text: str) -> float:
+    seconds = float(text)
+    if not isfinite(seconds) or not 1 <= seconds <= 3600:
+        raise argparse.ArgumentTypeError("lease duration must be between 1 and 3600 seconds")
+    return int(seconds) if seconds.is_integer() else seconds
 
 
 def _polygon_vertices(text):
@@ -178,7 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--session",
-        default=os.environ.get("SWCLI_SESSION_ID"),
+        default=os.environ.get("SWCLI_SESSION_ID") or None,
         help="daemon-side current-document session (default: shared default session)",
     )
     parser.add_argument(
@@ -492,7 +502,7 @@ def build_parser() -> argparse.ArgumentParser:
         "acquire", help="acquire or renew this session's document lease"
     )
     add_document_target(lease_acquire_parser)
-    lease_acquire_parser.add_argument("--ttl-seconds", type=int, default=60)
+    lease_acquire_parser.add_argument("--ttl-seconds", type=_lease_seconds, default=60)
     lease_acquire_parser.add_argument("--json", action="store_true", dest="as_json")
     lease_status_parser = lease_commands.add_parser(
         "status", help="inspect the selected document lease"
@@ -503,7 +513,7 @@ def build_parser() -> argparse.ArgumentParser:
         "renew", help="renew a lease owned by this session"
     )
     lease_renew_parser.add_argument("lease_id")
-    lease_renew_parser.add_argument("--ttl-seconds", type=int, default=60)
+    lease_renew_parser.add_argument("--ttl-seconds", type=_lease_seconds, default=60)
     lease_renew_parser.add_argument("--json", action="store_true", dest="as_json")
     lease_release_parser = lease_commands.add_parser(
         "release", help="release a lease owned by this session"
@@ -1430,7 +1440,8 @@ def build_parser() -> argparse.ArgumentParser:
             add_lease_token(candidate, required=True)
         else:
             candidate.add_argument("--references", type=_feature_references, help="original pattern/seed/direction references as a JSON object")
-            add_document_selector(candidate)
+            add_document_target(candidate, required=True)
+            candidate.set_defaults(expected_update_stamp=None)
         candidate.add_argument("--json", action="store_true", dest="as_json")
     pattern_parser = feature_commands.add_parser(
         "linear-pattern", help="pattern the verified blind cut at 6, 8, 10 or 12 mm pitch along +X (3 total)")
@@ -1898,6 +1909,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     _configure_output()
     parser = build_parser()
     args = parser.parse_args(argv)
+    try:
+        validate_selectors(args.session, getattr(args, "document_id", None))
+    except ValueError as exc:
+        parser.error(str(exc))
 
     if args.command == "update":
         from .updater import run
@@ -1983,6 +1998,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 expected_update_stamp=expected_update_stamp,
                 lease_id=lease_id,
             )
+        except InvalidActionReply as exc:
+            payload = _invalid_reply(operation, request_id, exc)
         except Exception as exc:
             error_type = type(exc).__name__
             error_message = str(exc)
@@ -2425,21 +2442,26 @@ def _capabilities_mismatch(payload: Any, *, include_schemas: bool = True) -> Opt
     return None
 
 
+def _invalid_reply(operation, request_id, exc):
+    return dict(ok=False, action=operation, request_id=request_id, outcome_unknown=True,
+                error=dict(type="ProtocolError", message=str(exc)), **exc.details)
+
+
 def _typed_payload(operation: str, response: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        check_action_status(operation, response)
+    except InvalidActionReply as exc:
+        return _invalid_reply(operation, response.get("request_id"), exc)
     result = response.get("result")
-    if isinstance(result, dict):
+    if isinstance(result, dict) and type(result.get("ok")) is bool:
         payload = dict(result)
+        payload.setdefault("action", operation)
     else:
-        payload = {
-            "ok": False,
-            "action": operation,
-            "error": {
-                "type": (response.get("error") or {}).get("code", "DaemonError"),
-                "message": (response.get("error") or {}).get(
-                    "message", "daemon request failed"
-                ),
-            },
-        }
+        payload = {"ok": False, "action": operation}
+    if not payload["ok"] and not payload.get("error"):
+        error = response.get("error") or {}
+        payload["error"] = dict(type=error.get("code", "DaemonError"),
+                                message=error.get("message", "daemon request failed"))
     if response.get("request_id"):
         payload["request_id"] = response["request_id"]
     if response.get("replayed") is True:

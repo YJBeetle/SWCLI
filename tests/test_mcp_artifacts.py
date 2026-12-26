@@ -205,7 +205,16 @@ class SDKArtifactTests(unittest.IsolatedAsyncioTestCase):
                     value = {"operation_schemas": {op: {"properties": {"include_content": {"type": "boolean"}}}}}
                 else:
                     image = request["operation"] == "document.render"
-                    value = {"ok": True, "artifact": artifact(bitmap() if image else b"%PDF-1.7\nfixture", image)}
+                    value = dict(ok=True, action=request["operation"], api_saved=True,
+                                 output=request["parameters"]["output"],
+                                 artifact=artifact(bitmap() if image else b"%PDF-1.7\nfixture", image))
+                    if image:
+                        size = dict(width=2, height=2, unit="pixel")
+                        value.update(requested_size=size, actual_size=size, fit=True,
+                                     view=dict(name="front", standard_id=1),
+                                     document=dict(title="Plate", path="", type=1, modified=False, update_stamp=1))
+                    else:
+                        value.update(save_errors=0, save_warnings=0)
                 self.wfile.write(json.dumps(response(value, request["request_id"])).encode() + b"\n")
         daemon = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=daemon.serve_forever, daemon=True).start()

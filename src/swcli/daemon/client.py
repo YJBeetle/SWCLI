@@ -27,6 +27,13 @@ def parse_endpoint(endpoint: str) -> Tuple[str, int]:
     return host, port
 
 
+def validate_selectors(session_id: Optional[str], document_id: Optional[str]) -> None:
+    """Only omission may select the default session or its current document."""
+    for name, value in (("session_id", session_id), ("document_id", document_id)):
+        if value is not None and (not isinstance(value, str) or not value):
+            raise ValueError(f"{name} must be a nonempty string when specified")
+
+
 def call_daemon(
     operation: str,
     parameters: Optional[Dict[str, Any]] = None,
@@ -43,6 +50,7 @@ def call_daemon(
 ) -> Dict[str, Any]:
     """Submit one typed operation to swclid and return its protocol response."""
 
+    validate_selectors(session_id, document_id)
     timeout_seconds = validate_timeout(
         timeout_seconds, name="request timeout", margin=10
     )
@@ -69,9 +77,9 @@ def call_daemon(
         "parameters": parameters or {},
         "timeout_ms": max(1, int(timeout_seconds * 1000)),
     }
-    if session_id:
+    if session_id is not None:
         request["session_id"] = session_id
-    if document_id:
+    if document_id is not None:
         request["document_id"] = document_id
     if expected_update_stamp is not None:
         request["expected_update_stamp"] = expected_update_stamp
@@ -117,4 +125,58 @@ def call_daemon(
             f"(expected {request['request_id']!r}, "
             f"received {response.get('request_id')!r})"
         )
+    return response
+
+
+class InvalidActionReply(ValueError):
+    """Do not promote an unverified result to a successful write receipt."""
+
+    def __init__(self, operation, response, message):
+        super().__init__(f"{operation}: {message}")
+        self.details = {}
+        if isinstance(response, dict):
+            if "error" in response:
+                self.details["daemon_error"] = response["error"]
+            result = response.get("result")
+            # A contradictory acknowledgment can still describe an actual write.
+            # Never project another operation's fields as the requested result.
+            if (response.get("success") is False and isinstance(result, dict)
+                    and result.get("action") == operation and result.get("ok") is True):
+                self.details["unverified_result"] = result
+
+
+def check_action_status(operation, response):
+    """Check the action before flattening a CLI reply or forwarding it to MCP."""
+    result = response.get("result")
+    if not isinstance(result, dict):
+        return
+    if "action" in result and result["action"] != operation:
+        raise InvalidActionReply(operation, response, "result action differs from request")
+    if result.get("ok") is True and response.get("success") is not True:
+        raise InvalidActionReply(operation, response, "failed response contains a successful result")
+
+
+def call_checked_daemon(operation: str, *args, **kwargs) -> Dict[str, Any]:
+    """Validate ordinary action receipts for CLI and MCP at the wire boundary.
+
+    The SDK performs its own checks and retains the raw envelope on ProtocolError.
+    Control calls and request-bound contracts use their dedicated validators.
+    """
+    response = call_daemon(operation, *args, **kwargs)
+    # Failure receipts can include partial native observations, which need
+    # not satisfy a success schema. The presenters still check their status.
+    if response.get("success") is False or operation.startswith(("daemon.", "workspace.")):
+        return response
+    from ..operation_schemas import OPERATION_CATALOG
+    from ..reply_contracts import CONTRACTS
+    if operation not in OPERATION_CATALOG or operation in CONTRACTS:
+        return response
+    from jsonschema import Draft202012Validator, ValidationError
+    from ..protocol import load_schema
+    from ..result_schemas import validate_operation_result
+    try:
+        Draft202012Validator(load_schema("response")).validate(response)
+        validate_operation_result(operation, response["result"])
+    except (ValidationError, ValueError, TypeError, KeyError, OverflowError, RuntimeError) as exc:
+        raise InvalidActionReply(operation, response, "invalid daemon receipt") from exc
     return response
