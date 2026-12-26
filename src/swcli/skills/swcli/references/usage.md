@@ -13,6 +13,16 @@ requires a single disk with one offset axial hole and sets equal spacing over a 
 Use `feature.circular-pattern` for the supported straight-edge pitch combinations.
 If the write outcome is uncertain, inspect the part before any further edits.
 
+If available, use `feature.set-circle-count` once after explicitly saving the
+new pattern in the original session and lease. Pass the registered pattern ID,
+`--expected-instances` and `--total-instances` including the seed, plus the
+same document, stamp and lease flags. Selection access consumes the edit.
+Refresh geometry IDs and explicitly save the result if required.
+
+For `document.verify-loft-scope`, read `loft_scope.guides` in native order for
+two guides. Check each guide's intersections with every section. Single-guide
+results retain `guide` and optional `guide_intersections`. Refresh the stamp after access.
+
 ## Choose a workflow
 
 Read the relevant section rather than the entire guide:

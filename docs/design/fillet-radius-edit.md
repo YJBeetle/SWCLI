@@ -153,3 +153,9 @@ python -IB scripts/ci/verify-public-fillet-radius.py --expected-head FULL_CANDID
 - [IEdge.GetClosestPointOn](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IEdge~GetClosestPointOn.html)：五元素结果，第五项未使用。
 
 待 Codex：核 mode getter/返回封送及回滚前后戳；验证 source 引用跨创建/回滚存活；完整三路原始调用与负控；补完整新进程只读重开和错误路径访问所有权；复核证据后再决定整合。开发对话未触碰 VM/SSH/CAD、未原生派发、未合 main、未发布或清理。
+
+## 双边同半径原生试验
+
+SOLIDWORKS 2025 SP5 x64。在 40 × 30 × 10 mm 长方体上选取两条沿 Z 的对角棱，在同一特征中创建 R2 圆角，保存特征、两条边及四张支撑面的引用。首轮编辑驱动在打开零件前误读任务退出码路径，CAD 正常退出，任务退出 1。改由外层核对归档退出码后，在新副本上单次提交 R0.2，另起进程只读重开。两处圆角均通过核验，体积 11999.82831853 mm³，表面积 3798.24884901 mm²，12 个相切采样通过。编辑及重开进程和任务均正常退出，重开前后 SHA-256 为 `76057f2f78693764f89d784a0cd8ba522ac5bedc31c4bf6a3ab72ab2334e5966`。
+
+本试验直接使用原生接口。公开改径仍限单边，未覆盖边集合增删或切线传播。

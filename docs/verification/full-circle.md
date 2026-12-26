@@ -52,7 +52,7 @@ reply = client.feature.full_circle_pattern(
 
 ## 已有整周阵列原位改数（原生试验）
 
-`1304d61b` 的 [edit_count](../../scripts/ci/verify_full_circle.py) 在 SOLIDWORKS 33.5.0 上验证以下两例。原件来自上述公开 SDK 创建，编辑只在同字节副本上执行。当前公开操作仍只支持创建。
+`1304d61b` 的 [edit_count](../../scripts/ci/verify_full_circle.py) 在 SOLIDWORKS 33.5.0 上验证以下两例。原件来自上述公开 SDK 创建，编辑只在同字节副本上执行。这两次改数均为原生试验。
 
 | 实例数 | 面数 | 编辑前体积（mm³） | 保存重开体积（mm³） |
 | --- | --- | ---: | ---: |
@@ -68,4 +68,24 @@ reply = client.feature.full_circle_pattern(
 | 20 → 24 | `ba7b769461cbf188b2be866ba27683490074deb5201cd133d08d6e1bc8c423e0` | `6eff6cc542348a41d234c2048a7f2a26f53a61107a3c6380ddb594f2d80810dc` |
 | 30 → 17 | `27354f3d43c9c9617e07ff6277cda9f34a951332d4871c5aebd4f06975ac49f1` | `ebd9e58816cd5d8acdb4d3f8639e43600aa99ef1c128baf2f1bb4c07fe31821b` |
 
-公开编辑还需将身份、旧实例数、文档、更新戳和租约绑定到请求，并在可能已写入时阻止自动重试。未覆盖任意轴、多种子或已有跳过项。
+未覆盖任意轴、多种子或已有跳过项。
+
+## 创建会话内改数（开发版）
+
+使用 `feature.full-circle-pattern` 返回的阵列特征 ID。先显式保存基线，保持原创建会话、活动文档、租约及更新戳，确认文档未修改。新旧总数均包含种子，必须不同且在 2 至 60 之间。以下调用任选其一。
+
+```sh
+swcli feature set-circle-count "$pattern" --expected-instances 20 --total-instances 24 \
+  --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
+```
+
+```python
+reply = client.feature.set_circle_count(
+    feature_id=pattern, expected_instances=20, total_instances=24,
+    document_id=doc, expected_update_stamp=stamp, lease_id=lease,
+)
+```
+
+进入选择访问就消耗单次编辑资格。若失败，先读回文档和修改状态，避免自动重试。成功后刷新几何引用，按需显式保存。重开后无法复用编辑资格。
+
+SOLIDWORKS 2025 SP5 x64、`8d836cd2` 公开 SDK 实测，旧值误填 19 与目标 60 导致孔相交均在访问选择前拒绝，更新戳保持 166。20→24 提交成功，戳变为 193。显式保存后由独立原生进程只读重开，实测 27 面、体积 26577.87384937 mm³，文件 SHA-256 保持 `489dd3a6a4ed26db44b6c464e20270370f0c235f954a1dbbf942f7f953461b5e`。CLI 和 MCP 仅验证参数转发。

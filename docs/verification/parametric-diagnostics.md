@@ -184,7 +184,7 @@ phaseproduct01 通过宿主操作入口验证新增诊断。仅当作用实体�
 
 ## 三截面双引导线原生试验
 
-在 `046c44bb` 的[制样脚本](../../scripts/ci/make_loft_three_sections.py)中显式传入 `dual_guides=True`。默认仍创建单引导线样件。Windows x64、SOLIDWORKS 33.5.0 独立实例各完成一次创建保存和只读重开。这里的切除和定义核验直接调用原生接口，公开 `document.verify-loft-scope` 仍限单引导线。
+在 `046c44bb` 的[制样脚本](../../scripts/ci/make_loft_three_sections.py)中显式传入 `dual_guides=True`。默认仍创建单引导线样件。Windows x64、SOLIDWORKS 33.5.0 独立实例各完成一次创建保存和只读重开。这里的切除和定义核验直接调用原生接口，当时的公开核验仅支持单引导线。
 
 三个平行圆截面在 Y=0、15、30 mm，半径 0.7 mm。两条独立三维方程引导线在相对两侧穿过圆周。实测交点如下，Z 均为 0 mm。
 
@@ -201,3 +201,9 @@ phaseproduct01 通过宿主操作入口验证新增诊断。仅当作用实体�
 - 重开时更新戳 181，释放选择访问后为 183，修改标志始终为假。对后续操作应刷新更新戳和几何引用。原件和副本的 SHA-256 均为 `14900c51e7d667be100b54298272aa7c4d5f96522db1ff0f9609f6b195d36a80`，两次执行均正常退出。
 
 创建记录 SHA-256 为 `41a21ac431fed3568856f5c5376c80d31bf7d173f547bd684022d81bf2cd494f`，重开记录为 `05891c74119edb8d47aeae5a9fe6118f26b732109dea0048a3b92a18f45f2c9c`。
+
+### 双引导线 SDK 核验（开发版）
+
+`document.verify-loft-scope` 沿用原请求。单线沿用 `guide` 和可选的 `guide_intersections`，双线从 `loft_scope.guides` 按原生顺序读每条线的 `name` 和 `intersections`，每条线分别核对全部截面。
+
+`8d836cd2` 在上述三截面双实体保存件的只读副本上经公开 SDK 验证。错误目标被拒绝，重新获取快照后正确目标通过，两条线各返回三个交点，最终更新戳 185，文件摘要未变。此操作会访问并释放选择，后续应刷新引用。未修改放样定义，未验证多线创建或范围修复。
