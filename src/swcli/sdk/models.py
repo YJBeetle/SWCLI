@@ -4376,6 +4376,66 @@ class SketchSetPitchResult(_SketchSetPitchResultRequired, total=False):
     centers_mm: List[List[float]]
 
 
+class _SketchEditSegmentParametersRequired(TypedDict):
+    sketch_id: str
+    mode: Literal['add-line', 'add-arc', 'add-circle', 'delete', 'set-construction']
+
+
+class SketchEditSegmentParameters(_SketchEditSegmentParametersRequired, total=False):
+    segment_id: str
+    construction: bool
+    start_mm: List[float]
+    end_mm: List[float]
+    center_mm: List[float]
+    radius_mm: float
+    rotation: Literal[-1, 1]
+
+
+class _SketchEditSegmentResultInputRequired(TypedDict):
+    sketch_id: str
+    mode: Literal['add-line', 'add-arc', 'add-circle', 'delete', 'set-construction']
+
+
+class SketchEditSegmentResultInput(_SketchEditSegmentResultInputRequired, total=False):
+    segment_id: str
+    construction: bool
+    start_mm: List[float]
+    end_mm: List[float]
+    center_mm: List[float]
+    radius_mm: float
+    rotation: Literal[-1, 1]
+
+
+class _SketchEditSegmentResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.edit-segment']
+    input: SketchEditSegmentResultInput
+    attempted: bool
+    write_attempted: bool
+    write_returned: bool
+    may_have_changed: bool
+    rebuilt: bool
+    cleanup_errors: List[str]
+    before_update_stamp: int
+
+
+class SketchEditSegmentResult(_SketchEditSegmentResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    final_update_stamp: int
+    ordinary_update_stamp: int
+    force_rebuild_attempted: Literal[True]
+    force_rebuilt: bool
+    before_count: int
+    after_count: int
+    verified_others: int
+    constraint_status: Literal[2, 3]
+    new_segment_id: str
+    construction: bool
+
+
 class _SketchLinkDiameterParametersRequired(TypedDict):
     sketch_id: str
     mode: Literal['create', 'set']
@@ -4570,6 +4630,7 @@ class SketchInspectParameters(_SketchInspectParametersRequired, total=False):
     references: bool
     circle_relations: bool
     material_profiles: bool
+    segment_references: bool
     element_id: str
 
 
@@ -4593,13 +4654,13 @@ class SketchInspectResultSegmentsItemGeometryVariant3(_SketchInspectResultSegmen
 
 class _SketchInspectResultSegmentsItemReferencesRequired(TypedDict):
     segment: str
-    contour: str
 
 
 class SketchInspectResultSegmentsItemReferences(_SketchInspectResultSegmentsItemReferencesRequired, total=False):
     start: str
     end: str
     center: str
+    contour: str
 
 
 class _SketchInspectResultSegmentsItemRequired(TypedDict):
@@ -4658,6 +4719,7 @@ class SketchInspectResult(_SketchInspectResultRequired, total=False):
     segment_count: int
     profile_segment_count: int
     geometry_complete: bool
+    segment_references: Literal[True]
     matched_element_id: str
     material_profiles: List[SketchInspectResultMaterialProfilesItem]
     circle_relations: List[Union[SketchInspectResultCircleRelationsItemVariant1, SketchInspectResultCircleRelationsItemVariant2]]

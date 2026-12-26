@@ -941,6 +941,8 @@ def build_parser() -> argparse.ArgumentParser:
                                        help="include read-only IDs for closed line/arc profiles")
     sketch_inspect_parser.add_argument("--circle-relations", action="store_true",
                                        help="include references, equal-radius pairs and diameter dimensions")
+    sketch_inspect_parser.add_argument("--segment-references", action="store_true",
+                                       help="include segment and point IDs for open and construction geometry")
     sketch_inspect_parser.add_argument("--material-profiles", action="store_true",
                                        help="include references and group closed line/arc outlines with their round holes")
     sketch_inspect_parser.add_argument("--element-id", help="resolve a sketch element at the original update stamp")
@@ -1042,6 +1044,19 @@ def build_parser() -> argparse.ArgumentParser:
         add_document_selector(pitch, require_stamp=True, require_id=True)
         add_lease_token(pitch, required=True)
         pitch.add_argument("--json", action="store_true", dest="as_json")
+    from .segment_edit import ACTIONS
+    segment = sketch_commands.add_parser("edit-segment", help="edit one free sketch segment in local millimeters")
+    segment.add_argument("sketch_id")
+    segment.add_argument("--mode", choices=ACTIONS, required=True)
+    segment.add_argument("--segment-id", help="segment ID from sketch inspect --segment-references")
+    for point in ("start", "end", "center"):
+        segment.add_argument("--" + point + "-mm", nargs=2, type=float, metavar=("X", "Y"))
+    segment.add_argument("--radius-mm", type=float)
+    segment.add_argument("--rotation", type=int, choices=(-1, 1), help="arc sense, 1 counterclockwise")
+    segment.add_argument("--construction", action=argparse.BooleanOptionalAction, default=None)
+    add_document_selector(segment, require_stamp=True, require_id=True)
+    add_lease_token(segment, required=True)
+    segment.add_argument("--json", action="store_true", dest="as_json")
     link = sketch_commands.add_parser("link-diameter", help="link equal circles or update their driving diameter")
     link.add_argument("sketch_id")
     link.add_argument("--mode", choices=("create", "set"), required=True,
@@ -2469,6 +2484,13 @@ def _typed_operation(
         validate_operation_request(operation, params, document_id=args.document_id,
                                    expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
         return (operation, params, args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
+    if args.command == "sketch" and args.sketch_command == "edit-segment":
+        from .operation_schemas import validate_operation_request
+        from .segment_edit import OP, PARAMETERS
+        params = {key: getattr(args, key) for key in PARAMETERS if getattr(args, key) is not None}
+        validate_operation_request(OP, params, document_id=args.document_id,
+                                   expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
+        return (OP, params, args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "sketch" and args.sketch_command == "link-diameter":
         from .operation_schemas import validate_operation_request
         params = dict(sketch_id=args.sketch_id, mode=args.mode, segment_ids=args.segment_ids,
@@ -2558,6 +2580,7 @@ def _typed_operation(
              **({"references": True} if args.references else {}),
              **({"circle_relations": True} if args.circle_relations else {}),
              **({"material_profiles": True} if args.material_profiles else {}),
+             **({"segment_references": True} if args.segment_references else {}),
              **({"element_id": args.element_id} if args.element_id is not None else {})},
             args.as_json,
             args.document_id,

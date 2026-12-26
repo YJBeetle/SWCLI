@@ -105,13 +105,25 @@ def validate_reply(name, response, request):
     Draft202012Validator(load_schema("response")).validate(response)
     if response["request_id"] != request["request_id"]:
         raise ValueError("profile inspection request ID mismatch")
-    if not requested and not (isinstance(result, dict) and "material_profiles" in result):
+    free = params.get("segment_references") is True
+    if free or isinstance(result, dict) and "segment_references" in result:
+        if result is None and not response["success"]:
+            return
+        validate_operation_result(name, result)
+        if (not free or result["ok"] is not response["success"]
+                or result["ok"] != ("segment_references" in result)
+                or result.get("session_id") != request["session_id"]):
+            raise ValueError("segment inspection session or status mismatch")
+        if not result["ok"]:
+            return
+    elif not requested and not (isinstance(result, dict) and "material_profiles" in result):
         if response["success"]:
             validate_operation_result(name, response["result"])
         return
     if result is None:
         return
-    validate_operation_result(name, result)
+    if not free:
+        validate_operation_result(name, result)
     if result["ok"] is not response["success"] or result.get("session_id") != request["session_id"]:
         raise ValueError("profile inspection session or status mismatch")
     if not result["ok"]:
@@ -119,7 +131,7 @@ def validate_reply(name, response, request):
             raise ValueError("failed inspection cannot publish material profiles")
         return
     doc = result["document"]
-    if (not requested or "material_profiles" not in result
+    if ((not free and (not requested or "material_profiles" not in result))
             or result["sketch"]["sketch_id"] != params["sketch_id"]
             or result.get("matched_element_id") != params.get("element_id")
             or ("circle_relations" in result) != params.get("circle_relations", False)
