@@ -682,10 +682,11 @@ try {
         -not $stopped.result.host_already_disconnected) {
         throw "swclid did not stop cleanly after its host disconnected"
     }
-    if (-not $daemon.WaitForExit(30000)) {
-        throw "swclid did not exit within 30 seconds after shutdown"
+    try { Assert-OwnedDaemonExit -Process $daemon -Name "windows-extra" }
+    finally {
+        # Do not send cleanup commands to an already exited daemon on failure.
+        if ($daemon.HasExited) { $started = $false }
     }
-    $started = $false
 
     $ownedStopFinal = Save-LifecycleInventory -Name "owned-stop-final"
     Assert-NoNewLifecycleResources -Before $lifecycleInitial -After $ownedStopFinal -Name "owned-stop"
