@@ -84,6 +84,7 @@ class DimensionEntry:
     dimension: Any
     kind: str
     profile_kind: str
+    distance_binding: Any = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -551,6 +552,7 @@ class DocumentRegistry:
             ("diameter", "circle"),
             ("width", "rectangle"),
             ("height", "rectangle"),
+            ("horizontal-distance", "center-pair"), ("vertical-distance", "center-pair"),
         ):
             raise ValueError("unsupported dimension/profile binding")
         owned = entry.dimensions_by_sketch.get(sketch_id, {})

@@ -1025,6 +1025,21 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(center_fix_parser)
     center_fix_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    from . import sketch_constraints
+    constraint = sketch_commands.add_parser("constrain", help="add, remove or verify a sketch constraint",
+                                            description=sketch_constraints.DESCRIPTION)
+    constraint.add_argument("sketch_id")
+    constraint.add_argument("--mode", choices=sketch_constraints.MODES, required=True)
+    constraint.add_argument("--relation", choices=tuple(sketch_constraints.CODES), required=True)
+    constraint.add_argument("--element-ids", type=_strict_json, required=True, help="ordered JSON array")
+    constraint.add_argument("--guide-sketch-id")
+    constraint.add_argument("--distance-mm", type=float)
+    constraint.add_argument("--bind-driver", action="store_true", default=None,
+                            help="register a single two-center driver for dimension set")
+    constraint.add_argument("--segment-references", action="store_true", help="use open segment reference scope")
+    add_document_selector(constraint, require_stamp=True, require_id=True)
+    add_lease_token(constraint, required=True)
+    constraint.add_argument("--json", action="store_true", dest="as_json")
     for command, help_text in (
         ("set-grid", "edit pitch and diameter, restoring center after each axis; partial writes possible"),
         ("set-pitch", "edit anchored four-hole pitch X then Y without saving"),
@@ -1151,11 +1166,12 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(dimension_inspect_parser)
     dimension_inspect_parser.add_argument("--json", action="store_true", dest="as_json")
     dimension_set_parser = dimension_commands.add_parser(
-        "set", help="set and verify a driving diameter, rectangle width or height"
+        "set", help="set a driving diameter, rectangle width/height or bound hole spacing"
     )
     dimension_set_parser.add_argument("dimension_id")
     dimension_set_parser.add_argument("--value-mm", type=float, required=True)
     anchors = dimension_set_parser.add_mutually_exclusive_group()
+    anchors.add_argument("--from-distance-mm", type=float, help="expected existing bound hole spacing")
     anchors.add_argument("--height-anchor", choices=("center", "bottom", "top"),
                          help="verify the height anchor after solving, without adding constraints")
     anchors.add_argument("--width-anchor", choices=("center", "left", "right"),
@@ -2472,6 +2488,16 @@ def _typed_operation(
             {"sketch_id": args.sketch_id, "diameter_id": args.diameter_id},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "sketch" and args.sketch_command == "constrain":
+        from .operation_schemas import validate_operation_request
+        from . import sketch_constraints
+        params = {k: getattr(args, k) for k in sketch_constraints.PARAMS if getattr(args, k) is not None}
+        if not args.segment_references:
+            params.pop("segment_references")
+        validate_operation_request(sketch_constraints.OP, params, document_id=args.document_id,
+                                   expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
+        return (sketch_constraints.OP, params, args.as_json, args.document_id,
+                args.expected_update_stamp, args.lease_id)
     if args.command == "sketch" and args.sketch_command in ("set-pitch", "dimension-pitch", "set-grid"):
         from .operation_schemas import validate_operation_request
         operation = "sketch." + args.sketch_command
@@ -2549,6 +2575,10 @@ def _typed_operation(
                     parameters[key] = getattr(args, key)
         if args.dimension_command == "set":
             parameters["value_mm"] = args.value_mm
+            if args.from_distance_mm is not None:
+                from .point_distance import validate_request
+                parameters["from_distance_mm"] = args.from_distance_mm
+                validate_request(parameters, args.document_id, args.expected_update_stamp, args.lease_id)
             if args.height_anchor is not None:
                 parameters["height_anchor"] = args.height_anchor
             if args.width_anchor is not None:

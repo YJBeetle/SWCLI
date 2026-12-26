@@ -18,6 +18,7 @@ from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_O
 from . import linear_pattern, linear_pattern_edit, shell_edit
 from . import feature_lifecycle as lifecycle
 from . import full_circle, circle_count, radial_pattern
+from . import sketch_constraints, point_distance
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
@@ -904,6 +905,11 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         description="Create two fixed-input lines (2,3)-(12,4) and (22,13)-(23,24) mm in a blank part, "
                     "then apply horizontal and vertical relations respectively. Native Windows 33.5.0 only.",
     ),
+    sketch_constraints.OP: _operation(
+        sketch_constraints.OP, sketch_constraints.PARAMS, required=sketch_constraints.REQUIRED,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description=sketch_constraints.DESCRIPTION, parameter_conditions=sketch_constraints.CONDITIONS,
+    ),
     "sketch.dimension-pitch": _operation(
         "sketch.dimension-pitch",
         {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"),
@@ -1151,6 +1157,8 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     "dimension.set": _operation(
         "dimension.set",
         {
+            "from_distance_mm": dict(point_distance.LENGTH,
+                description="Required old center distance for a sketch.constrain bound driver only."),
             "height_anchor": _string(enum=["bottom", "top", "center"],
                                      description="Verify local Y after solving without adding constraints."),
             "width_anchor": _string(enum=["left", "right", "center"],
@@ -1159,7 +1167,10 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "value_mm": _number(exclusiveMinimum=0),
         },
         required=("dimension_id", "value_mm"),
-        parameter_conditions=[{"not": {"required": ["width_anchor", "height_anchor"]}}],
+        parameter_conditions=[{"not": {"required": ["width_anchor", "height_anchor"]}},
+                              {"if": {"required": ["from_distance_mm"]},
+                               "then": {"properties": {"width_anchor": False, "height_anchor": False,
+                                                       "value_mm": point_distance.LENGTH}}}],
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
@@ -1989,7 +2000,7 @@ def validate_operation_request(
         *radial_pattern.OPERATIONS,
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", segment_edit.OP, "sketch.link-diameter", "sketch.set-pitch",
-        "sketch.dimension-pitch", "sketch.set-grid", "sketch.perpendicular-lines",
+        sketch_constraints.OP, "sketch.dimension-pitch", "sketch.set-grid", "sketch.perpendicular-lines",
         WELDMENT_OPERATION, "sketch.contour", "sketch.loops", "feature.extrude-profile",
         two_hole_plate.OPERATION, three_hole_plate.OPERATION,
         *drawing_view.OPERATIONS, *projected_view.OPERATIONS,
@@ -2047,6 +2058,8 @@ def validate_operation_request(
         parametric_edits.validate(operation, parameters, expected_update_stamp=expected_update_stamp)
     if operation == lifecycle.OP:
         lifecycle.validate(parameters)
+    if operation == sketch_constraints.OP:
+        sketch_constraints.validate_input(parameters)
     if operation == circle_count.OP:
         circle_count.counts(parameters)
     if operation in radial_pattern.OPERATIONS:
@@ -2340,6 +2353,8 @@ def validate_operation_request(
                 or type(expected_update_stamp) is not int or expected_update_stamp < 0
                 or parameters.get("width_only") or not {"target_width_mm", "target_height_mm"} <= parameters.keys()):
             raise ValueError("rectangle preflight requires both targets, explicit document and update stamp")
+    if operation == "dimension.set" and "from_distance_mm" in parameters:
+        point_distance.validate_request(parameters, document_id, expected_update_stamp, lease_id)
     if operation == "dimension.set" and ("width_anchor" in parameters or "height_anchor" in parameters):
         if "width_anchor" in parameters and "height_anchor" in parameters:
             raise ValueError("specify only one rectangle anchor")

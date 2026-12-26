@@ -4270,6 +4270,60 @@ class SketchLineConstraintsResult(_SketchLineConstraintsResultRequired, total=Fa
     modification_may_have_happened: bool
 
 
+class _SketchConstrainParametersRequired(TypedDict):
+    sketch_id: str
+    mode: Literal['add', 'remove', 'verify']
+    relation: Literal['coincident', 'tangent', 'symmetric', 'pierce', 'horizontal-distance', 'vertical-distance']
+    element_ids: List[str]
+
+
+class SketchConstrainParameters(_SketchConstrainParametersRequired, total=False):
+    bind_driver: bool
+    segment_references: bool
+    guide_sketch_id: str
+    distance_mm: float
+
+
+class _SketchConstrainResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.constrain']
+    sketch_id: str
+    mode: Literal['add', 'remove', 'verify']
+    relation: Literal['coincident', 'tangent', 'symmetric', 'pierce', 'horizontal-distance', 'vertical-distance']
+    element_ids: List[str]
+    attempted: bool
+    may_have_changed: bool
+    cleanup_errors: List[str]
+    before_update_stamp: int
+
+
+class SketchConstrainResult(_SketchConstrainResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    bind_driver: bool
+    segment_references: bool
+    guide_sketch_id: str
+    distance_mm: float
+    dimension_id: str
+    geometry_unchanged: bool
+    rebuilt: bool
+    native_type: int
+    constraint_status: int
+    relations_before: int
+    relations_after: int
+    selection_counts: List[int]
+    selection_marks: List[int]
+    selection_types: List[int]
+    deselect_status: List[int]
+    driver_name: str
+    actual_mm: float
+    force_rebuild_attempted: Literal[True]
+    force_rebuilt: bool
+    ordinary_update_stamp: int
+
+
 class SketchDimensionPitchParameters(TypedDict):
     sketch_id: str
     anchor_id: str
@@ -5579,6 +5633,7 @@ class _DimensionSetParametersRequired(TypedDict):
 
 
 class DimensionSetParameters(_DimensionSetParametersRequired, total=False):
+    from_distance_mm: float
     height_anchor: Literal['bottom', 'top', 'center']
     width_anchor: Literal['left', 'right', 'center']
 
@@ -5622,6 +5677,27 @@ class DimensionSetResultBefore(_DimensionSetResultBeforeRequired, total=False):
     observation: DimensionDiscoverDiameterResultObservation
 
 
+class _DimensionSetResultPointDistanceRequired(TypedDict):
+    dimension_id: str
+    from_distance_mm: float
+    before_update_stamp: int
+    attempted: bool
+    may_have_changed: bool
+
+
+class DimensionSetResultPointDistance(_DimensionSetResultPointDistanceRequired, total=False):
+    axis: Literal['x', 'y']
+    driver_name: str
+    before_mm: List[List[float]]
+    after_mm: List[List[float]]
+    actual_mm: float
+    verified_others: int
+    radii_mm: List[float]
+    force_rebuild_attempted: Literal[True]
+    force_rebuilt: bool
+    ordinary_update_stamp: int
+
+
 class _DimensionSetResultRequired(TypedDict):
     ok: bool
     action: Literal['dimension.set']
@@ -5652,6 +5728,7 @@ class DimensionSetResult(_DimensionSetResultRequired, total=False):
     before: DimensionSetResultBefore
     after: DimensionSetResultBefore
     final_state: DimensionDiscoverDiameterResultObservationBefore
+    point_distance: DimensionSetResultPointDistance
 
 
 class FeatureSweepParameters(TypedDict):
