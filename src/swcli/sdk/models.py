@@ -8952,6 +8952,35 @@ class DocumentPreviewExperimentParameters(_DocumentPreviewExperimentParametersRe
     prepare_apply: bool
 
 
+class DocumentPreviewExperimentResultActivationPostconditions(TypedDict):
+    revision: Literal['33.5.0']
+    configuration: str
+    source_stamp: int
+    copy_stamp: int
+    source_modified: bool
+    copy_modified: Literal[False]
+    identities_verified: Literal[True]
+    files_unchanged: Literal[True]
+    configurations_unchanged: Literal[True]
+    stamps_unchanged: Literal[True]
+    both_hidden: Literal[True]
+    both_healthy: Literal[True]
+    selection_empty: Literal[True]
+    neither_requires_rebuild: Literal[True]
+    policy_restored: Literal[True]
+
+
+class _DocumentPreviewExperimentResultActivationRequired(TypedDict):
+    attempted: bool
+    status: Union[int, None]
+    status_returned: bool
+    verified_by: Literal['already-active', 'native-status', 'hidden-pair-postconditions', 'unverified']
+
+
+class DocumentPreviewExperimentResultActivation(_DocumentPreviewExperimentResultActivationRequired, total=False):
+    postconditions: DocumentPreviewExperimentResultActivationPostconditions
+
+
 class _DocumentPreviewExperimentResultRequired(TypedDict):
     ok: bool
     action: Literal['document.preview-experiment']
@@ -8962,6 +8991,7 @@ class DocumentPreviewExperimentResult(_DocumentPreviewExperimentResultRequired, 
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    activation: DocumentPreviewExperimentResultActivation
     request_sha256: str
     completed: List[str]
     cleanup_errors: List[str]

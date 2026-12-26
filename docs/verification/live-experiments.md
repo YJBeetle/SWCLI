@@ -13,6 +13,7 @@ plan = dict(configuration="默认", configurations=["默认", "对照"],
             feature=dict(name="圆角1", kind="Fillet",
                          expected_suppressed=False, suppress=True))
 trial = client.document.preview_experiment(**ctx, **plan, prepare_apply=True).require_result()
+print(trial["activation"])
 print(trial["added_mm3"], trial["removed_mm3"], trial["net_mm3"])
 ```
 
@@ -67,9 +68,13 @@ plan = dict(configuration="默认", configurations=["默认", "对照"],
 
 第四轮独立新件使用动态分派激活，返回对象与副本双向相同，与原件双向不同。激活后副本确实活动，应用及两文档仍隐藏，两件更新戳均保持 148。但状态保留传入的 `-2147483648`，无法证明原生状态为 0。该轮在试改前拒绝，显示策略已恢复，监督强制收尾。仅靠这份记录不能区分动态分派未传回状态和宿主实际未写状态。
 
-当前候选仅在副本未激活、原件仍是唯一活动对象时尝试一次 `ActivateDoc3`，继续限定新零件隐藏。以生成的副本文件名（带扩展名）为参数，传入 `UseUserPreferences=False`、`swDontRebuildActiveDoc=1`，检查返回对象和原生状态 0。按装机类型库查询 `ISldWorks` 接口并调用一次 `InvokeTypes`，DISPID 306，第四参数为 `VT_BYREF | VT_I4`、输入输出标志 3，传入上述整数标记。仅接受两项元组，首项为原生调度对象，次项为整数。查看 `activate.arity`、`activate.document` 的返回类型及 `activate.status`。状态不可用时，通过 `activationFailure` 记录实际活动文档、可见性与更新戳。禁止回退到动态调用。空返回、未写状态、重建警告 2、错误或前景与预期不符均拒绝。已活动的副本直接核验，不再调用激活。禁止通过重新隐藏窗口、重试或后台改写来恢复。
+第五轮独立新件改用显式类型调用，返回两项元组，首项为副本调度对象，活动文档也是副本，原件和副本均保持隐藏。第二项仍为传入的 `-2147483648`。本轮按原规则在试改前拒绝，不能推断原生状态为 0。
 
-`beforeActivate` 和 `afterActivate` 核对两文档的更新戳、待重建状态、配置、选区、修改标志、绑定租约、文档身份、文件版本与可见性。`activate` 记录状态和返回对象的双向身份。随后还原显示策略，只有在 `restored` 再次确认隐藏和副本活动后才能试改。关闭也要求两文档和活动副本一致，关闭后核对原件重新活动。未证明归属时保留临时文件和文档，交给独占监督处理。显式类型调用尚待独立新件原生验收。
+当前候选仅在副本未激活、原件仍是唯一活动对象时尝试一次 `ActivateDoc3`，继续限定新零件隐藏。以生成的副本文件名（带扩展名）为参数，传入 `UseUserPreferences=False`、`swDontRebuildActiveDoc=1`，检查返回对象和原始状态。按装机类型库查询 `ISldWorks` 接口并调用一次 `InvokeTypes`，DISPID 306，第四参数为 `VT_BYREF | VT_I4`、输入输出标志 3，传入上述整数标记。仅接受两项元组，首项为原生调度对象，次项为整数。查看 `activate.arity`、`activate.document` 的返回类型及 `activate.status`。激活调用或状态检查失败时，通过 `activationFailure` 记录实际活动文档、可见性与更新戳。禁止回退到动态调用。空返回、非法类型、重建警告 2、错误或前景与预期不符均拒绝。已活动的副本直接核验，不再调用激活。禁止通过重新隐藏窗口、重试或后台改写来恢复。
+
+`beforeActivate` 和 `afterActivate` 核对两文档的更新戳、待重建状态、配置、选区、修改标志、绑定租约、文档身份、文件版本与可见性。`activate` 记录状态和返回对象的双向身份。随后还原显示策略，只有在 `restored` 再次确认隐藏和副本活动后才能试改。关闭也要求两文档和活动副本一致，关闭后核对原件重新活动。未证明归属时保留临时文件和文档，交给独占监督处理。
+
+预览回执中 `activation.verified_by` 为 `already-active` 时未调激活，`native-status` 表示明确返回整数 0，`unverified` 表示未完成核验。仅当精确整数哨兵原样返回时，允许独立核验。此时 `status=-2147483648`、`status_returned=false` 保留原始观察，成功依据为 `hidden-pair-postconditions`。这一判定限独占隐藏的 33.5.0 宿主，`UserControl` 与 `UserControlBackground` 均持续为真，新零件可见策略必须从真变为假并恢复为真。原件和副本是仅有的两份文档，返回对象及活动文档均双向指向副本并排除原件。两件均须无选择、无待重建、无诊断问题或截断，诊断扫描数与完整树一致。试改前重新核对身份、路径、配置、修改标志、文件版本、更新戳和初始几何。回执 `postconditions` 列出版本、配置、两件更新戳和修改标志以及各项证明。SDK 样例在显式应用前再次核对回执。此独立判定尚待新件原生验证。
 
 每阶段由外层监督启动独立空宿主，提供空工作目录，任何输入仅由上阶段成功的合成件复制得到，连同同名 `.sha256` 一起传入。SDK 驱动入口是 `scripts/ci/verify_experiment_130.py` 的 `run(mode, endpoint, base, record)`。每阶段出现首错即停，未知写入留给监督处理。
 

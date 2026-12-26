@@ -6,6 +6,7 @@ Log only scalar observations, not titles, paths or native pointers.
 from contextlib import contextmanager
 from pathlib import Path
 
+from ..experiments import ACTIVATION_UNWRITTEN
 from .native_trace import native_call
 from .windows import _com_value as read
 from .windows_open_modes import owned_open_host
@@ -88,7 +89,7 @@ def pair(ctx, source, copy, path, title, baseline, phase, prior, *, allow_source
     return flags, is_copy
 
 
-def activate_snapshot(app, path, copy, source):
+def activate_snapshot(app, path, copy, source, receipt):
     """Use the ISldWorks dual interface and the in/out I4 from its installed TLB."""
     import pythoncom
 
@@ -98,9 +99,10 @@ def activate_snapshot(app, path, copy, source):
     # ActivateDoc3(BSTR, BOOL, I4, I4*) -> IDispatch. The fourth argument
     # has PARAMFLAG_FIN | PARAMFLAG_FOUT. Pass a scalar sentinel, not a
     # VARIANT wrapper, and only accept the typed tuple's explicit output.
-    sentinel = -2147483648
+    sentinel = ACTIVATION_UNWRITTEN
     signature = ((pythoncom.VT_BSTR, 1), (pythoncom.VT_BOOL, 1), (pythoncom.VT_I4, 1),
                  (pythoncom.VT_BYREF | pythoncom.VT_I4, 3))
+    receipt["attempted"] = True
     result = _observe("activate", "ActivateDoc3", lambda: dispatch.InvokeTypes(
         306, 0, pythoncom.DISPATCH_METHOD, (pythoncom.VT_DISPATCH, 0), signature,
         path.name, False, 1, sentinel))  # swDontRebuildActiveDoc
@@ -108,6 +110,8 @@ def activate_snapshot(app, path, copy, source):
     require(size == 2, "ActivateDoc3 expected a typed document and status tuple")
     selected, code = result
     _observe("activate", "status", lambda: code)
+    if type(code) is int:
+        receipt.update(status=code, status_returned=code != sentinel)
     _observe("activate", "document", lambda: selected)
     _observe("activate", "returned", lambda: selected is not None)
     typed = _observe("activate", "dispatch", lambda: type(selected) is type(dispatch))
@@ -118,8 +122,9 @@ def activate_snapshot(app, path, copy, source):
         require(type(forward) is type(reverse) is int and forward == reverse == expected,
                 f"ActivateDoc3 returned the wrong document ({label})")
     require(type(code) is int, "ActivateDoc3 status is not an integer")
-    require(code != sentinel, "ActivateDoc3 status was not written")
-    require(code == 0, f"ActivateDoc3 did not verify the snapshot (status {code})")
+    # The sentinel is pending, never success. The caller must independently
+    # verify the 33.5.0 postconditions AFTER restoring the part visibility policy.
+    require(code in (0, sentinel), f"ActivateDoc3 did not verify the snapshot (status {code})")
 
 
 @contextmanager

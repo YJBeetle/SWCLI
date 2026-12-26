@@ -3393,6 +3393,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
     if payload["ok"] and payload["action"] == "sketch.circle-on-face":
         print("Sketch:", payload["sketch_id"], "radius (mm):", payload["radius_mm"],
               "update stamp:", payload["update_stamp"])
+    if payload["action"] == "document.preview-experiment" and "activation" in payload:
+        activation = payload["activation"]
+        print("Snapshot activation", activation["verified_by"], "raw status", activation["status"],
+              "status returned", activation["status_returned"])
     if payload["ok"] and payload["action"] in ("document.preview-variables", "document.preview-experiment"):
         print("Volume (mm^3):", "added", payload["added_mm3"], "removed", payload["removed_mm3"],
               "net", payload["net_mm3"], "intersection", payload["intersection_mm3"])

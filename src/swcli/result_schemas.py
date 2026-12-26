@@ -2330,7 +2330,18 @@ _RESULT_FIELDS[motion_contract.OP] = (
 
 from . import experiments, volume_diff
 _EXPERIMENT_FIELDS = {"request_sha256": experiments.SHA, "completed": STRING_LIST, "cleanup_errors": STRING_LIST}
+_ACTIVATION_POSTCONDITIONS = {
+    "revision": {"const": experiments.ACTIVATION_REVISION}, "configuration": experiments.TEXT,
+    "source_stamp": INTEGER, "copy_stamp": INTEGER, "source_modified": BOOL, "copy_modified": {"const": False},
+    **{k: {"const": True} for k in experiments.POSTCONDITIONS},
+}
+_ACTIVATION_RECEIPT = _object({
+    "attempted": BOOL, "status": {"type": ["integer", "null"]}, "status_returned": BOOL,
+    "verified_by": {"enum": ["already-active", "native-status", "hidden-pair-postconditions", "unverified"]},
+    "postconditions": _object(_ACTIVATION_POSTCONDITIONS, tuple(_ACTIVATION_POSTCONDITIONS)),
+}, ("attempted", "status", "status_returned", "verified_by"))
 _TRIAL_FIELDS = {
+    "activation": _ACTIVATION_RECEIPT,
     **_EXPERIMENT_FIELDS, "snapshot_sha256": experiments.SHA,
     "save_attempted": BOOL, "api_saved": BOOL, "save_errors": {"type": "integer"},
     "save_warnings": {"type": "integer"}, "copy_attempted": BOOL, "discarded": BOOL, "source_unchanged": BOOL,

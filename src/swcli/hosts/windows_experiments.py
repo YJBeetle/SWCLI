@@ -6,7 +6,7 @@ from pathlib import Path
 import secrets
 import tempfile
 
-from ..experiments import METRICS, check_plan, fingerprint
+from ..experiments import ACTIVATION_REVISION, ACTIVATION_UNWRITTEN, METRICS, check_plan, fingerprint
 from ..parametric_edits import VARIABLES
 from . import windows_experiment_dimensions as lengths
 from .native_trace import native_call
@@ -118,13 +118,22 @@ def _target(app, doc, specification, reference):
     return feature
 
 
-def _frame(app, doc, plan, path, reference=b"", *, after=False):
+def _frame(app, doc, plan, path, reference=b"", *, after=False, activation_check=False):
     ids = _configurations(doc, plan)
     rows = _standalone(app, doc, path)
     reply = diagnose_active_windows_document(app=app, document=doc, parametric=True)
     require(reply["ok"] and not reply["diagnostics"]["truncated"] and reply["diagnostics"]["healthy"]
             and reply["needs_rebuild"] == 0, "complete healthy part required")
     frame = reply["parametric"]
+    if activation_check:
+        diagnostics = reply["diagnostics"]
+        require(reply["ok"] is True and type(reply["needs_rebuild"]) is int
+                and reply.get("warnings", []) == [] and diagnostics["healthy"] is True
+                and diagnostics["truncated"] is False and diagnostics["issues"] == []
+                and type(diagnostics["issue_count"]) is int and diagnostics["issue_count"] == 0
+                and type(diagnostics["scanned_feature_count"]) is int
+                and diagnostics["scanned_feature_count"] == len(frame["features"]) > 0,
+                "unwritten activation status requires complete healthy diagnostics")
     require(frame["scope"] == "tree_end" and frame["equations"] == rows
             and frame["configuration"] == plan["configuration"], "unstable or rolled back part")
     proof = dict(configurations=ids, equations=rows, features=frame["features"])
@@ -246,7 +255,7 @@ def _receipt(ctx, data):
     return dict(ok=False, action=ctx.operation, request_sha256=fingerprint(data), completed=[], cleanup_errors=[])
 
 
-def _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, title, flags, errors):
+def _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, title, flags, errors, activation):
     """Only the original may be foreground here. Other paths never dispatch activation."""
     app = ctx.app
 
@@ -278,9 +287,14 @@ def _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, ti
         require(is_copy is active, f"{phase}: foreground changed")
         return state
 
+    revision = read(app, "RevisionNumber")
     before = verify("beforeActivate", False)
     try:
-        activate_snapshot(app, path, copy, source)
+        activate_snapshot(app, path, copy, source, activation)
+        if activation["status"] == ACTIVATION_UNWRITTEN:
+            require(revision == ACTIVATION_REVISION == read(app, "RevisionNumber")
+                    and flags["GetDocumentVisible"] is False and flags["UserControl"] is True,
+                    "unwritten ActivateDoc3 status outside reviewed hidden host")
     except Exception:
         # Preserve the original invocation failure even when activation partially succeeded.
         try:
@@ -297,7 +311,8 @@ def _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, ti
 
 def preview(ctx, data):
     app, docs, source = ctx.app, ctx.documents, ctx.entry.document
-    result = dict(_receipt(ctx, data), copy_attempted=False, save_attempted=False,
+    activation = dict(attempted=False, status=None, status_returned=False, verified_by="unverified")
+    result = dict(_receipt(ctx, data), activation=activation, copy_attempted=False, save_attempted=False,
                   source_unchanged=False, discarded=False)
     plan = deepcopy(data)
     prepare = plan.pop("prepare_apply", False)
@@ -370,12 +385,20 @@ def preview(ctx, data):
             trial = replace(ctx, entry=entry, document_id=entry.document_id, lease_id=lease["lease_id"],
                             expected_update_stamp=opened_stamp)
             if not active:
-                _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, title, observed, errors)
+                _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, title, observed, errors,
+                                activation)
         if errors:
             raise ValueError(errors[0])
         copy_plan = dict(plan, source_modified=False)
         pair_flags, _ = pair(ctx, source, copy, path, title, baseline, "restored", control)
         _owned(app, source, copy, path, title)
+
+        independent = activation["status"] == ACTIVATION_UNWRITTEN
+
+        if independent:
+            require(control["GetDocumentVisible"] is True and opened["ok"] is True
+                    and type(opened["api_errors"]) is type(opened["api_warnings"]) is int
+                    and opened.get("warnings", []) == [], "unverified activation policy or open warning")
 
         def guard():
             pair(ctx, source, copy, path, title, baseline, "beforeTrial", pair_flags)
@@ -386,13 +409,35 @@ def preview(ctx, data):
             if baseline["disk"]:
                 capture(Path(baseline["path"]), expected=baseline["disk"], stage="source before trial")
             capture(path, expected=snapshot, stage="snapshot before trial")
-            require(_frame(app, copy, plan, path, reference) == baseline["frame"],
+            require(_frame(app, copy, plan, path, reference, activation_check=independent) == baseline["frame"],
                     "snapshot differs from live configuration, equations or tree")
+            if independent:
+                require(read(app, "RevisionNumber") == ACTIVATION_REVISION
+                        and _frame(app, source, plan, Path(baseline["path"]) if baseline["disk"] else None,
+                                   reference, activation_check=True) == baseline["frame"],
+                        "unwritten activation status: original diagnostics changed")
+                for label, doc in (("source", source), ("copy", copy)):
+                    pending = native_call("experiment-ownership", "verify." + label + ".needsRebuild",
+                                          lambda: read(read(doc, "Extension"), "NeedsRebuild2"))
+                    require(type(pending) is int and pending == 0, f"activation: {label} requires rebuild")
+                require(_bound(ctx, plan, 2, active=False) == baseline["state"]
+                        and _same_object(app, trial.entry.document, copy), "activation binding changed")
+                pair(ctx, source, copy, path, title, baseline, "verify", pair_flags)
             _bound(trial, copy_plan, 2)
 
         guard()
         initial = _diff(ctx, entry)
         require(max(initial["added_mm3"], initial["removed_mm3"]) <= 1e-6, "snapshot geometry differs")
+        if independent:
+            activation.update(verified_by="hidden-pair-postconditions", postconditions=dict(
+                revision=ACTIVATION_REVISION, configuration=plan["configuration"],
+                source_stamp=ctx.expected_update_stamp, copy_stamp=trial.expected_update_stamp,
+                source_modified=baseline["state"]["modified"], copy_modified=False,
+                identities_verified=True, files_unchanged=True, configurations_unchanged=True,
+                stamps_unchanged=True, both_hidden=True, both_healthy=True, selection_empty=True,
+                neither_requires_rebuild=True, policy_restored=True))
+        else:
+            activation["verified_by"] = "already-active" if active else "native-status"
         _change(trial, copy_plan, reference, guard, result, trial=True)
         state = _bound(trial, copy_plan, 2, after=True)
         expected = _frame(app, copy, plan, path, reference if "dimension" in plan else b"", after=True)

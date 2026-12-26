@@ -55,7 +55,7 @@ def part(path="", dirty=True):
 
 def diagnostic(*, app, document, parametric):
     row = dict(name="圆角1", kind="Fillet", suppressed=document.Extension.feature.statuses["默认"])
-    return dict(ok=True, diagnostics=dict(healthy=True, truncated=False), needs_rebuild=0,
+    return dict(ok=True, diagnostics=dict(healthy=True, truncated=False, issues=[], issue_count=0, scanned_feature_count=1), needs_rebuild=0,
                 parametric=dict(scope="tree_end", equations=[], features=[row], configuration="默认"))
 
 
@@ -71,7 +71,7 @@ class ExperimentTests(unittest.TestCase):
             self.assertEqual(kind, 1)
             self.policy = value
 
-        self.app = Obj(GetDocumentCount=1, ActiveDoc=self.doc, Visible=False, GetProcessID=1234,
+        self.app = Obj(GetDocumentCount=1, ActiveDoc=self.doc, Visible=False, GetProcessID=1234, RevisionNumber="33.5.0",
                        UserControl=True, UserControlBackground=True, GetDocumentVisible=lambda kind: self.policy,
                        ActivateDoc3=Mock(), DocumentVisible=Mock(side_effect=set_policy), IsSame=lambda a,b: int(a is b))
         self.activation = Mock()
@@ -380,8 +380,8 @@ class ExperimentTests(unittest.TestCase):
         self.open.assert_called_once()
         self.activation.assert_called_once()
 
-    def test_bad_status_unwritten_and_rebuild_warning_fail(self):
-        for status in (None, False, 0.0, "0", -2147483648, 1, 2):
+    def test_bad_status_and_rebuild_warning_fail(self):
+        for status in (None, False, 0.0, "0", -2147483647, 1, 2, 2147483647):
             with self.subTest(status=status):
                 case = ExperimentTests()
                 case.setUp()
@@ -410,6 +410,7 @@ class ExperimentTests(unittest.TestCase):
 
     def test_unwritten_status_captures_hidden_active_copy_without_edit(self):
         from swcli.hosts.native_trace import trace_native_request
+        self.app.RevisionNumber = "33.5.1"
         self.inactive(status=-2147483648)
         stream = io.StringIO()
         with patch.dict(os.environ, SWCLI_TRACE_NATIVE_CALLS="1"), patch("sys.stderr", stream), \
@@ -427,6 +428,63 @@ class ExperimentTests(unittest.TestCase):
             self.assertIs(rows["activationFailure." + name], False)
         self.assertIs(rows["restore.GetDocumentVisible"], True)
         self.app.ActivateDoc3.assert_not_called()
+
+    def test_unwritten_status_transports(self):
+        self.inactive(status=-2147483648)
+        self.transports(PLAN)
+
+    def test_unwritten_status_requires_both_diagnostics(self):
+        for original in (True, False):
+            with self.subTest(original=original):
+                case = ExperimentTests()
+                case.setUp()
+                self.addCleanup(case.doCleanups)
+                case.inactive(status=-2147483648)
+
+                def incomplete(**kwargs):
+                    info = diagnostic(**kwargs)
+                    if case.policy and case.app.GetDocumentCount == 2 and (kwargs["document"] is case.doc) is original:
+                        info["diagnostics"]["scanned_feature_count"] = 0
+                    return info
+
+                case.patch("diagnose_active_windows_document", side_effect=incomplete)
+                result = case.preview()
+                self.assertFalse(result["ok"])
+                self.assertIn("complete healthy", result["error"]["message"])
+                case.copy.Extension.feature.SetSuppression2.assert_not_called()
+                self.assertEqual(result["activation"]["verified_by"], "unverified")
+
+    def test_explicit_zero_is_independent_of_sentinel_policy(self):
+        self.app.RevisionNumber = "33.5.1"
+        self.inactive(status=0)
+        trial = self.preview()
+        self.assertTrue(trial["ok"], trial)
+        self.assertEqual(trial["activation"], dict(attempted=True, status=0, status_returned=True,
+                                                    verified_by="native-status"))
+
+    def test_unwritten_status_evidence(self):
+        from scripts.ci.verify_experiment_130 import verify_activation
+        self.inactive(status=-2147483648)
+        result = self.preview()
+        self.assertTrue(result["ok"], result)
+        activation = result["activation"]
+        self.assertEqual(activation["status"], -2147483648)
+        self.assertFalse(activation["status_returned"])
+        self.assertEqual(activation["verified_by"], "hidden-pair-postconditions")
+        self.assertTrue(activation["postconditions"]["policy_restored"])
+        verify_activation(result, dict(update_stamp=7, modified=True), PLAN)
+        with self.assertRaises(RuntimeError):
+            verify_activation(result, dict(update_stamp=8, modified=True), PLAN)
+        self.copy.Extension.feature.SetSuppression2.assert_called_once()
+        self.doc.Extension.feature.SetSuppression2.assert_not_called()
+
+    def test_sentinel_requires_observed_policy_transition(self):
+        self.policy = False
+        self.inactive(status=-2147483648)
+        result = self.preview()
+        self.assertFalse(result["ok"])
+        self.assertIn("policy", result["error"]["message"])
+        self.copy.Extension.feature.SetSuppression2.assert_not_called()
 
     def test_activation_wrong_return_object(self):
         self.inactive(lambda: self.doc)
@@ -888,6 +946,18 @@ class ExperimentTests(unittest.TestCase):
                 getattr(Client(session_id="test").document,action.replace("-","_"))(**IDS,**plan,request_id="trial")
                 DaemonBridge(session_id="test").call("execute",dict(operation=name,parameters=plan,
                                                                    request_id="trial",**IDS))
+            if name == contract.PREVIEW and "postconditions" in result["activation"]:
+                actual = result["activation"]
+                proof = actual["postconditions"]
+                request = dict(request_id="trial", session_id="test", parameters=plan, **IDS)
+                for changes in (dict(status=0), dict(status_returned=True), dict(status=1), dict(status=None),
+                                dict(verified_by="native-status"), dict(postconditions=None),
+                                *(dict(postconditions=dict(proof, **delta)) for delta in
+                                  (dict(policy_restored=False), dict(revision="33.5.1"), dict(source_stamp=8),
+                                   dict(configuration="other"), dict(both_healthy=False), dict(copy_modified=True)))):
+                    with self.subTest(changes=changes), self.assertRaises((ValueError, OperationResultInvalid)):
+                        contract.validate_reply(name, dict(reply, result=dict(result, activation=dict(actual, **changes))),
+                                                request)
             if "dimension" in plan:
                 request = dict(request_id="trial", session_id="test", parameters=plan, **IDS)
                 for evidence in (dict(before_mm=[2, 5]), dict(after_mm=[2, 4]), dict(native_status=1),
@@ -1013,6 +1083,8 @@ class ExperimentDriverTests(unittest.TestCase):
                                                    surface_area_mm2=2*driver.math.pi*r*(10+r))
                 elif op == contract.PREVIEW:
                     response.update(source_unchanged=True, discarded=True, added_mm3=delta, removed_mm3=0,
+                                    activation=dict(attempted=False, status=None, status_returned=False,
+                                                    verified_by="already-active"),
                                     preview_id="xp-"+"0"*32)
                     if length:
                         self.assertEqual(params["dimension"], dict(parameter="D1", name="圆", kind="ProfileFeature",

@@ -8,6 +8,11 @@ from .parametric_edits import PREVIEW_FIELDS, VARIABLES, validate
 PREVIEW = "document.preview-experiment"
 APPLY = "document.apply-experiment"
 OPERATIONS = (PREVIEW, APPLY)
+ACTIVATION_UNWRITTEN = -2147483648
+ACTIVATION_REVISION = "33.5.0"
+POSTCONDITIONS = ("identities_verified", "files_unchanged", "configurations_unchanged",
+                  "stamps_unchanged", "both_hidden", "both_healthy", "selection_empty",
+                  "neither_requires_rebuild", "policy_restored")
 BOOL = {"type": "boolean"}
 TEXT = {"type": "string", "minLength": 1}
 TOKEN = {"type": "string", "pattern": "^xp-[0-9a-f]{32}$", "maxLength": 35}
@@ -72,12 +77,39 @@ def fingerprint(parameters):
                                      separators=(",", ":")).encode("utf8")).hexdigest()
 
 
+def _check_activation(result):
+    activation = result.get("activation")
+    if activation is None:
+        raise ValueError("missing snapshot activation receipt")
+    attempted = activation["attempted"]
+    basis, code = activation["verified_by"], activation["status"]
+    proof = activation.get("postconditions")
+    if (code is not None and (type(code) is not int or not attempted)
+            or activation["status_returned"] is not (code not in (None, ACTIVATION_UNWRITTEN))):
+        raise ValueError("inconsistent snapshot activation status")
+    if basis == "hidden-pair-postconditions":
+        if (code != ACTIVATION_UNWRITTEN or not proof or proof["revision"] != ACTIVATION_REVISION
+                or not all(proof[key] is True for key in POSTCONDITIONS)
+                or proof["copy_modified"] is not False
+                or type(proof["source_stamp"]) is not int or type(proof["copy_stamp"]) is not int):
+            raise ValueError("incomplete snapshot activation postconditions")
+        if result["ok"] and (result["document"]["update_stamp"] != proof["source_stamp"]
+                             or result["document"]["modified"] is not proof["source_modified"]):
+            raise ValueError("snapshot activation source mismatch")
+    elif (proof is not None or (basis == "already-active" and attempted)
+          or (basis == "native-status" and code != 0)
+          or (basis == "unverified" and (result["ok"] or result["copy_attempted"]))):
+        raise ValueError("inconsistent snapshot activation evidence")
+
+
 def check_result(name, result):
     preview = name == PREVIEW
     required = ("copy_attempted", "discarded", "source_unchanged", "save_attempted") if preview else (
         "ticket_consumed", "attempted", "may_have_changed")
     if not {"request_sha256", "cleanup_errors", "completed", *required} <= result.keys():
         raise ValueError("missing experiment mutation evidence")
+    if preview:
+        _check_activation(result)
     if not preview and result["attempted"] and not (result["ticket_consumed"] and result["may_have_changed"]):
         raise ValueError("unbound experiment write")
     if not result["ok"]:
@@ -126,6 +158,12 @@ def validate_reply(name, response, request):
             or result["request_sha256"] != fingerprint(plan)
             or ("document" in result and result["document"]["document_id"] != request["document_id"])):
         raise ValueError("experiment status, plan, session or document mismatch")
+    if name == PREVIEW:
+        proof = result["activation"].get("postconditions")
+        if proof and (proof["configuration"] != plan["configuration"]
+                      or proof["source_modified"] is not plan["source_modified"]
+                      or proof["source_stamp"] != request["expected_update_stamp"]):
+            raise ValueError("activation proof does not match the request")
     dimensional = "dimension" in plan
     if not dimensional and set(result).intersection((*DIMENSION_RECEIPT, "trial_difference_mm3")):
         raise ValueError("unexpected dimension evidence")

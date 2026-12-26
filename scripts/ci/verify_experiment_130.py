@@ -11,6 +11,28 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def verify_activation(result, source, plan):
+    evidence = result["activation"]
+    mode = evidence["verified_by"]
+    if mode in ("already-active", "native-status"):
+        expected = mode == "native-status"
+        require(evidence == dict(verified_by=mode, attempted=expected, status_returned=expected,
+                                 status=0 if expected else None)
+                and (not expected or type(evidence["status"]) is int), "invalid native activation receipt")
+        return
+    require(mode == "hidden-pair-postconditions" and evidence["attempted"] is True
+            and evidence["status_returned"] is False and type(evidence["status"]) is int
+            and evidence["status"] == -2147483648, "unverified snapshot activation")
+    proof = evidence["postconditions"]
+    require(proof["revision"] == "33.5.0" and proof["configuration"] == plan["configuration"]
+            and proof["source_stamp"] == source["update_stamp"] and type(proof["copy_stamp"]) is int
+            and proof["source_modified"] is source["modified"] and proof["copy_modified"] is False
+            and all(proof[key] is True for key in (
+                "identities_verified", "files_unchanged", "configurations_unchanged", "stamps_unchanged",
+                "both_hidden", "both_healthy", "selection_empty", "neither_requires_rebuild", "policy_restored")),
+            "incomplete hidden-pair evidence")
+
+
 def digest(path):
     require(path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1
             and path.stat().st_size > 0, "unexpected file")
@@ -119,6 +141,7 @@ def run(mode, endpoint, base, record):
                     source_modified=live["modified"], scope="active-configuration",
                     feature=dict(name=name, kind="Fillet", expected_suppressed=False, suppress=True))
         preview = write(doc.preview_experiment, prepare_apply=True, **plan)
+        verify_activation(preview, live, plan)
         require(preview["document"] == live and preview["source_unchanged"] and preview["discarded"]
                 and abs(preview["added_mm3"]-loss) < 1e-5 and preview["removed_mm3"] < 1e-5
                 and observe(False) == before and (source is None or digest(source) == original),
@@ -189,6 +212,7 @@ def _length_stage(client, ctx, call, write, reader):
                 dimension=dict(name=owner, kind=sketch["type"], parameter=parameter,
                                expected_mm=16, value_mm=20))
     trial = write(doc.preview_experiment, prepare_apply=True, **plan)
+    verify_activation(trial, before, plan)
     require(trial["document"] == before and trial["source_unchanged"] and trial["discarded"]
             and abs(trial["added_mm3"] - 360*math.pi) <= 1e-5 and trial["removed_mm3"] <= 1e-6
             and verify(16) == (before, metrics), "source drift or incorrect material delta")
