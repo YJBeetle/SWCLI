@@ -33,6 +33,10 @@ Do not retry after selection access, even with a newly listed ID.
 For `document.verify-loft-scope`, read `loft_scope.guides` in native order for
 two guides. Check each guide's intersections with every section. Single-guide
 results retain `guide` and optional `guide_intersections`. Refresh the stamp after access.
+An explicit zero count remains a refusal. If present, `empty_scope_rollback_order[i]`
+gives the temporary rollback index of snapshot solid `i` (zero for a single
+solid). It does not identify a member of the loft scope or authorize repair.
+A passive count of -1 means unknown.
 
 ## Choose a workflow
 

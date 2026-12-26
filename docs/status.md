@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 放样空范围诊断 · 开发版
+
+[显式作用范围计数为零](verification/parametric-diagnostics.md#显式零计数的诊断)时仍拒绝核验。可在完成恢复后返回回退实体映射和来源顺序，未开放修复。零计数路径已通过宿主模拟和三入口离线测试。
+
 ## 双边圆角选边 · 开发版
 
 限定长方体上[任意两条不同竖边](design/fillet-radius-edit.md#双边选边顺序开发版)可按任意顺序选取。新增负 Y 共面和另一组对角布局的 SDK 创建、重开改径和独立原生只读验证。单边约束不变。
