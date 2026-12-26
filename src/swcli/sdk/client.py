@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 import json
 import os
 from pathlib import Path
-from typing import Callable, Dict, Literal, Mapping, Optional, Sequence, TypedDict, Union, cast
+from typing import Callable, Dict, List, Literal, Mapping, Optional, Sequence, TypedDict, Union, cast
 import uuid
 from re import fullmatch
 
@@ -24,6 +24,7 @@ from ..protocol import load_schema
 from ..result_schemas import validate_operation_result
 from ..secure_transport import ClientSecurity
 from ._generated import GeneratedAPI
+from .models import EntitySurfacePageResult
 from .runtime import JSONValue, ProtocolError, Response, TLSConfig, TransportError
 
 
@@ -39,6 +40,31 @@ class _FileReceiptRequired(TypedDict):
 class FileReceipt(_FileReceiptRequired, total=False):
     local_path: str
     cleanup_error: str
+
+
+SurfaceKind = Literal["all", "plane", "cylinder", "cone", "unclassified"]
+
+
+class PagedHit(TypedDict):
+    input_mm: List[float]
+    point_mm: List[float]
+    distance_mm: float
+    uv_native: List[float]
+    body_index: int
+    face_index: int
+
+
+@dataclass(frozen=True)
+class PagedClosestPoints:
+    """One winner per input after complete traversal of the requested surface kind."""
+    document_id: str
+    update_stamp: int
+    surface_kind: SurfaceKind
+    body_face_counts: tuple[int, ...]
+    page_count: int
+    visited_count: int
+    matched_count: int
+    samples: tuple[Optional[PagedHit], ...]
 
 
 @dataclass(frozen=True)
@@ -124,6 +150,60 @@ class Client(GeneratedAPI):
             request_id=request_id, document_id=document_id,
             expected_update_stamp=expected_update_stamp, lease_id=lease_id)
 
+    def _reference_transport(self, endpoint: str) -> _ReferenceTransport:
+        security = self._security
+        return _ReferenceTransport(endpoint, ClientSecurity.from_environment()
+                                   if security is None else replace(security))
+
+    def closest_points_paged(self, *, document_id: str, expected_update_stamp: int,
+                             points_mm: List[List[float]], page_size: int = 32,
+                             surface_kind: SurfaceKind = "all") -> PagedClosestPoints:
+        """Reduce validated surface pages in one session, without retries or partial results.
+
+        Distances are unsigned, in part-model mm. Exact ties prefer the earlier
+        traversal position. No matched faces gives None per point. Per-page tie
+        counts cannot establish a global count and are deliberately omitted.
+        """
+        operation = "entity.surface-page"
+        session = self.session_id
+        transport = self._reference_transport(self.endpoint)
+        points = deepcopy(points_mm)
+        params: Dict[str, object] = dict(points_mm=points, page_size=page_size,
+                                         surface_kind=surface_kind)
+        best: List[Optional[PagedHit]] = []
+        cursors: set[str] = set()
+        visited = matched = pages = 0
+        baseline = None
+        while True:
+            envelope = self._prepare(operation, params, request_id=None, document_id=document_id,
+                                     expected_update_stamp=expected_update_stamp, lease_id=None)
+            if envelope["session_id"] != session:
+                raise ValueError("SDK session changed during surface traversal")
+            reply = self._dispatch(envelope, transport)
+            page = cast(EntitySurfacePageResult, reply.require_result())
+            state = (page["document"], page["observation"], tuple(page["body_face_counts"]))
+            if baseline is None:
+                baseline = deepcopy(state)
+                best = [None] * len(points)
+            token = page.get("next_cursor")
+            if reply.replayed or state != baseline or page["offset"] != visited or token in cursors:
+                raise ProtocolError(operation, reply.request_id, reply.raw,
+                                    ValueError("surface traversal state or continuation changed"))
+            pages += 1
+            visited += page["visited_count"]
+            matched += len(page["faces"])
+            for i, hit in enumerate(page["page_samples"]):
+                previous = best[i]
+                if previous is None or hit["distance_mm"] < previous["distance_mm"]:
+                    best[i] = PagedHit(input_mm=hit["input_mm"], point_mm=hit["point_mm"],
+                                       distance_mm=hit["distance_mm"], uv_native=hit["uv_native"],
+                                       body_index=hit["body_index"], face_index=hit["face_index"])
+            if token is None:
+                return PagedClosestPoints(document_id, expected_update_stamp, surface_kind,
+                                          state[2], pages, visited, matched, tuple(best))
+            cursors.add(token)
+            params["cursor"] = token
+
     def execute_batch(self, steps: Sequence[BatchStep], *, document_id: str, lease_id: str,
                       expected_update_stamp: int) -> tuple[BatchReceipt, ...]:
         """Run selected-document operations under one writer lease in order, stopping at the first failure.
@@ -189,9 +269,7 @@ class Client(GeneratedAPI):
         if references is not None:
             # Never forward an earlier daemon's evaluated text or lease to a newly
             # selected endpoint. Resolve environment credentials once, before IO.
-            security = self._security
-            transport = _ReferenceTransport(endpoint, ClientSecurity.from_environment()
-                                            if security is None else replace(security))
+            transport = self._reference_transport(endpoint)
         receipts: list[BatchReceipt] = []
         values: list[_Value] = []
         stamp = expected_update_stamp

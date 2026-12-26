@@ -88,3 +88,6 @@ client.feature.subtract(main_feature_id="f-aaaaaa", tool_feature_id="f-bbbbbb", 
 client.feature.subtract_prepare(main_feature_id="f-aaaaaa", tool_feature_id="f-bbbbbb", document_id="d-ab12cd", expected_update_stamp=144, lease_id="l-ab12cd34ef56", native_write_enabled=True)  # E: call-arg
 client.document.apply_variables(configuration="P0B", scope="all-configurations", changes=[], document_id="d-ab12cd", expected_update_stamp=1, lease_id="l-ab12cd34ef56")  # E: call-arg
 client.document.preview_variables(configuration="P0B", scope="all-configurations", changes=[], document_id="d-ab12cd", expected_update_stamp=1, lease_id="l-ab12cd34ef56", prepare_apply="yes")  # E: arg-type
+
+client.closest_points_paged(document_id="d-ab12cd", expected_update_stamp=3, points_mm=[[1., 2., 3.]], surface_kind="sphere")  # E: arg-type
+client.closest_points_paged(document_id="d-ab12cd", points_mm=[[1., 2., 3.]])  # E: call-arg

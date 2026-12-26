@@ -289,3 +289,12 @@ def mixed_profile(client: Client, doc: str, lease: str, stamp: int) -> None:
     client.document.apply_variables(configuration="P0B", scope="all-configurations", preview_id="pv-" + "a"*32,
         changes=[{"name": "depth", "expected": '"depth"= 10', "value": 8}],
         document_id=doc, lease_id=lease, expected_update_stamp=stamp)
+
+
+def nearest_cylinder(client: Client) -> float:
+    result = client.closest_points_paged(document_id="d-ab12cd", expected_update_stamp=3,
+                                         points_mm=[[1., 2., 3.]], surface_kind="cylinder")
+    hit = result.samples[0]
+    if hit is None:
+        raise ValueError("no cylinder")
+    return hit["distance_mm"]
