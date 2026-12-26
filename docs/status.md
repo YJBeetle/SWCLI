@@ -2,9 +2,9 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
-## 多截面放样 · 验证中
+## 多截面放样 · 开发版 SDK
 
-在双实体样件上补验五至八个平行圆截面和两条引导线。分别记录切除面偏差和独立重开后的作用范围，保持公开写入边界不变。
+`b93b7ef6` [五至八截面双引导线](verification/parametric-diagnostics.md#五至八截面双引导线的独立重开)四件均在独立重开后拒绝错误实体、核验正确实体，52 个交点与制样一致。制样测得的切除面偏差超过默认严格几何阈值。未开放放样修复。
 
 ## 放样空范围诊断 · 开发版
 

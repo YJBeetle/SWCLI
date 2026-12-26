@@ -53,11 +53,11 @@ swcli document verify-loft-scope --document "$doc" --lease "$lease" --if-update-
 
 SDK 使用 `client.document.verify_loft_scope`。MCP 通过 `execute` 请求 `document.verify-loft-scope`。两者均须传入上述三个计划字段，以及 document_id、lease_id 和 expected_update_stamp。
 
-上述三个计划字段仅适用于单实体零件。多实体零件还需指定[拓扑快照中的单一目标体](#多实体零件中的单一目标体)。两种用法均要求处于特征树末尾，没有活动编辑或选择。目标为未压缩的 BlendCut，具有 2 至 8 个与上视基准面平行的单圆截面和一条三维方程引导线。允许只读打开。成功时，`loft_scope` 中 `explicit` 为 true、`auto_select` 为 false、`body_count` 为 1。原生作用实体与访问前和回退时的指定实体均须双向匹配。`profiles` 按原生定义顺序返回，`guide` 标识引导线。释放选择访问后再次核对特征、实体、配置、修改标志与参数快照。
+上述三个计划字段仅适用于单实体零件。多实体零件还需指定[拓扑快照中的单一目标体](#多实体零件中的单一目标体)。两种用法均要求处于特征树末尾，没有活动编辑或选择。目标为未压缩的 BlendCut，具有 2 至 8 个与上视基准面平行的单圆截面和一条或两条独立三维方程引导线。允许只读打开。成功时，`loft_scope` 中 `explicit` 为 true、`auto_select` 为 false、`body_count` 为 1。原生作用实体与访问前和回退时的指定实体均须双向匹配。`profiles` 按原生定义顺序返回。单线使用 `guide`，双线使用 `guides`。释放选择访问后再次核对特征、实体、配置、修改标志与参数快照。
 
-两截面保持原有返回格式，核对引导线的两端分别落在两个截面圆上。三个及以上截面还要求单段、非闭合、非周期的引导线，截面沿模型 Y 轴依次排列。对包括首尾在内的每个截面，用 [CreatePlanarSurface2](https://help.solidworks.com/2026/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IModeler~CreatePlanarSurface2.html) 构造临时平面，调用 [IntersectCurve2](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISurface~IntersectCurve2.html) 求有界曲线的交点。首尾平面还要分别在曲线原生参数区间的两端相交，避免漏掉折回同一平面的情况。缺失、多解、曲线回算不符或交点偏离截面圆周时，在选择访问前拒绝。进入选择访问后再核对截面身份和顺序，允许整个顺序与引导线方向相反。
+两截面单引导线保持原有返回格式，核对引导线的两端分别落在两个截面圆上。双引导线或三个及以上截面还要求单段、非闭合、非周期的引导线，截面沿模型 Y 轴依次排列。对包括首尾在内的每个截面，用 [CreatePlanarSurface2](https://help.solidworks.com/2026/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IModeler~CreatePlanarSurface2.html) 构造临时平面，调用 [IntersectCurve2](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISurface~IntersectCurve2.html) 求有界曲线的交点。首尾平面还要分别在曲线原生参数区间的两端相交，避免漏掉折回同一平面的情况。缺失、多解、曲线回算不符或交点偏离截面圆周时，在选择访问前拒绝。进入选择访问后再核对截面身份和顺序，允许整个顺序与引导线方向相反。
 
-三截面及以上的成功回执另含 `loft_scope.guide_intersections`。每行用 `profile` 对应一个原生截面，给出模型坐标系下的 `point_mm`、`center_mm`、`radius_mm` 和曲线原生参数 `parameter`。调用方不能将该参数直接当作方程变量 t 或弧长比例。此核验不会修改放样定义、修复作用范围或保存文档。
+单引导线且至少三个截面时，成功回执包含 `loft_scope.guide_intersections`。双引导线时，按原生定义顺序从 `loft_scope.guides` 分别读取 `name` 和 `intersections`。每行用 `profile` 对应一个原生截面，给出模型坐标系下的 `point_mm`、`center_mm`、`radius_mm` 和曲线原生参数 `parameter`。调用方不能将该参数直接当作方程变量 t 或弧长比例。此核验不会修改放样定义、修复作用范围或保存文档。
 
 普通诊断不进入选择访问。此命令会临时回退，attempted 和 may_have_changed 均为 true。检查 released、identity_verified 及 stamp_before / stamp_after，后续使用 document.update_stamp 并重新获取实体引用。发生清理错误时先重新读取文档状态。命令不改定义、不重建、不保存，也不自动扩大作用范围。单独检查 diagnostics 判断模型健康，不能仅看操作是否成功或 needs_rebuild 是否为零。
 
@@ -226,6 +226,23 @@ phaseproduct01 通过宿主操作入口验证新增诊断。仅当作用实体�
 新进程用公开 SDK 只读重开同字节副本。分别绑定两个实体的新快照，错误目标被拒绝，正确目标在选择访问与树末端均唯一匹配。两条引导线、四个截面的顺序和八处交点与制样记录一致，访问已释放，文件摘要未变。该结果仅覆盖范围核验，未测试公开创建或修复。
 
 `f3066f6b` 在该文件的新副本上复核。多实体时，作用实体必须在树末端与临时回退状态各唯一命中，且两者经原生身份映射相符。仅当它确实指向另一个实体时才报告 `loft scope body differs`。未命中、重复命中、跨阶段不一致分别拒绝，不能用来证明错误目标负控通过。公开 SDK 在错误目标和正确目标释放后各自立即复核原快照、面和边的几何。两次均通过，原文件与副本摘要保持不变。身份歧义与中间漂移的负控使用模拟对象。
+
+### 五至八截面双引导线的独立重开
+
+`b93b7ef6` 在 SOLIDWORKS 2025 SP5 x64 上逐件验证。用[原生制样脚本](../../scripts/ci/make_loft_three_sections.py)创建两个分离实体，仅在其中一个上放样切除。四件均保留 Y = 0、9、15、30 mm 的截面，依次累加 Y = 21、3、27、12 mm 的截面。按实际位置识别 Y = 15 mm 的中面。每条引导线分别与各截面圆相交。
+
+[公开 SDK 验证脚本](../../scripts/ci/verify_loft_three_sections_sdk.py)在独立进程以 resolved、只读方式打开同字节副本。四件先指定非目标，均返回 `loft scope body differs`。释放选择访问、复核原快照后重新取快照，指定正确实体均通过。每次访问的原生范围计数均为 1，释放后面和边的几何保持一致。两条引导线在重开后的顺序和共 52 个截面交点均与制样记录相符。原件和副本 SHA-256 不变，八个任务均正常退出。
+
+| 截面数 | 重开后更新戳（初始 → 拒绝后 → 通过后） | 最近点最大距离 (µm) | 射线测得最大绝对偏移 (µm) | SLDPRT SHA-256 前 12 位 |
+| ---: | --- | ---: | ---: | --- |
+| 5 | 189 → 191 → 193 | 2.16030 | 2.16049 | `18137ee7bcb6` |
+| 6 | 193 → 195 → 197 | 2.15741 | 2.15753 | `0b1bcd7fe659` |
+| 7 | 197 → 199 → 201 | 0.27629 | 0.27632 | `4ba1f8a7b221` |
+| 8 | 201 → 203 → 205 | 0.28499 | 0.28502 | `7dcc886485b0` |
+
+表中偏差来自制样阶段。对每个内侧截面以及 Y = 7.5、22.5 mm 两处分别测量两侧引导点到切除面的最近距离，再沿 +X 发射射线。每条射线有四个交点，孔宽均为 1.4 mm。仅 `dual_guides=True, scope_only=True` 的范围试验允许在每处偏移和距离均小于 4 µm 时保存。四件都超出默认严格几何阈值 0.01 µm，不能据此推断整张面的误差上界或截面越多越精确。本次公开 SDK 实测覆盖作用范围核验，未验证公开创建或修复。
+
+将四件的八份原始 SDK 回执分别送入 CLI 和 MCP 的模拟传输。两端均保留正确目标和错误目标的范围证据。只调换回执的目标索引时，两端均拒绝并标记结果未知。此项离线回放未通过 CLI 或 MCP 连接 SOLIDWORKS。
 
 ## 显式零计数的诊断
 
