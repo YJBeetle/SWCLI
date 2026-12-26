@@ -777,7 +777,7 @@ def _worker_main(
                             expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"),
                         )
-                        if request["operation"] in ("sketch.constrain", "sketch.link-diameter", "sketch.set-pitch", "sketch.dimension-pitch", "sketch.set-grid"):
+                        if request["operation"] in ("sketch.constrain", "sketch.edit-segment", "sketch.link-diameter", "sketch.set-pitch", "sketch.dimension-pitch", "sketch.set-grid"):
                             command_state_failed = bool(result["cleanup_errors"])
                         if request["operation"] == drawing_dimension.CREATE:
                             command_state_failed = any(e.startswith("restore-prompt:") for e in result["cleanup_errors"])
@@ -866,6 +866,13 @@ def _worker_main(
                     response["result"] = preserve_image_quality_finalization_failure(
                         str(request["operation"]), result, exc,
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
+                if request["operation"] == "sketch.edit-segment" and isinstance(result, dict):
+                    from ..segment_edit import ALWAYS
+                    partial = {k: result[k] for k in ALWAYS if k in result}
+                    partial.update(ok=False, action="sketch.edit-segment", error=result.get("error") or
+                                   dict(type=type(exc).__name__, message=_safe_error_text(exc)))
+                    partial["cleanup_errors"] = [*result.get("cleanup_errors", []), "finalize: " + _safe_error_text(exc)]
+                    response["result"] = partial
                 if request["operation"] == "sketch.link-diameter":
                     _preserve_link_receipt(response, result, exc)
                 if request["operation"] in ("sketch.constrain", "sketch.set-pitch", "sketch.dimension-pitch", "sketch.set-grid") and isinstance(result, dict):

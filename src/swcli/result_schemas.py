@@ -11,7 +11,8 @@ import json
 import math
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
-from . import sketch_constraints, circle_count, full_circle, circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
+from . import segment_edit, sketch_constraints
+from . import circle_count, full_circle, circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .contour_geometry import match_contour_segments, match_holes, validate_public_contour
@@ -1336,7 +1337,7 @@ _RESULT_FIELDS["sketch.inspect"] = (
                     "rotation": {"type": "integer", "enum": [-1, 1]},
                     "references": _object(
                         {key: _SKETCH_ELEMENT_ID for key in ("segment", "start", "end", "center", "contour")},
-                        ("segment", "contour"),
+                        ("segment",),
                     ),
                 },
                 ("index", "type_code", "construction", "geometry"),
@@ -1345,6 +1346,7 @@ _RESULT_FIELDS["sketch.inspect"] = (
         "segment_count": {"type": "integer", "minimum": 0},
         "profile_segment_count": {"type": "integer", "minimum": 0},
         "geometry_complete": BOOL,
+        "segment_references": {"const": True},
         "matched_element_id": _SKETCH_ELEMENT_ID,
         "material_profiles": {"type": "array", "items": _MATERIAL_PROFILE, "minItems": 1, "maxItems": 16},
         "circle_relations": {
@@ -2064,6 +2066,7 @@ _LINK_FIELDS = {
                        items=dict(type="array", minItems=2, maxItems=2, items=NUMBER)),
     "diameters_mm": dict(type="array", minItems=2, maxItems=16, items=NUMBER),
 }
+_RESULT_FIELDS[segment_edit.OP] = (segment_edit.RESULT, segment_edit.SUCCESS)
 _RESULT_FIELDS["sketch.link-diameter"] = (
     dict(_LINK_FIELDS, profile_id=_MATERIAL_PROFILE["properties"]["profile_id"],
          before_update_stamp={"type": "integer", "minimum": 0},
@@ -2777,6 +2780,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                                    "from_diameter_mm", "diameter_mm"))
     if name == "sketch.set-pitch":
         schema["required"].extend(("attempted_axes", "completed_axes", "may_have_changed", "cleanup_errors"))
+    if name == segment_edit.OP:
+        schema["required"].extend(segment_edit.ALWAYS)
     if name == "sketch.link-diameter":
         schema["required"].extend(("attempted", "may_have_changed", "added_pairs", "setter_attempted", "cleanup_errors"))
     if name in parametric_edits.OPERATIONS:
@@ -4843,6 +4848,11 @@ def validate_operation_result(name: str, result: Any) -> None:
                 validate_creation(result)
         except (ValueError, TypeError, OverflowError, KeyError) as exc:
             raise OperationResultInvalid("inconsistent pitch result") from exc
+    if name == segment_edit.OP:
+        try:
+            segment_edit.validate_result(result)
+        except (TypeError, KeyError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(str(exc)) from exc
     if name == "sketch.link-diameter":
         from .linked_diameter import validate_receipt
         try:
@@ -4851,7 +4861,12 @@ def validate_operation_result(name: str, result: Any) -> None:
             raise OperationResultInvalid("inconsistent linked diameter result") from exc
     if name == "sketch.inspect" and result["ok"] is True:
         rows = result["segments"]
-        if ("material_profiles" in result or "matched_element_id" in result or "circle_relations" in result
+        if result.get("segment_references"):
+            try:
+                segment_edit.validate_snapshot(result)
+            except (TypeError, KeyError, ValueError, OverflowError) as exc:
+                raise OperationResultInvalid(str(exc)) from exc
+        elif ("material_profiles" in result or "matched_element_id" in result or "circle_relations" in result
                 or any("references" in row for row in rows)):
             if (not 1 <= len(rows) <= 256 or result["editing"] or not result["geometry_complete"]
                     or len(rows) != result["segment_count"] or len(rows) != result["profile_segment_count"]):
@@ -4885,7 +4900,8 @@ def validate_operation_result(name: str, result: Any) -> None:
                     validate_relations(rows, result["circle_relations"])
                 except (KeyError, ValueError, OverflowError) as exc:
                     raise OperationResultInvalid("inconsistent circle relation evidence") from exc
-        if "material_profiles" not in result and any("rotation" in row or "length_mm" in row for row in rows):
+        if not result.get("segment_references") and "material_profiles" not in result and any(
+                "rotation" in row or "length_mm" in row for row in rows):
             raise OperationResultInvalid("unexpected material profile measurements")
     if name == "sketch.loops" and result["ok"] is True:
         from .sketch_loop_replies import validate_success

@@ -2008,6 +2008,28 @@ class SketchOperations:
         return cast("Response[models.SketchSetPitchResult]", self._client._execute('sketch.set-pitch', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def edit_segment(self, *, sketch_id: str, mode: Literal['add-line', 'add-arc', 'add-circle', 'delete', 'set-construction'], segment_id: Union[str, Unset] = UNSET, construction: Union[bool, Unset] = UNSET, start_mm: Union[List[float], Unset] = UNSET, end_mm: Union[List[float], Unset] = UNSET, center_mm: Union[List[float], Unset] = UNSET, radius_mm: Union[float, Unset] = UNSET, rotation: Union[Literal[-1, 1], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchEditSegmentResult]:
+        """sketch.edit-segment; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['mode'] = mode
+        if segment_id is not UNSET:
+            parameters['segment_id'] = segment_id
+        if construction is not UNSET:
+            parameters['construction'] = construction
+        if start_mm is not UNSET:
+            parameters['start_mm'] = start_mm
+        if end_mm is not UNSET:
+            parameters['end_mm'] = end_mm
+        if center_mm is not UNSET:
+            parameters['center_mm'] = center_mm
+        if radius_mm is not UNSET:
+            parameters['radius_mm'] = radius_mm
+        if rotation is not UNSET:
+            parameters['rotation'] = rotation
+        return cast("Response[models.SketchEditSegmentResult]", self._client._execute('sketch.edit-segment', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def link_diameter(self, *, sketch_id: str, mode: Literal['create', 'set'], segment_ids: List[str], from_mm: float, diameter_mm: float, profile_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLinkDiameterResult]:
         """sketch.link-diameter; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
@@ -2056,7 +2078,7 @@ class SketchOperations:
         return cast("Response[models.SketchPerpendicularLinesInspectResult]", self._client._execute('sketch.perpendicular-lines-inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def inspect(self, *, sketch_id: str, max_segments: Union[int, Unset] = UNSET, references: Union[bool, Unset] = UNSET, circle_relations: Union[bool, Unset] = UNSET, material_profiles: Union[bool, Unset] = UNSET, element_id: Union[str, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.SketchInspectResult]:
+    def inspect(self, *, sketch_id: str, max_segments: Union[int, Unset] = UNSET, references: Union[bool, Unset] = UNSET, circle_relations: Union[bool, Unset] = UNSET, material_profiles: Union[bool, Unset] = UNSET, segment_references: Union[bool, Unset] = UNSET, element_id: Union[str, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.SketchInspectResult]:
         """sketch.inspect; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['sketch_id'] = sketch_id
@@ -2068,6 +2090,8 @@ class SketchOperations:
             parameters['circle_relations'] = circle_relations
         if material_profiles is not UNSET:
             parameters['material_profiles'] = material_profiles
+        if segment_references is not UNSET:
+            parameters['segment_references'] = segment_references
         if element_id is not UNSET:
             parameters['element_id'] = element_id
         return cast("Response[models.SketchInspectResult]", self._client._execute('sketch.inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
