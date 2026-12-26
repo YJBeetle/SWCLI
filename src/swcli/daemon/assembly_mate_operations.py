@@ -10,7 +10,7 @@ from ..hosts import windows_assembly_mate_create as creation
 from ..hosts import windows_assembly_mates as native
 from ..hosts import windows_assembly_mate_mutation as changes
 from ..hosts import windows_assembly_distance_edit as distance_changes
-from .. import assembly_distance_edit_contracts as distance_contract
+from .. import assembly_distance_edit_contracts as distance_contract, assembly_mechanism
 from ..hosts.windows_assembly_target_observation import AssemblyTargetObservationError
 from ..hosts.windows_document_preferences_guard import require_native_windows
 
@@ -113,9 +113,13 @@ def run_write(context, values):
                                "AssemblyMateNotFound")
                 previous, = rows
                 if operation == EDIT and "distance_mm" in values:
-                    inventory, mate, proof = distance_changes.edit(app, document, inventory, mate_id=mate_id,
-                        distance_mm=values["distance_mm"], verify_lease=require_lease, **args)
+                    inventory, mate, proof, drive = distance_changes.edit(app, document, inventory, mate_id=mate_id,
+                        distance_mm=values["distance_mm"], verify_lease=require_lease,
+                        expected_distance_mm=values.get("expected_distance_mm"), snapshot_id=snapshot,
+                        guide_mate_id=values.get("guide_mate_id"), **args)
                     change = {"mate": mate, "distance_edit": proof}
+                    if drive:
+                        change["drive"] = drive
                 elif operation == EDIT:
                     inventory, mate = changes.edit(app, document, inventory, mate_id=mate_id,
                         indices=(values["fixed_face_index"], values["floating_face_index"]), **args)
@@ -125,6 +129,8 @@ def run_write(context, values):
                                                   cleanup_errors=receipt["cleanup_errors"], **args)
                     change = {"deleted": True}
                 scope = distance_contract.SCOPE if "distance_edit" in change else EDIT_SCOPE
+                if "drive" in change:
+                    scope = assembly_mechanism.SCOPE
                 result = dict(receipt, ok=True, scope=scope, previous_mate=previous,
                               update_stamp=inventory.assembly["update_stamp"], **change)
         result = _with_document(result, documents, entry, session_id=session)

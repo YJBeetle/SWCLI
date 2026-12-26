@@ -47,7 +47,7 @@ def vector(values, expected, tolerance=1e-10):
     return len(values) == len(expected) and all(near(x, y, tolerance) for x, y in zip(values, expected))
 
 
-def frame(census, mates, distance, part, assembly, config, readonly, stamp):
+def frame(census, mates, distance, part, assembly, config, readonly, stamp, *, coaxial=False):
     """Measure the two part-model bottom planes independently of the mate value."""
     state = census["assembly"]
     require(assembly.samefile(state["path"]) and state["update_stamp"] == stamp
@@ -66,6 +66,8 @@ def frame(census, mates, distance, part, assembly, config, readonly, stamp):
         require(len(t) == 16 and vector(t[:9], [1,0,0,0,1,0,0,0,1]) and vector(t[12:], [1,0,0,0]),
                 "rotation or scale drift")
         expected = [0, 0, -.005] if not i else [.03, .01, .015 if distance is None else -.005-distance/1000]
+        if coaxial:
+            expected[:2] = [0., 0.]
         require(vector(t[9:12], expected), "unexpected solved translation")
         faces = c["faces"]
         require(c["source_face_count"] == c["component_face_count"] == len(faces) == 3
@@ -165,7 +167,8 @@ class Trial:
             self.close(other, self.lease(other))
 
     def fixture(self, template):
-        d = self.call("new-part", self.doc.create, type="part", template=str(template))["document"]
+        options = {"template": str(template)} if template is not None else {}
+        d = self.call("new-part", self.doc.create, type="part", **options)["document"]
         token = self.lease(d)
         circle = self.bound("circle", self.client.sketch.circle, d, token, plane="front", radius_mm=4)
         boss = self.bound("boss", self.client.feature.extrude, circle["document"], token,

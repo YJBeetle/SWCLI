@@ -438,8 +438,10 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
         require(offset == len(census.bindings), "face binding inventory differs")
         check_context()
     if features:
-        require(len(features) == 1 or all(KINDS[name][1] in ("coincident", "concentric") for name, _ in features),
-                "the distance, angle and parallel mate scopes require one mate", "UnsupportedAssemblyMateScope")
+        paired = sorted(KINDS[name][1] for name, _ in features) == ["concentric", "distance"]
+        require(len(features) == 1 or paired or
+                all(KINDS[name][1] in ("coincident", "concentric") for name, _ in features),
+                "only an unlocked concentric guide may accompany a distance mate", "UnsupportedAssemblyMateScope")
         interfaces = OfficialInterfaces(app)
         interfaces.check_resolver()
         extension = interfaces.bind(read(document, "Extension"), "IModelDocExtension")
@@ -498,6 +500,10 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
                 require(abs(gap - row["distance_mm"]) <= LINEAR_TOLERANCE_MM and parallel <= PARALLEL_TOLERANCE,
                         "solved plane separation differs from native distance", "MateSolveFailed")
                 row["solved_distance_mm"] = gap
+            if paired and kind == "concentric":
+                offset, parallel = separation(census.value["components"], row["endpoints"], "cylinder")
+                require(offset <= LINEAR_TOLERANCE_MM and parallel <= PARALLEL_TOLERANCE,
+                        "guide axes do not coincide", "MateSolveFailed")
             rows.append(row)
 
     for item in planned:

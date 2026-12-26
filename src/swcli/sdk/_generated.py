@@ -42,7 +42,7 @@ class AssemblyMatesOperations:
         return cast("Response[models.AssemblyMatesCreateResult]", self._client._execute('assembly.mates.create', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def edit(self, *, snapshot_id: str, mate_id: str, fixed_face_index: Union[int, Unset] = UNSET, floating_face_index: Union[int, Unset] = UNSET, distance_mm: Union[float, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyMatesEditResult]:
+    def edit(self, *, snapshot_id: str, mate_id: str, fixed_face_index: Union[int, Unset] = UNSET, floating_face_index: Union[int, Unset] = UNSET, distance_mm: Union[float, Unset] = UNSET, expected_distance_mm: Union[float, Unset] = UNSET, guide_mate_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyMatesEditResult]:
         """assembly.mates.edit; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['snapshot_id'] = snapshot_id
@@ -53,6 +53,10 @@ class AssemblyMatesOperations:
             parameters['floating_face_index'] = floating_face_index
         if distance_mm is not UNSET:
             parameters['distance_mm'] = distance_mm
+        if expected_distance_mm is not UNSET:
+            parameters['expected_distance_mm'] = expected_distance_mm
+        if guide_mate_id is not UNSET:
+            parameters['guide_mate_id'] = guide_mate_id
         return cast("Response[models.AssemblyMatesEditResult]", self._client._execute('assembly.mates.edit', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

@@ -7790,6 +7790,8 @@ class AssemblyMatesEditParameters(_AssemblyMatesEditParametersRequired, total=Fa
     fixed_face_index: int
     floating_face_index: int
     distance_mm: float
+    expected_distance_mm: float
+    guide_mate_id: str
 
 
 class AssemblyMatesEditResultMutation(TypedDict):
@@ -7811,6 +7813,19 @@ class AssemblyMatesEditResultDistanceEdit(TypedDict):
     persistence_verified: Literal[False]
 
 
+class _AssemblyMatesEditResultDriveRequired(TypedDict):
+    snapshot_id: str
+    expected_distance_mm: float
+    distance_mm: float
+    root_normal: List[float]
+    translation_mm: List[float]
+
+
+class AssemblyMatesEditResultDrive(_AssemblyMatesEditResultDriveRequired, total=False):
+    previous_guide: AssemblyMatesTargetsResultMatesItem
+    guide: AssemblyMatesTargetsResultMatesItem
+
+
 class _AssemblyMatesEditResultRequired(TypedDict):
     ok: bool
     action: Literal['assembly.mates.edit']
@@ -7823,11 +7838,12 @@ class AssemblyMatesEditResult(_AssemblyMatesEditResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['active-assembly-standard-mate-edit-delete-v1', 'active-assembly-distance-7.5-to-10-candidate-v1']
+    scope: Literal['active-assembly-standard-mate-edit-delete-v1', 'active-assembly-distance-7.5-to-10-candidate-v1', 'active-assembly-axial-distance-drive-v1']
     update_stamp: int
     previous_mate: AssemblyMatesTargetsResultMatesItem
     mate: AssemblyMatesTargetsResultMatesItem
     distance_edit: AssemblyMatesEditResultDistanceEdit
+    drive: AssemblyMatesEditResultDrive
 
 
 class AssemblyMatesDeleteParameters(TypedDict):

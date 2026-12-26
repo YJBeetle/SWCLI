@@ -3,6 +3,7 @@ import math
 
 from ..assembly_mate_contracts import ANGLE_SOLVE_TOLERANCE_DEG
 from . import windows_assembly_mates as native
+from .windows_assembly_guide import check_guide, signed_gap
 from .native_trace import native_call
 from .windows_assembly_mate_geometry import (
     LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation, signed_plane_angle,
@@ -128,6 +129,12 @@ def _verify_create(app, before, after, created, kind, indices, distance_mm, angl
         row = after.mates[index]
         native.require(index not in occupied and all(row[key] == old[key] for key in ("name", "kind", "alignment", "endpoints")),
                        "an existing mate changed", "MateVerificationFailed")
+        if old["kind"] == "distance":
+            check_guide(app, after, row, indices)
+            native.require(abs(row["distance_mm"]-old["distance_mm"]) <= LINEAR_TOLERANCE_MM and
+                           abs(signed_gap(before.census.value["components"], old["endpoints"]) -
+                               signed_gap(after.census.value["components"], row["endpoints"])) <= LINEAR_TOLERANCE_MM,
+                           "guide creation changed signed distance", "MateVerificationFailed")
         occupied.add(index)
     row = after.mates[inserted]
     endpoints = [(end["component_name"], end["face_index"]) for end in row["endpoints"]]
@@ -149,8 +156,8 @@ def _verify_create(app, before, after, created, kind, indices, distance_mm, angl
 def create(app, document, before, *, kind, indices, inspect_again, commit, mutation,
            distance_mm=None, angle_deg=None, reference_index=None):
     """The draft is detached; mark possible modification immediately before CreateMate."""
-    native.require(not before.mates or ([mate["kind"] for mate in before.mates] == ["coincident"]
-                   and kind == "concentric"), "this scope permits a first mate or concentric after one coincident",
+    native.require(not before.mates or ([mate["kind"] for mate in before.mates] in (["coincident"], ["distance"])
+                   and kind == "concentric"), "this scope permits a first mate or concentric after one coincident or distance",
                    "UnsupportedAssemblyMateScope")
     for mate in before.mates:
         _geometry_check(before, mate)
@@ -158,6 +165,11 @@ def create(app, document, before, *, kind, indices, inspect_again, commit, mutat
     native.require(_running_command(app)["ui_active"] is False, "native UI command is active", "CommandInProgress")
     surface = TYPES[kind][1]
     faces = _bindings(before, indices, surface)
+    if before.mates and before.mates[0]["kind"] == "distance":
+        check_guide(app, before, before.mates[0], indices)
+        gap = signed_gap(before.census.value["components"], before.mates[0]["endpoints"])
+        native.require(abs(abs(gap)-before.mates[0]["distance_mm"]) <= LINEAR_TOLERANCE_MM,
+                       "initial guide distance differs from its signed gap", "MateSolveFailed")
     reference = None
     if kind == "angle":
         reference, = _bindings(before, (reference_index,), "plane")

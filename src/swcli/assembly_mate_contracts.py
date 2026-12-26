@@ -2,6 +2,7 @@
 from copy import deepcopy
 import math
 
+from . import assembly_mechanism
 from . import assembly_distance_edit_contracts as distance_edit
 from .assembly_target_contracts import CENSUS
 from .entity_contracts import _object
@@ -181,9 +182,9 @@ def edit_delete_result_fields():
               "mutation": _object({name: {"type": "boolean"}
                                    for name in ("attempted", "native_succeeded", "may_have_changed")}),
               "cleanup_errors": {"type": "array", "items": _object({"type": _TEXT, "message": {"type": "string"}})}}
-    edit = {**common, "mate": _MATE, "scope": {"enum": [EDIT_SCOPE, distance_edit.SCOPE]},
-            "distance_edit": distance_edit.EVIDENCE}
-    edit_required = ("document", "session_id", *(key for key in edit if key != "distance_edit"))
+    edit = {**common, "mate": _MATE, "scope": {"enum": [EDIT_SCOPE, distance_edit.SCOPE, assembly_mechanism.SCOPE]},
+            "distance_edit": distance_edit.EVIDENCE, "drive": assembly_mechanism.schema(_MATE)}
+    edit_required = ("document", "session_id", *(key for key in edit if key not in ("distance_edit", "drive")))
     delete = {**common, "deleted": {"const": True}}
     return {EDIT: (edit, edit_required),
             DELETE: (delete, ("document", "session_id", *delete))}
@@ -195,7 +196,7 @@ def validate_edit_delete_result(operation, result):
             or mutation["native_succeeded"] and not mutation["attempted"]):
         raise ValueError("inconsistent mate mutation boundary")
     if not result["ok"]:
-        if {"previous_mate", "mate", "deleted", "update_stamp", "distance_edit", "scope"} & result.keys():
+        if {"previous_mate", "mate", "deleted", "update_stamp", "distance_edit", "drive", "scope"} & result.keys():
             raise ValueError("failed mate mutation published a verified result")
         return
     document = result["document"]
@@ -206,9 +207,11 @@ def validate_edit_delete_result(operation, result):
     if operation == EDIT:
         old, new = result["previous_mate"], result["mate"]
         if old["kind"] == "distance" or new["kind"] == "distance":
+            _validate_dimension(old)
+            _validate_dimension(new)
             distance_edit.validate_result(result)
             return
-        if "distance_edit" in result or result["scope"] != EDIT_SCOPE:
+        if "distance_edit" in result or "drive" in result or result["scope"] != EDIT_SCOPE:
             raise ValueError("non-distance edits cannot publish distance evidence")
         if (old["kind"] not in ("coincident", "concentric")
                 or any(old[key] != new[key] for key in ("kind", "alignment", "name"))

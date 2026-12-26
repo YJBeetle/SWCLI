@@ -1728,8 +1728,10 @@ def build_parser() -> argparse.ArgumentParser:
     mates_create.add_argument("--distance-mm", type=float, help="fixed distance in mm, required for distance mates")
     mates_create.add_argument("--angle-deg", type=float, help="positive fixed angle in degrees")
     mates_create.add_argument("--reference-face-index", type=int, help="distinct planar direction face on the fixed instance")
-    mates_edit = mates_commands.add_parser("edit", help="replace analytic endpoints or edit a candidate distance 7.5 to 10 mm without saving")
-    mates_edit.add_argument("--distance-mm", type=float, help="J23 candidate: only 7.5 to 10 mm, mutually exclusive with face indices")
+    mates_edit = mates_commands.add_parser("edit", help="replace endpoints or solve one native distance step without saving")
+    mates_edit.add_argument("--distance-mm", type=float, help="new distance (mm), no face indices")
+    mates_edit.add_argument("--expected-distance-mm", type=float, help="current distance (both 0.1–100 mm). Omit only for 7.5 to 10 mm")
+    mates_edit.add_argument("--guide-mate-id", help="additional unlocked concentric guide in the same snapshot. Requires --expected-distance-mm")
     mates_delete = mates_commands.add_parser("delete", help="delete the exact native mate without saving")
     for command in (mates_create, mates_edit, mates_delete, mates_suppress):
         command.add_argument("--snapshot-id", required=True)
@@ -2875,8 +2877,10 @@ def _typed_operation(
                     value = getattr(args, field)
                     if value is not None:
                         parameters[field] = value
-            if args.mates_command == "edit" and args.distance_mm is not None:
-                parameters["distance_mm"] = args.distance_mm
+            if args.mates_command == "edit":
+                for field in ("distance_mm", "expected_distance_mm", "guide_mate_id"):
+                    if getattr(args, field) is not None:
+                        parameters[field] = getattr(args, field)
             if args.mates_command == "suppress":
                 parameters.update(configuration_name=args.configuration_name, configuration_id=args.configuration_id)
             if args.mates_command == "create":
