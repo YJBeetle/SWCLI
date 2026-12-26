@@ -36,7 +36,7 @@ class BatchTests(unittest.TestCase):
         def send(operation, parameters, **kwargs):
             request_id = kwargs["request_id"]
             if kwargs["expected_update_stamp"] == 10:
-                return envelope({"ok": True, "action": operation, "document": document(11),
+                return envelope({"ok": True, "action": operation, "document": document(10),
                                  "document_after": document(11), "api_saved": True,
                                  "save_errors": 0, "save_warnings": 0,
                                  "save_error_names": [], "save_warning_names": []},
@@ -56,6 +56,50 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(len({item.request_id for item in result}), 3)
         self.assertEqual(result[1].response.error.message, "changed")
         self.assertIsNone(result[2].response)
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_update_conflict_after_cut_commit_retains_mutation_and_stops(self, call):
+        from test_cut_end_contract import CONTEXT as cut_context, EDIT, parameters, success
+
+        def send(operation, params, **kwargs):
+            reply = envelope(success=False, request_id=kwargs["request_id"], error=error)
+            reply["result"] = dict(ok=False, action=EDIT, mutation=mutation, cleanup_errors=[],
+                                   error=dict(type=error["code"], message=error["message"]))
+            return reply
+
+        call.side_effect = send
+        committed = success(EDIT)["mutation"]
+        for mutation, status, message in [
+            (committed, "outcome_unknown", "unexpected document state after rebuild"),
+            (dict.fromkeys(committed, False), "failed", "cut document changed before face lookup"),
+        ]:
+            with self.subTest(status=status):
+                call.reset_mock()
+                error = dict(code="DocumentUpdateConflict", message=message)
+                receipts = Client(session_id="cut-test").execute_batch(
+                    [BatchStep(EDIT, parameters(EDIT)), self.save], **cut_context)
+                self.assertEqual([r.status for r in receipts], [status, "not_executed"])
+                self.assertEqual(receipts[0].response.result["mutation"], mutation)
+                self.assertEqual(receipts[0].response.raw["error"], error)
+                call.assert_called_once()
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_partial_conflict_without_clear_no_change_proof_is_unknown(self, call):
+        def send(operation, params, **kwargs):
+            reply = envelope(success=False, request_id=kwargs["request_id"],
+                             error=dict(code="DocumentUpdateConflict", message="state changed"))
+            reply["result"] = row
+            return reply
+
+        call.side_effect = send
+        for row in ({"ok": False}, {"mutation": {"attempted": True}},
+                    {"mutation": {"committed": True, "may_have_changed": False}}):
+            with self.subTest(result=row):
+                call.reset_mock()
+                receipts = self.client.execute_batch([self.save, self.save], **CONTEXT)
+                self.assertEqual([r.status for r in receipts], ["outcome_unknown", "not_executed"])
+                self.assertEqual(receipts[0].response.result, row)
+                call.assert_called_once()
 
     @patch("swcli.sdk.client.call_daemon")
     def test_ambiguous_failures_keep_first_evidence(self, call):
@@ -92,15 +136,76 @@ class BatchTests(unittest.TestCase):
                             request_id=kwargs["request_id"])
 
         call.side_effect = send
-        result = self.client.execute_batch([self.save] * 2, **CONTEXT)
-        self.assertEqual([item.status for item in result], ["succeeded", "not_executed"])
-        self.assertIsInstance(result[1].error, ValueError)
-        call.assert_called_once()
+        for stamp in (None, 12):
+            call.reset_mock()
+            result = self.client.execute_batch([self.save, BatchStep("document.save", expected_update_stamp=stamp)],
+                                               **CONTEXT)
+            self.assertEqual([item.status for item in result], ["outcome_unknown", "not_executed"])
+            self.assertIsInstance(result[0].error, ProtocolError)
+            call.assert_called_once()
 
-        result = self.client.execute_batch([self.save, BatchStep("document.save", expected_update_stamp=12)],
-                                           **CONTEXT)
-        self.assertEqual([item.status for item in result], ["succeeded", "succeeded"])
-        self.assertEqual(call.call_args.kwargs["expected_update_stamp"], 12)
+    @patch("swcli.sdk.client.call_daemon")
+    def test_save_chains_only_post_save_stamp_without_registry_id(self, call):
+        from test_cli_batch import saved
+
+        def send(operation, parameters, **kwargs):
+            if operation != "document.save":
+                return envelope(success=False, request_id=kwargs["request_id"],
+                                error=dict(code="DocumentUpdateConflict", message="changed concurrently"))
+            reply = saved(kwargs["request_id"], 10)
+            result = reply["result"]
+            result["document"].update(path=r"C:\fixture\part.SLDPRT", modified=True)
+            after = result["document_after"]
+            after.update(path=result["document"]["path"], update_stamp=post_stamp)
+            for key in ("document_id", "current", "active"):
+                del after[key]
+            return reply
+
+        call.side_effect = send
+        for post_stamp, explicit, expected in ((11, None, 11), (10, None, 10), (None, None, None),
+                                               (11, 12, 12), (None, 12, 12)):
+            with self.subTest(post_stamp=post_stamp, explicit=explicit):
+                call.reset_mock()
+                edit = BatchStep("document.property-add", dict(name="A", value="one"), explicit)
+                receipts = self.client.execute_batch([self.save, edit], **CONTEXT)
+                self.assertEqual(receipts[0].status, "succeeded")
+                self.assertNotIn("document_id", receipts[0].response.result["document_after"])
+                if expected is None:
+                    self.assertEqual(receipts[1].status, "not_executed")
+                    self.assertIn("stamp", str(receipts[1].error))
+                    call.assert_called_once()
+                else:
+                    self.assertEqual(receipts[1].status, "failed")
+                    self.assertEqual(call.call_count, 2)
+                    self.assertEqual(call.call_args.kwargs["expected_update_stamp"], expected)
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_contradictory_save_stops_even_with_explicit_next_stamp(self, call):
+        from test_cli_batch import saved
+
+        def send(operation, parameters, **kwargs):
+            reply = saved(kwargs["request_id"], 10)
+            mutate(reply["result"])
+            return reply
+
+        call.side_effect = send
+        for mutate in (lambda r: r.update(api_saved=False), lambda r: r.update(save_errors=1),
+                       lambda r: r.update(save_error_names=["disk"]), lambda r: r.update(session_id="other"),
+                       lambda r: r["document"].update(update_stamp=9),
+                       lambda r: r["document_after"].update(modified=True),
+                       lambda r: r["document_after"].update(document_id="d-other0"),
+                       lambda r: r["document_after"].pop("document_id"),  # Missing ID and empty path.
+                       lambda r: r["document_after"].update(path="other.SLDPRT"),
+                       lambda r: r["document_after"].update(title="other"),
+                       lambda r: r["document_after"].update(type=2)):
+            for tail in ([], [BatchStep("document.save", expected_update_stamp=12)]):
+                with self.subTest(mutate=mutate, tail=tail):
+                    call.reset_mock()
+                    result = self.client.execute_batch([self.save, *tail], **CONTEXT)
+                    self.assertEqual([r.status for r in result], ["outcome_unknown"] + ["not_executed"] * len(tail))
+                    self.assertIsInstance(result[0].error, ProtocolError)
+                    self.assertIs(result[0].response.raw, result[0].error.raw)
+                    call.assert_called_once()
 
 
 @unittest.skipUnless(os.environ.get("SWCLI_BATCH_NATIVE_PART"), "requires a disposable native part copy")

@@ -216,7 +216,8 @@ class Client(GeneratedAPI):
         """Run selected-document operations under one writer lease in order, stopping at the first failure.
 
         A step without its own stamp uses the initial stamp (first step) or the
-        prior successful receipt's document stamp. Each step has a fresh request ID.
+        prior successful receipt's document stamp, using document_after for
+        document.save. Each step has a fresh request ID.
         Text property plans may bind value to an earlier property.evaluated_value
         using {"$ref": {"step": 1, "field": "property.evaluated_value"}}.
         A front rectangle, polygon, capsule or mixed contour can feed the next extrusion's sketch_id
@@ -237,7 +238,7 @@ class Client(GeneratedAPI):
             raise ValueError("batch requires an explicit document ID, lease ID and nonnegative update stamp")
 
         # Snapshot and validate all requests before the first potentially mutating call.
-        from ._batch_references import _Value, prepare_references
+        from ._batch_references import _Value, check_save, prepare_references
 
         snapshot = []
         for step in steps:
@@ -332,34 +333,43 @@ class Client(GeneratedAPI):
                 result = response.result
                 mutation = result.get("mutation") if isinstance(result, dict) else None
                 error = response.error
-                # Many native handlers can fail after touching the document. Only
-                # explicit preflight failures or a no-change receipt establish the outcome.
-                preflight = error is not None and error.code in {
+                # A handler can report the same conflict after ModifyDefinition.
+                # Only a bare daemon rejection has no handler receipt to interpret.
+                preflight = "result" not in response.raw and error is not None and error.code in {
                     "DocumentUpdateConflict", "DocumentUpdateStampUnavailable",
                     "DocumentLeaseConflict", "DocumentLeaseNotFound",
                 }
-                unchanged = isinstance(mutation, dict) and mutation.get("may_have_changed") is False
+                unchanged = (isinstance(mutation, dict) and mutation.get("may_have_changed") is False
+                             and mutation.get("committed", False) is False
+                             and mutation.get("creation_returned", False) is False)
                 receipts.append(BatchReceipt(operation, request_id,
                     "failed" if preflight or unchanged else "outcome_unknown", response=response))
                 stopped = True
                 continue
 
             success = BatchReceipt(operation, request_id, "succeeded", response=response)
-            if references is not None and len(receipts) + 1 == len(prepared):
-                try:
-                    references.finish(values, success)
-                except ValueError as exc:
-                    # There is no next step to block. Keep the response: the write
-                    # may already have happened even though its proof is invalid.
-                    invalid = ProtocolError(operation, request_id, response.raw, exc)
-                    receipts.append(BatchReceipt(operation, request_id, "outcome_unknown", response, invalid))
-                    break
+            try:
+                if references is not None and len(receipts) + 1 == len(prepared):
+                    references.finish(values, success, stamp=stamp)
+                elif operation == "document.save":
+                    check_save(success, document_id, cast(str, envelope["session_id"]), stamp)
+            except ValueError as exc:
+                # A write may already have happened even though its proof is invalid.
+                invalid = ProtocolError(operation, request_id, response.raw, exc)
+                receipts.append(BatchReceipt(operation, request_id, "outcome_unknown", response, invalid))
+                stopped = True
+                continue
             receipts.append(success)
             result = response.result
             document = result.get("document") if isinstance(result, dict) else None
+            # check_save already bound document_after to this document. Never
+            # fall back to the pre-save stamp if Save3 lost the current stamp.
+            if operation == "document.save" and isinstance(result, dict):
+                document = result["document_after"]
+            elif not isinstance(document, dict) or document.get("document_id") != document_id:
+                document = None
             observed_stamp = document.get("update_stamp") if isinstance(document, dict) else None
-            stamp = (observed_stamp if type(observed_stamp) is int and observed_stamp >= 0
-                     and isinstance(document, dict) and document.get("document_id") == document_id else None)
+            stamp = observed_stamp if type(observed_stamp) is int and observed_stamp >= 0 else None
 
         return tuple(receipts)
 

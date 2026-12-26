@@ -36,7 +36,7 @@ def daemon(change=None):
             params = req["parameters"]
             uid = req["request_id"]
             if req["operation"] == "document.save":
-                reply = saved(uid, 30)
+                reply = saved(uid, req["expected_update_stamp"])
             else:
                 before = row(params["name"], "old", "old") if req["operation"] == SET else None
                 value = params["value"]
