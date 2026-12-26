@@ -840,6 +840,10 @@ def _worker_reply(response, *, command_failed: bool, trial_failed: bool):
     """Retirement must travel with the reply, ahead of the separate status event."""
     if not (command_failed or trial_failed):
         return response
+    if not trial_failed and (response.get("error") or {}).get("code") == "NativeCommandRestoreFailed":
+        # This public error is already a synchronous terminal signal. Preserve
+        # its existing owned/attached recovery policy and operation contract.
+        return response
     if response["success"]:
         # Some adapters have a separate restore flag and no primary error.
         response = dict(response, success=False, error={
@@ -1133,7 +1137,7 @@ def _worker_main(
                 trial_failed=documents.experiment_restore_failed is True,
             )
             response_queue.put(response)
-            if "_worker_retirement" in response:
+            if command_state_failed or documents.experiment_restore_failed is True:
                 lifecycle_queue.put(
                     {"event": "host-disconnected", "error": response["error"]}
                 )
@@ -1477,7 +1481,7 @@ class WorkerManager:
 
     def _retire_after_reply(self, request: Dict[str, Any], response: Dict[str, Any]) -> bool:
         marker = response.pop("_worker_retirement", None)
-        is_trial = request["operation"] in _TRIAL_OPERATIONS
+        is_trial = request.get("operation") in _TRIAL_OPERATIONS
         # Preserve a first business error even if cleanup was a separate error.
         result = response.get("result")
         cleanup_failed = is_trial and (
