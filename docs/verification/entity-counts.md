@@ -94,6 +94,42 @@ while True:
 print(best)
 ```
 
+### SDK 自动汇总最近点
+
+开发版 Python SDK 提供 `Client.closest_points_paged`。它依次调用同一 daemon 的 `entity.surface-page`，每页一次请求。已知只需访问局部页面时，可继续用上面的单页接口。自动汇总会访问全部页面，按类型筛选只能减少匹配面的测量开销。
+
+```python
+report = client.closest_points_paged(
+    document_id=doc_id,
+    expected_update_stamp=stamp,
+    points_mm=[[5.0, 0.0, 5.0], [0.0, 3.0, 6.0]],
+    surface_kind="cylinder",
+    page_size=32,
+)
+print(report.body_face_counts, report.page_count, report.visited_count, report.matched_count)
+for i, hit in enumerate(report.samples):
+    if hit is None:
+        print(i, "没有匹配面")
+    else:
+        print(i, hit["point_mm"], hit["distance_mm"], hit["body_index"], hit["face_index"])
+```
+
+返回的 `PagedClosestPoints` 按输入顺序保留每点一个结果。默认 `surface_kind="all"`，指定类型时只比较匹配面。无候选时每个位置均为 `None`。命中项 `PagedHit` 还含 `input_mm` 和 `uv_native`。距离严格较小时替换，数值完全相同则保留遍历顺序更早的面。页内并列数不能直接相加，汇总不返回 `tied_faces`。
+
+SDK 固定端点、连接配置、会话和输入点列，核对每页的文档状态、更新戳、各实体面数及访问偏移。拒绝跳页、重复凭据和重放。单次超时设置作用于每页。连接失败、原生拒绝或回执异常时抛出异常，不自动重试，也不返回中途最小值。排除失败原因后重新读取文档状态，从首页开始。
+
+### SDK 汇总实测
+
+开发提交 `d66c0ba3`，候选 wheel SHA-256 为 `0119a0808d01f43d9154358f25a895e38100059a56e5905216b7cf70e58d61a7`。Windows x64 SOLIDWORKS 2025 SP5 上通过公开 SDK 只读验证。
+
+| 样件 | 每页访问上限 | 结果 |
+|---|---:|---|
+| 129 面台阶件 | 32 | 5 页，128 个平面、1 个圆柱面。筛选圆柱面时前 4 页为空，末页命中体内索引 128。5 个点分别核对孔壁、孔口裁剪、台肩和端面。筛选圆锥面时全部返回 `None`。 |
+| 双实体放样件 | 2 | 两个实体分别有 3、4 面，第二页横跨实体边界。4 个点依次命中实体 0、1、0、1。 |
+| 六孔支架 | 2 | 12 面共 6 页。筛选圆柱面时前 3 页为空，6 个点各命中一个不同孔壁，距离均为 1 mm。 |
+
+台阶件用 `8671c7e1` 在 128 面副本上切出半径 4 mm 的贯穿孔并另存，再由独立进程重开。全件查询 5 点单次耗时 2.070 s，返回距离依次为 1、1、1、1、2 mm。另两件与完整 `entity.closest-points` 逐点核对体面索引、最近点、距离和 UV。读取前后文档与文件摘要不变，三项任务均正常退出 0。制样、台阶件重开及小件对照归档 SHA-256 依次为 `87f28c2ac08721143d99b5f8d358dcb55ec52da9d7d2178009d92c62f9d2dc15`、`4e1a18a3e6ed99da2a11342829101e577b0f71d55b5e998e5c38e87482f21986`、`db4eefd336cf8f0f697d2f24d2dd67e9d3fe1e6467170ab33bd89348dc6008a2`。
+
 ### 分页最近点实测
 
 开发提交 `8671c7e1`，候选 wheel SHA-256 为 `a69d6f3b4d0365cbcc2dd47cde227aabe7b0bfc288be4960f20a3547006a9cb6`。在 Windows x64 SOLIDWORKS 2025 SP5 通过公开 SDK 只读打开[2048 面台阶件](assembly-motion.md#2048-面上限与超限拒绝)的独立副本。在模型轴线上取 (0,0,−1) 与 (0,0,97) mm，每页访问 64 面。

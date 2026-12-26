@@ -977,6 +977,12 @@ page for the corresponding input. Skip empty arrays and continue. Compare
 filter. Use `all` for the whole part. Discard partial minima on failure.
 The tie count applies only to the current page.
 
+In Python, `client.closest_points_paged(document_id=doc_id, expected_update_stamp=stamp,
+points_mm=points, surface_kind="all")` visits all pages. Read `report.samples`
+in input order. A missing match is `None`. Equal distances keep the first
+face in traversal order. Failures raise without returning partial minima.
+Use the SDK helper only when both it and the daemon's page sampling are available.
+
 
 ### Observe exact faces and edges (since a8)
 
