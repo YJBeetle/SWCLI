@@ -3610,11 +3610,17 @@ class FeatureSetChamferWidthResult(_FeatureSetChamferWidthResultRequired, total=
     cleanup_error: str
 
 
-class FeatureSetFilletRadiusParametersReferences(TypedDict):
+class _FeatureSetFilletRadiusParametersReferencesRequired(TypedDict):
     fillet: str
     edge: str
     support_x: str
     support_y: str
+
+
+class FeatureSetFilletRadiusParametersReferences(_FeatureSetFilletRadiusParametersReferencesRequired, total=False):
+    second_edge: str
+    second_support_x: str
+    second_support_y: str
 
 
 class _FeatureSetFilletRadiusParametersRequired(TypedDict):
@@ -3640,7 +3646,7 @@ class FeatureSetFilletRadiusResultBeforeDefinition(TypedDict):
     radius_mm: float
     type: Literal[0]
     profile: Literal['circular']
-    edge_count: Literal[1]
+    edge_count: Literal[1, 2]
     asymmetric: Literal[False]
     multiple_radius: Literal[False]
     constant_width: Literal[False]
@@ -3653,10 +3659,10 @@ class FeatureSetFilletRadiusResultBeforeGeometry(TypedDict):
     radius_mm: float
     volume_mm3: float
     area_mm2: float
-    face_count: Literal[7]
-    edge_count: Literal[15]
-    vertex_count: Literal[10]
-    tangent_sample_count: Literal[6]
+    face_count: Literal[7, 8]
+    edge_count: Literal[15, 18]
+    vertex_count: Literal[10, 12]
+    tangent_sample_count: Literal[6, 12]
     complete: Literal[True]
     adjacency_verified: Literal[True]
     tangency_verified: Literal[True]
@@ -5485,6 +5491,13 @@ class FeatureFilletResultVerification(TypedDict, total=False):
     tangent_propagation: bool
 
 
+class FeatureFilletResultReferences(TypedDict):
+    fillet: str
+    edge: str
+    support_x: str
+    support_y: str
+
+
 class _FeatureFilletResultRequired(TypedDict):
     ok: bool
     action: Literal['feature.fillet']
@@ -5506,7 +5519,7 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
     before_volume_mm3: float
     after_volume_mm3: float
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
-    references: FeatureSetFilletRadiusParametersReferences
+    references: FeatureFilletResultReferences
 
 
 class _FeatureLinearPatternSetPitchParametersRequired(TypedDict):

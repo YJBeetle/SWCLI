@@ -9,7 +9,7 @@ SMALL_RADIUS_MIN_MM = 0.1
 SMALL_RADIUS_MAX_MM = 0.3
 GEOMETRY_TOLERANCE_MM = 1e-5
 DESCRIPTION = (
-    "Edit the generated single-edge 2 mm circular fillet to 0.1–0.3 mm inclusive, 1.5, 2.5 or 3 mm. "
+    "Edit a single-edge circular fillet or a reopened pair of opposite vertical edges in one fillet to 0.1–0.3 mm inclusive, 1.5, 2.5 or 3 mm. "
     "The radius change must exceed 0.00002 mm. "
     "After successful edit and explicit save, pass expected_radius_mm equal to the last verified target. "
     "Reopening requires references, reopen_sha256 and expected_radius_mm. Requires the current session/lease, exact native identities, a clean active "
@@ -20,11 +20,13 @@ MUTATION_KEYS = ("selection_access_attempted", "setter_attempted", "commit_attem
                  "committed", "may_have_changed")
 
 
-def volume(radius):
-    return 12000 - (1 - math.pi / 4) * radius * radius * 10
+def volume(radius, *, paired=False):
+    return 12000 - (2 if paired else 1) * (1 - math.pi / 4) * radius * radius * 10
 
 
-def area(radius):
+def area(radius, *, paired=False):
+    if paired:
+        return 2 * area(radius) - 3800
     return 2 * (1200 - (1 - math.pi / 4) * radius * radius) + 10 * (140 - 2 * radius + math.pi * radius / 2)
 
 
@@ -68,18 +70,22 @@ def vector(value, expected, tolerance=1e-5):
         close(a, b, tolerance) for a, b in zip(value, expected))
 
 
-def expected_edges(radius):
+def expected_edges(radius, *, paired=False):
     """Analytic prism boundary, not a topology identity selector."""
     points = [(-20, -15), (20, -15), (20, 15-radius), (20-radius, 15), (-20, 15)]
     sides = ["y-", "x+", "round", "y+", "x-"]
+    if paired:
+        points[0] = (-20+radius, -15)
+        points.append((-20, -15+radius))
+        sides.append("round-")
     rows = []
     for z, cap in ((0, "z-"), (10, "z+")):
         for i, side in enumerate(sides):
-            rows.append((f"{side}@{z}", [(*points[i], z), (*points[(i+1) % 5], z)],
-                         {side, cap}, "circle" if side == "round" else "line"))
+            rows.append((f"{side}@{z}", [(*points[i], z), (*points[(i+1) % len(sides)], z)],
+                         {side, cap}, "circle" if side.startswith("round") else "line"))
     for i, point in enumerate(points):
         rows.append((f"vertical-{i}", [(*point, 0), (*point, 10)],
-                     {sides[(i-1) % 5], sides[i]}, "line"))
+                     {sides[(i-1) % len(sides)], sides[i]}, "line"))
     return rows
 
 
@@ -92,8 +98,15 @@ ROLES = ("fillet", "edge", "support_x", "support_y")
 REFERENCES = _object({key: {"type": "string", "minLength": 4, "maxLength": 87384} for key in ROLES})
 
 
+SECOND_ROLES = ("second_edge", "second_support_x", "second_support_y")
+EDIT_REFERENCES = _object({**REFERENCES["properties"], **{
+    key: REFERENCES["properties"]["edge"] for key in SECOND_ROLES}}, required=ROLES)
+EDIT_REFERENCES["dependentRequired"] = {
+    key: [k for k in SECOND_ROLES if k != key] for key in SECOND_ROLES}
+
+
 def decode_references(values):
-    if type(values) is not dict or set(values) != set(ROLES):
+    if type(values) is not dict or set(values) not in (set(ROLES), set(ROLES + SECOND_ROLES)):
         raise ValueError("expected the original fillet, edge and both support references")
     decoded = {}
     for role, value in values.items():
@@ -103,19 +116,21 @@ def decode_references(values):
         if not 0 < len(raw) <= 65536 or base64.b64encode(raw).decode("ascii") != value:
             raise ValueError("noncanonical fillet reference")
         decoded[role] = raw
+    if "second_edge" in decoded and len(set(decoded.values())) != len(decoded):
+        raise ValueError("paired fillet requires distinct references")
     return decoded
 
 
 DEFINITION_SCHEMA = _object({
     "radius_mm": {"type": "number"}, "type": {"type": "integer", "const": 0},
-    "profile": {"const": "circular"}, "edge_count": {"type": "integer", "const": 1},
+    "profile": {"const": "circular"}, "edge_count": {"type": "integer", "enum": [1, 2]},
     **{key: {"const": False} for key in ("asymmetric", "multiple_radius", "constant_width",
         "curvature_continuous", "partial_edge", "tangent_propagation")},
 })
 GEOMETRY_SCHEMA = _object({
     "radius_mm": {"type": "number"}, "volume_mm3": {"type": "number"}, "area_mm2": {"type": "number"},
-    **{key: {"type": "integer", "const": value} for key, value in
-       (("face_count", 7), ("edge_count", 15), ("vertex_count", 10), ("tangent_sample_count", 6))},
+    **{key: {"type": "integer", "enum": value} for key, value in
+       (("face_count", [7, 8]), ("edge_count", [15, 18]), ("vertex_count", [10, 12]), ("tangent_sample_count", [6, 12]))},
     **{key: {"const": True} for key in ("complete", "adjacency_verified", "tangency_verified")},
 })
 OBSERVATION_SCHEMA = _object({"definition": DEFINITION_SCHEMA, "geometry": GEOMETRY_SCHEMA})
@@ -157,11 +172,17 @@ def validate_result(result):
         source = result.get("expected_radius_mm", SOURCE_RADIUS_MM)
         if not distinct_radii(source, result["radius_mm"]):
             raise ValueError("fillet radius change must exceed 0.00002 mm")
+        paired = result["before"]["definition"]["edge_count"] == 2
+        counts = (8, 18, 12, 12) if paired else (7, 15, 10, 6)
         for key, radius in (("before", source), ("after", result["radius_mm"])):
             observation = result[key]
             geometry = observation["geometry"]
+            if (observation["definition"]["edge_count"] != (2 if paired else 1)
+                    or tuple(geometry[k] for k in ("face_count", "edge_count", "vertex_count",
+                                                   "tangent_sample_count")) != counts):
+                raise ValueError("fillet topology differs from the selected edges")
             if not (close(observation["definition"]["radius_mm"], radius, 1e-9)
                     and close(geometry["radius_mm"], radius, 1e-9)
-                    and close(geometry["volume_mm3"], volume(radius))
-                    and close(geometry["area_mm2"], area(radius))):
+                    and close(geometry["volume_mm3"], volume(radius, paired=paired))
+                    and close(geometry["area_mm2"], area(radius, paired=paired))):
                 raise ValueError("fillet result differs from the fixed analytic fixture")

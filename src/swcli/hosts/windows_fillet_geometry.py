@@ -67,13 +67,14 @@ def _endpoints(row, ends):
             or all(vector(a, b) for a, b in zip(actual, reversed(ends))))
 
 
-def _curve(row, ends, kind, radius):
+def _curve(row, ends, kind, radius, sign=1):
     require(row["curve_kind"] == kind and _endpoints(row, ends), "edge endpoints/type differ")
     geometry = row["curve_geometry"]
     require(geometry["available"] is True, "analytic curve is unavailable")
     if kind == "circle":
         circle = geometry["circle"]
-        require(close(circle["radius_mm"], radius) and vector(circle["center_mm"], [20-radius, 15-radius, ends[0][2]])
+        center = [sign*(20-radius), sign*(15-radius), ends[0][2]]
+        require(close(circle["radius_mm"], radius) and vector(circle["center_mm"], center)
                 and (vector(circle["axis_direction"], [0, 0, 1], 1e-7)
                      or vector(circle["axis_direction"], [0, 0, -1], 1e-7)), "arc center/radius/axis differs")
     else:
@@ -88,12 +89,19 @@ def _curve(row, ends, kind, radius):
         require(vector(relative, [along*v for v in direction]), "untrimmed line is displaced")
 
 
-def observe_fillet_geometry(app, document, radius):
+def observe_fillet_geometry(app, document, radius, *, paired=False):
+    require(type(paired) is bool, "explicit fillet layout required")
+    corners = {"round": 1, "round-": -1} if paired else {"round": 1}
+    expected = expected_edges(radius, paired=paired)
+    face_count = len(PLANES) + len(corners)
+    vertex_count = 2 * face_count - 4
     before, edit, foreground = _state(app, document)
     faces, fb = observe_part_faces_with_handles(app, document)
     edges, eb = observe_part_edges_with_handles(app, document)
-    require(faces["ok"] and edges["ok"] and faces["face_count"] == 7 and edges["edge_count"] == 15,
-            "complete seven-face/fifteen-edge observation required")
+    require(faces["ok"] is True and edges["ok"] is True
+            and faces["face_count"] == len(faces["faces"]) == len(fb) == face_count
+            and edges["edge_count"] == len(edges["edges"]) == len(eb) == len(expected),
+            "complete fillet face/edge observation required")
     body = _single_body(document)
     roles = {}
     for row, binding in zip(faces["faces"], fb):
@@ -105,22 +113,24 @@ def observe_fillet_geometry(app, document, radius):
         else:
             require(row["surface_kind"] == "cylinder", "non-analytic fillet face")
             cylinder = geometry["cylinder"]
-            require(close(cylinder["radius_mm"], radius) and vector(cylinder["axis_point_mm"][:2], [20-radius, 15-radius])
+            matches = [name for name, sign in corners.items()
+                       if vector(cylinder["axis_point_mm"][:2], [sign*(20-radius), sign*(15-radius)])]
+            require(len(matches) == 1 and close(cylinder["radius_mm"], radius)
                     and (vector(cylinder["axis_direction"], [0, 0, 1], 1e-7)
                          or vector(cylinder["axis_direction"], [0, 0, -1], 1e-7)), "cylinder parameters differ")
-            role = "round"
+            role = matches[0]
         require(role not in roles, "duplicate/split analytic face")
         roles[role] = binding.face
-    require(set(roles) == set(PLANES) | {"round"}, "incomplete analytic face roles")
-    expected = expected_edges(radius)
-    seen, vertices = set(), []
+    require(set(roles) == set(PLANES) | set(corners), "incomplete analytic face roles")
+    seen, vertices = set(), {}
     for row, binding in zip(edges["edges"], eb):
         require(_identical(app, binding.body, body), "edge belongs to another solid")
         matches = [item for item in expected if _endpoints(row, item[1])]
         require(len(matches) == 1 and matches[0][0] not in seen, "missing/ambiguous/repeated boundary edge")
         role, ends, adjacency, kind = matches[0]
         seen.add(role)
-        _curve(row, ends, kind, radius)
+        sign = -1 if "round-" in adjacency else 1
+        _curve(row, ends, kind, radius, sign)
         native_adjacent = adjacent_faces(app, binding.edge, body)
         actual = []
         for face in native_adjacent:
@@ -132,37 +142,47 @@ def observe_fillet_geometry(app, document, radius):
             # Probe the trimmed edge, not its untrimmed curve. The exact minor
             # midpoint must belong; the complementary arc must not. No native
             # U interval/Sense interpretation or guessed length API is used.
-            midpoint = [20-radius+radius/math.sqrt(2), 15-radius+radius/math.sqrt(2), ends[0][2]]
+            inset = radius - radius/math.sqrt(2)
+            midpoint = [sign*(20-inset), sign*(15-inset), ends[0][2]]
             closest = call("IEdge.GetClosestPointOn", lambda: binding.edge.GetClosestPointOn(
                 *(p/1000 for p in midpoint)))
             require(isinstance(closest, (tuple, list)) and len(closest) == 5, "edge closest-point shape differs")
             xyz = _numbers(closest[:3], 3, "edge closest point")
             require(vector([v*1000 for v in xyz], midpoint), "trimmed quarter-circle midpoint absent")
-        native_ends = []
+        native_ends = set()
         for member in ("GetStartVertex", "GetEndVertex"):
             vertex = call("IEdge." + member, lambda m=member: _com_value(binding.edge, m))
             require(vertex is not None, "boundary vertex absent")
-            require(not any(_identical(app, vertex, previous) for previous in native_ends), "edge repeats one endpoint vertex")
-            native_ends.append(vertex)
             point = _numbers(_com_value(vertex, "GetPoint"), 3, "vertex point")
-            require(any(vector([v*1000 for v in point], end) for end in ends), "vertex differs from boundary endpoint")
-            if not any(_identical(app, vertex, old) for old in vertices):
-                vertices.append(vertex)
-    require(len(seen) == 15 and len(vertices) == 10, "complete boundary vertex/edge count differs")
+            positions = [tuple(end) for end in ends if vector([v*1000 for v in point], end)]
+            require(len(positions) == 1 and positions[0] not in native_ends, "vertex differs or repeats")
+            position = positions[0]
+            native_ends.add(position)
+            if position in vertices:
+                require(_identical(app, vertex, vertices[position]), "split boundary vertex")
+            else:
+                require(not any(_identical(app, vertex, old) for old in vertices.values()),
+                        "vertex shared by distinct positions")
+                vertices[position] = vertex
+    require(len(seen) == len(expected) and len(vertices) == vertex_count, "complete boundary vertex/edge count differs")
     samples = 0
-    for role, xy, normal in (("x+", [20, 15-radius], [1, 0, 0]), ("y+", [20-radius, 15], [0, 1, 0])):
-        for z in (1, 5, 9):
-            point = [*xy, z]
-            _point_normal(roles[role], point, normal)
-            _point_normal(roles["round"], point, normal)
-            samples += 1
+    for corner, sign in corners.items():
+        suffix = "+" if sign == 1 else "-"
+        for axis, xy, normal in (("x", [20*sign, (15-radius)*sign], [sign, 0, 0]),
+                                 ("y", [(20-radius)*sign, 15*sign], [0, sign, 0])):
+            for z in (1, 5, 9):
+                point = [*xy, z]
+                _point_normal(roles[axis+suffix], point, normal)
+                _point_normal(roles[corner], point, normal)
+                samples += 1
     mass = call("IBody2.GetMassProperties", lambda: body.GetMassProperties(1.0))
     require(isinstance(mass, (tuple, list)) and len(mass) >= 5, "mass properties unavailable")
-    require(close(mass[3], volume(radius)/1e9, 1e-14) and close(mass[4], area(radius)/1e6, 1e-11),
+    require(close(mass[3], volume(radius, paired=paired)/1e9, 1e-14)
+            and close(mass[4], area(radius, paired=paired)/1e6, 1e-11),
             "analytic volume or surface area differs")
     after, final_edit, final_foreground = _state(app, document)
     require(before == after and _same(app, edit, final_edit) and _same(app, foreground, final_foreground),
             "geometry observation changed document state")
     return dict(radius_mm=radius, volume_mm3=mass[3]*1e9, area_mm2=mass[4]*1e6,
-                face_count=7, edge_count=15, vertex_count=10, tangent_sample_count=samples,
+                face_count=face_count, edge_count=len(seen), vertex_count=len(vertices), tangent_sample_count=samples,
                 complete=True, adjacency_verified=True, tangency_verified=True)

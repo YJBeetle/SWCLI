@@ -3,6 +3,7 @@
 import unittest
 
 from swcli.fillet_radius_contract import OPERATION, MUTATION_KEYS, area, volume
+from swcli.result_schemas import OperationResultInvalid
 from swcli.reply_contracts import CONTRACTS
 
 
@@ -27,6 +28,22 @@ class FilletReplies(unittest.TestCase):
                       document=dict(document_id="d-ab12cd", title="part", type=1, path="",
                                     modified=True, current=True, active=True, update_stamp=16))
         reply = dict(api_version="swcli/v1", request_id="edit", success=True, duration_ms=1, result=result)
+        paired = dict(request, parameters=dict(params, references={"second_edge": "AQ=="}))
+        with self.assertRaisesRegex(ValueError, "edge count"):
+            check(OPERATION, reply, paired)
+        for key in ("before", "after"):
+            obs = result[key]
+            radius = obs["definition"]["radius_mm"]
+            obs["definition"]["edge_count"] = 2
+            obs["geometry"].update(face_count=8, edge_count=18, vertex_count=12, tangent_sample_count=12,
+                                   volume_mm3=volume(radius, paired=True), area_mm2=area(radius, paired=True))
+        check(OPERATION, reply, paired)
+        with self.assertRaisesRegex(ValueError, "edge count"):
+            check(OPERATION, reply, request)
+        result["after"]["geometry"]["face_count"] = 7
+        with self.assertRaisesRegex(OperationResultInvalid, "topology"):
+            check(OPERATION, reply, paired)
+        result.update(before=observation(.173), after=observation(.2))
         for ok in (True, False):
             if not ok:
                 reply.update(success=False, error=dict(code="Failed", message="after commit"))

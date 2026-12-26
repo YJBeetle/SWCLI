@@ -31,3 +31,7 @@ def validate_reply(name, response, request):
             raise ValueError("fillet session or document mismatch")
     if result["ok"] and result["document"]["update_stamp"] == request["expected_update_stamp"]:
         raise ValueError("unchanged fillet stamp")
+    expected = 2 if "second_edge" in request["parameters"].get("references", {}) else 1
+    for key in ("before", "after"):
+        if key in result and result[key]["definition"]["edge_count"] != expected:
+            raise ValueError("fillet edge count differs from references")

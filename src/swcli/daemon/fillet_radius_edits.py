@@ -91,7 +91,9 @@ def _reopen(context, values, feature):
     binding = FilletEditBinding(feature, entry.document, state["configuration"], context.session_id,
                                 context.lease_id, raw["edge"], (raw["support_x"], raw["support_y"]),
                                 tuple(_list_features(app, entry.document)), source_radius_mm=values["expected_radius_mm"],
-                                reopened=True)
+                                reopened=True, second_edge_reference=raw.get("second_edge"),
+                                second_support_references=(raw["second_support_x"], raw["second_support_y"])
+                                if "second_edge" in raw else ())
     return binding, saved
 
 

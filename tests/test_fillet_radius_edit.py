@@ -109,6 +109,76 @@ class FilletRadiusTransactionTests(unittest.TestCase):
                     document=dict(title="Part", path="", type=1, modified=True, update_stamp=16),
                     **({"error": dict(type="NativeFailure", message=error)} if error else {}))
 
+    def bind_pair(self):
+        self.binding.reopened = True
+        self.binding.second_edge_reference = b"edge-"
+        self.binding.second_support_references = (b"x-", b"y-")
+        negative = (NS(GetBody=self.body), NS(GetBody=self.body))
+        self.other_edge = NS(GetBody=self.body, GetTwoAdjacentFaces2=negative[::-1])
+        self.data.GetEdgeCount = 2
+        self.data.Edges = [self.other_edge, self.edge]
+        self.refs = {b"edge": self.edge, b"x": self.supports[0], b"y": self.supports[1],
+                     b"edge-": self.other_edge, b"x-": negative[0], b"y-": negative[1]}
+        self.resolve.side_effect = lambda ext, ref: self.refs[ref]
+        for face, role in zip(self.supports + negative, ("x+", "y+", "x-", "y-")):
+            face.role = role
+        self.edge.sign, self.other_edge.sign = 1, -1
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.object(edit, "observe_edge_geometry", side_effect=lambda edge:
+            dict(curve_kind="line", parameter_data=dict(start_point_mm=[20*edge.sign, 15*edge.sign, 10],
+                                                       end_point_mm=[20*edge.sign, 15*edge.sign, 0]))))
+        stack.enter_context(patch.object(edit, "_geometry", side_effect=lambda face:
+            dict(surface_kind="plane", surface_geometry=face.role)))
+        stack.enter_context(patch.object(edit, "_plane_role", side_effect=lambda role: role))
+        self.geometry.side_effect = lambda a, d, r, *, paired: dict(radius_mm=r, paired=paired)
+
+    def test_reopened_pair_matches_by_identity_and_role_in_any_order(self):
+        self.bind_pair()
+        self.run_edit(radius_mm=0.2)
+        for stage in ("before", "after"):
+            self.assertEqual(self.result[stage]["definition"]["edge_count"], 2)
+            self.assertTrue(self.result[stage]["geometry"]["paired"])
+        self.assertEqual(self.data.setter_calls, 1)
+        self.feature.ModifyDefinition.assert_called_once()
+
+    def test_pair_missing_reopen_or_incomplete_references_never_access_definition(self):
+        self.bind_pair()
+        for change in (dict(reopened=False), dict(second_edge_reference=None),
+                       dict(second_support_references=(b"x-",))):
+            with self.subTest(change=change), patch.dict(vars(self.binding), change), self.assertRaises(edit._FeatureError):
+                self.run_edit()
+        self.data.AccessSelections.assert_not_called()
+
+    def test_pair_wrong_roles_alias_missing_or_foreign_edges_prevent_setter(self):
+        self.bind_pair()
+        changes = ((self.binding, dict(second_support_references=(b"y-", b"x-"))),
+                   (self.binding, dict(second_support_references=(b"x", b"y"))),
+                   (self.binding, dict(second_edge_reference=b"edge")),
+                   (self.other_edge, dict(sign=1)), (self.other_edge, dict(GetBody=object())),
+                   (self.data, dict(Edges=[self.edge, self.edge])), (self.data, dict(GetEdgeCount=1)),
+                   (self.data, dict(Edges=[self.edge])))
+        for target, change in changes:
+            with self.subTest(change=change), patch.dict(vars(target), change), self.assertRaises(edit._FeatureError):
+                self.run_edit()
+        self.assertEqual(self.data.setter_calls, 0)
+        self.assertEqual(self.data.ReleaseSelectionAccess.call_count, len(changes))
+        self.feature.ModifyDefinition.assert_not_called()
+
+    def test_pair_losing_second_edge_after_commit_is_partial(self):
+        self.bind_pair()
+        def commit(*args):
+            self.data.Edges = [self.edge, object()]
+            return True
+        self.feature.ModifyDefinition.side_effect = commit
+        with self.assertRaisesRegex(edit._FeatureError, "original edge"):
+            self.run_edit()
+        self.assertTrue(self.result["mutation"]["committed"])
+        self.assertTrue(self.result["ticket_consumed"])
+        self.assertNotIn("after", self.result)
+        self.feature.ModifyDefinition.assert_called_once()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
     def test_reopened_swapped_supports_reject_before_setter(self):
         self.binding.reopened = True
         self.binding.support_references = (b"y", b"x")

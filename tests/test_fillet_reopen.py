@@ -19,6 +19,9 @@ REFS = {key: base64.b64encode(key.encode()).decode() for key in ROLES}
 REOPEN = dict(PARAMS, references=REFS, reopen_sha256="a"*64, expected_radius_mm=2)
 
 
+PAIR = dict(REFS, second_edge="AQ==", second_support_x="Ag==", second_support_y="Aw==")
+
+
 class ReopenTests(unittest.TestCase):
     def test_three_routes(self):
         for operation, params, args in [
@@ -31,6 +34,9 @@ class ReopenTests(unittest.TestCase):
              ["set-fillet-radius", PARAMS["feature_id"], "--radius-mm", "0.3",
               "--expected-radius-mm", "0.17321", "--references", json.dumps(REFS),
               "--reopen-sha256", REOPEN["reopen_sha256"]]),
+            (OPERATION, dict(REOPEN, references=PAIR),
+             ["set-fillet-radius", PARAMS["feature_id"], "--radius-mm", "3", "--expected-radius-mm", "2",
+              "--references", json.dumps(PAIR), "--reopen-sha256", REOPEN["reopen_sha256"]]),
             ("feature.list", dict(fillets=True, max_features=1000), ["list", "--fillets"]),
         ]:
             ctx = dict(CONTEXT)
@@ -53,6 +59,15 @@ class ReopenTests(unittest.TestCase):
                 self.assertEqual(reply, stale)
                 call.assert_called_once()
             self.assertEqual(call.call_args.args, (operation, params))
+
+    def test_pair_requires_all_three_distinct_additional_references(self):
+        validate_operation_request(OPERATION, dict(REOPEN, references=PAIR), **CONTEXT)
+        for key in set(PAIR) - set(REFS):
+            for bad in ({k: v for k, v in PAIR.items() if k != key}, dict(PAIR, **{key: REFS["edge"]})):
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    validate_operation_request(OPERATION, dict(REOPEN, references=bad), **CONTEXT)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("feature.fillet", dict(success(), references=PAIR))
 
     def test_incomplete_reopen_and_bad_references(self):
         for key in ("references", "reopen_sha256", "expected_radius_mm"):

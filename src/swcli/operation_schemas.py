@@ -841,7 +841,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         fillet_radius_contract.OPERATION,
         {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "radius_mm": fillet_radius_contract.radius_schema(),
          "expected_radius_mm": fillet_radius_contract.radius_schema(source=True),
-         "references": fillet_radius_contract.REFERENCES,
+         "references": fillet_radius_contract.EDIT_REFERENCES,
          "reopen_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64}},
         parameter_conditions=[{"if": {"anyOf": [{"required": ["references"]}, {"required": ["reopen_sha256"]}]},
                                "then": {"required": ["references", "reopen_sha256", "expected_radius_mm"]}}],

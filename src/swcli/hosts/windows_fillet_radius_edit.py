@@ -6,6 +6,7 @@ access or commit is not cleaned up speculatively and permanently burns authority
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 import sys
+from typing import Optional
 
 from ..fillet_radius_contract import MUTATION_KEYS, SOURCE_RADIUS_MM, close, distinct_radii, supported_radius, vector
 from ..windows_tray import is_wine
@@ -35,6 +36,8 @@ class FilletEditBinding:
     consumed: bool = False
     source_radius_mm: float = SOURCE_RADIUS_MM
     reopened: bool = False
+    second_edge_reference: Optional[bytes] = field(default=None, repr=False)
+    second_support_references: tuple = field(default=(), repr=False)
 
 
 def require(condition, message, code="FilletEditStateConflict"):
@@ -113,10 +116,59 @@ def _matches(app, first, second):
     return forward
 
 
+def _edge_groups(binding):
+    groups = [(1, binding.edge_reference, binding.support_references)]
+    if binding.second_edge_reference is not None or binding.second_support_references:
+        require(binding.reopened is True and type(binding.second_edge_reference) is bytes
+                and binding.second_edge_reference and len(binding.second_support_references) == 2,
+                "second edge requires a complete reopened binding", "FilletEditSourceMismatch")
+        groups.append((-1, binding.second_edge_reference, binding.second_support_references))
+    return groups
+
+
+def _verify_edges(app, document, edges, groups, reopened):
+    extension = _com_value(document, "Extension")
+    body = _single_body(document)
+    used_edges = set()
+    supports = []
+    for sign, edge_reference, support_references in groups:
+        edge = resolve_verified_reference(extension, edge_reference)
+        indices = [i for i, candidate in enumerate(edges) if _matches(app, edge, candidate)]
+        require(len(indices) == 1 and indices[0] not in used_edges,
+                "original edge identity differs or repeated", "FilletEditSourceMismatch")
+        used_edges.add(indices[0])
+        require(_matches(app, body, _com_value(edge, "GetBody")), "rolled-back body differs")
+        faces = adjacent_faces(app, edge, body)
+        require(len(support_references) == 2, "two support references required", "FilletEditSourceMismatch")
+        if reopened:
+            row = observe_edge_geometry(edge)
+            require(row["curve_kind"] == "line", "reopened source edge differs", "FilletEditSourceMismatch")
+            params = row["parameter_data"]
+            points = sorted((params["start_point_mm"], params["end_point_mm"]), key=lambda p: p[2])
+            require(all(vector(point, [sign * 20, sign * 15, z]) for point, z in zip(points, (0, 10))),
+                    "reopened source edge differs", "FilletEditSourceMismatch")
+        matched = set()
+        for axis, reference in zip(("x", "y"), support_references):
+            resolved = resolve_verified_reference(extension, reference)
+            indices = [i for i, face in enumerate(faces) if _matches(app, resolved, face)]
+            require(len(indices) == 1 and indices[0] not in matched,
+                    "original support identity missing or repeated", "FilletEditSourceMismatch")
+            matched.add(indices[0])
+            if reopened:
+                require(not any(_matches(app, resolved, previous) for previous in supports),
+                        "original support repeated", "FilletEditSourceMismatch")
+                supports.append(resolved)
+                plane = _geometry(resolved)
+                role = axis + ("+" if sign == 1 else "-")
+                require(plane["surface_kind"] == "plane" and _plane_role(plane["surface_geometry"]) == role,
+                        "reopened support role differs", "FilletEditSourceMismatch")
+
+
 def definition(app, document, data, radius, binding):
+    groups = _edge_groups(binding)
     # Documented getters only; missing/ill-typed members never default to False.
     for member, expected in (("Type", 0), ("ConicTypeForCrossSectionProfile", 0),
-                             ("GetEdgeCount", 1), ("GetFaceCount", 0), ("GetLoopCount", 0),
+                             ("GetEdgeCount", len(groups)), ("GetFaceCount", 0), ("GetLoopCount", 0),
                              ("GetFeatureCount", 0), ("GetHoldLineCount", 0), ("GetSetbackVerticesCount", 0)):
         if member == "GetFaceCount":
             # swSimpleFilletSingleRadius is the face list for the verified Type 0.
@@ -134,33 +186,10 @@ def definition(app, document, data, radius, binding):
     value = call("DefaultRadius", lambda: _com_value(data, "DefaultRadius"))
     _verify_radius(value, radius, "definition")
     edges = call("Edges", lambda: _com_value(data, "Edges"))
-    require(isinstance(edges, (tuple, list)) and len(edges) == 1 and edges[0] is not None,
-            "single exact edge required", "FilletEditDefinitionMismatch")
-    extension = _com_value(document, "Extension")
-    edge = resolve_verified_reference(extension, binding.edge_reference)
-    require(_matches(app, edge, edges[0]), "original edge identity differs", "FilletEditSourceMismatch")
-    body = _com_value(edge, "GetBody")
-    require(_matches(app, body, _single_body(document)), "rolled-back body differs")
-    faces = adjacent_faces(app, edge, body)
-    require(len(binding.support_references) == 2, "two support references required", "FilletEditSourceMismatch")
-    matched = set()
-    if binding.reopened:
-        row = observe_edge_geometry(edge)
-        params = row["parameter_data"]
-        points = sorted((params["start_point_mm"], params["end_point_mm"]), key=lambda p: p[2])
-        require(row["curve_kind"] == "line" and vector(points[0], [20, 15, 0])
-                and vector(points[1], [20, 15, 10]), "reopened source edge differs", "FilletEditSourceMismatch")
-    for role, reference in zip(("x+", "y+"), binding.support_references):
-        resolved = resolve_verified_reference(extension, reference)
-        indices = [i for i, face in enumerate(faces) if _matches(app, resolved, face)]
-        require(len(indices) == 1 and indices[0] not in matched,
-                "original support identity missing or repeated", "FilletEditSourceMismatch")
-        if binding.reopened:
-            plane = _geometry(resolved)
-            require(plane["surface_kind"] == "plane" and _plane_role(plane["surface_geometry"]) == role,
-                    "reopened support role differs", "FilletEditSourceMismatch")
-        matched.add(indices[0])
-    return dict(radius_mm=value*1000, type=0, profile="circular", edge_count=1,
+    require(isinstance(edges, (tuple, list)) and len(edges) == len(groups) and all(e is not None for e in edges),
+            "exact edge set required", "FilletEditDefinitionMismatch")
+    _verify_edges(app, document, edges, groups, binding.reopened)
+    return dict(radius_mm=value*1000, type=0, profile="circular", edge_count=len(groups),
                 **{key: False for key in modes.values()})
 
 
@@ -246,7 +275,9 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
         check_target(expected_update_stamp)
         check_tree(app, document, binding)
         diagnose(app, document)
-        geometry = observe_fillet_geometry(app, document, source)
+        geometry_options = {"paired": True} if len(_edge_groups(binding)) == 2 else {}
+        geometry = observe_fillet_geometry(app, document, source, **geometry_options)
+
         def guard(expected):
             current, current_edit, current_foreground = _state(app, document)
             require(current == expected and _same(app, edit, current_edit)
@@ -299,7 +330,7 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
             guard(observing)
         guard(restored)
         require(not result["cleanup_errors"], "postflight selection release failed", "FilletEditRestorationFailed")
-        geometry = observe_fillet_geometry(app, document, radius_mm)
+        geometry = observe_fillet_geometry(app, document, radius_mm, **geometry_options)
         guard(restored)
         result["after"] = dict(definition=observed, geometry=geometry)
     finally:

@@ -15,12 +15,14 @@ class FilletGeometryTests(unittest.TestCase):
     def setUp(self):
         self.make_geometry(2)
 
-    def make_geometry(self, radius):
+    def make_geometry(self, radius, *, paired=False):
+        self.paired = paired
         self.radius = radius
         center = [20 - radius, 15 - radius]
         self.app = NS(IsSame=lambda a, b: int(a is b))
         self.document = object()
-        self.body = NS(GetMassProperties=lambda density: [0, 0, 0, volume(radius)/1e9, area(radius)/1e6])
+        self.body = NS(GetMassProperties=lambda density: [
+            0, 0, 0, volume(radius, paired=paired)/1e9, area(radius, paired=paired)/1e6])
         self.roles, self.face_rows, self.fb = {}, [], []
         for role, (normal, offset) in geometry.PLANES.items():
             surface = NS()
@@ -35,14 +37,18 @@ class FilletGeometryTests(unittest.TestCase):
             self.roles[role] = face
             self.face_rows.append(row)
             self.fb.append(NS(face=face, body=self.body))
-        surface = NS()
-        face = NS(GetBody=self.body, GetSurface=surface, FaceInSurfaceSense=False)
-        surface.Evaluate = lambda u, v, a, b: [u, v, self.sample_z,
-            *([1, 0, 0] if abs(u-.020) < 1e-10 else [0, 1, 0])]
-        self.roles["round"] = face
-        self.face_rows.append(dict(surface_kind="cylinder", surface_geometry=dict(available=True,
-            cylinder=dict(radius_mm=radius, axis_point_mm=[*center, 0], axis_direction=[0, 0, 1]))))
-        self.fb.append(NS(face=face, body=self.body))
+        for role, sign in (("round", 1), ("round-", -1)):
+            if sign == -1 and not paired:
+                continue
+            surface = NS()
+            face = NS(GetBody=self.body, GetSurface=surface, FaceInSurfaceSense=False)
+            surface.Evaluate = lambda u, v, a, b, k=sign: [u, v, self.sample_z,
+                *([k, 0, 0] if abs(u-k*.020) < 1e-10 else [0, k, 0])]
+            self.roles[role] = face
+            axis_point = [sign*center[0], sign*center[1], 0]
+            self.face_rows.append(dict(surface_kind="cylinder", surface_geometry=dict(available=True,
+                cylinder=dict(radius_mm=radius, axis_point_mm=axis_point, axis_direction=[0, 0, 1]))))
+            self.fb.append(NS(face=face, body=self.body))
         for face in self.roles.values():
             def closest(x, y, z):
                 self.sample_z = z
@@ -50,7 +56,7 @@ class FilletGeometryTests(unittest.TestCase):
             face.GetClosestPointOn = closest
         self.vertices = {}
         self.edge_rows, self.eb = [], []
-        for role, ends, adjacent, kind in expected_edges(radius):
+        for role, ends, adjacent, kind in expected_edges(radius, paired=paired):
             for end in ends:
                 self.vertices.setdefault(tuple(end), NS(GetPoint=[v/1000 for v in end]))
             curve = dict(available=True)
@@ -59,7 +65,9 @@ class FilletGeometryTests(unittest.TestCase):
                 length = math.hypot(*delta)
                 curve["line"] = dict(root_point_mm=list(ends[0]), direction=[v/length for v in delta])
             else:
-                curve["circle"] = dict(center_mm=[*center, ends[0][2]], radius_mm=radius, axis_direction=[0, 0, 1])
+                sign = -1 if "round-" in adjacent else 1
+                curve["circle"] = dict(center_mm=[sign*center[0], sign*center[1], ends[0][2]],
+                                       radius_mm=radius, axis_direction=[0, 0, 1])
             row = dict(curve_kind=kind, parameter_data=dict(start_point_mm=list(ends[0]), end_point_mm=list(ends[1])),
                        curve_geometry=curve)
             edge = NS(GetBody=self.body, GetTwoAdjacentFaces2=[self.roles[r] for r in adjacent],
@@ -71,13 +79,61 @@ class FilletGeometryTests(unittest.TestCase):
         self.addCleanup(stack.close)
         stack.enter_context(patch.object(geometry, "_single_body", return_value=self.body))
         self.faces = stack.enter_context(patch.object(geometry, "observe_part_faces_with_handles", return_value=(
-            dict(ok=True, face_count=7, faces=self.face_rows), self.fb)))
+            dict(ok=True, face_count=len(self.fb), faces=self.face_rows), self.fb)))
         self.edges = stack.enter_context(patch.object(geometry, "observe_part_edges_with_handles", return_value=(
-            dict(ok=True, edge_count=15, edges=self.edge_rows), self.eb)))
+            dict(ok=True, edge_count=len(self.eb), edges=self.edge_rows), self.eb)))
         self.state = stack.enter_context(patch.object(geometry, "_state", return_value=({"stamp": 1}, None, self.document)))
 
     def observe(self):
-        return geometry.observe_fillet_geometry(self.app, self.document, self.radius)
+        return geometry.observe_fillet_geometry(self.app, self.document, self.radius, paired=self.paired)
+
+    def test_paired_corners_at_source_and_target_radii(self):
+        for radius in (2, 0.2, 0.17321, 3):
+            with self.subTest(radius=radius):
+                self.make_geometry(radius, paired=True)
+                self.edge_rows.reverse()
+                self.eb.reverse()
+                self.face_rows.reverse()
+                self.fb.reverse()
+                observed = self.observe()
+                self.assertEqual([observed[k + "_count"] for k in ("face", "edge", "vertex", "tangent_sample")],
+                                 [8, 18, 12, 12])
+                loss = 2 * (1 - math.pi/4) * radius**2
+                self.assertAlmostEqual(observed["volume_mm3"], 12000 - 10*loss)
+                self.assertAlmostEqual(observed["area_mm2"], 3800 - 2*loss - 10*(4-math.pi)*radius)
+                with self.assertRaises(_FeatureError):
+                    geometry.observe_fillet_geometry(self.app, self.document, radius)
+
+    def test_paired_rejects_wrong_opposite_round_even_at_correct_volume(self):
+        self.make_geometry(0.2, paired=True)
+        cylinder = self.face_rows[-1]["surface_geometry"]["cylinder"]
+        cylinder["radius_mm"] = 2
+        with self.assertRaisesRegex(_FeatureError, "cylinder"):
+            self.observe()
+        cylinder["radius_mm"] = 0.2
+        self.roles["round-"].FaceInSurfaceSense = True
+        with self.assertRaisesRegex(_FeatureError, "normal"):
+            self.observe()
+        self.roles["round-"].FaceInSurfaceSense = False
+        arc = next(binding.edge for row, binding in zip(self.edge_rows, self.eb)
+                   if row["curve_kind"] == "circle" and row["curve_geometry"]["circle"]["center_mm"][0] < 0)
+        arc.GetClosestPointOn = lambda x, y, z: [-x, -y, z, 0, None]
+        with self.assertRaisesRegex(_FeatureError, "midpoint"):
+            self.observe()
+        arc.GetClosestPointOn = lambda x, y, z: [x, y, z, 0, None]
+        arc.GetTwoAdjacentFaces2 = [self.roles["round"], self.roles["z-"]]
+        with self.assertRaisesRegex(_FeatureError, "adjacency"):
+            self.observe()
+
+    def test_paired_rejects_split_vertex_or_duplicate_position(self):
+        self.make_geometry(2, paired=True)
+        edge = self.eb[-1].edge
+        edge.GetStartVertex = deepcopy(edge.GetStartVertex)
+        with self.assertRaisesRegex(_FeatureError, "split boundary vertex"):
+            self.observe()
+        edge.GetStartVertex = edge.GetEndVertex
+        with self.assertRaisesRegex(_FeatureError, "vertex"):
+            self.observe()
 
     def test_small_radii_verify_cylinder_arcs_tangency_and_mass(self):
         for radius in (0.1, 0.17321, 0.3):

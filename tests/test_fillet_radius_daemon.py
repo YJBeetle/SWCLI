@@ -64,8 +64,8 @@ class FilletRadiusDaemonTests(unittest.TestCase):
             k["consume"]()
             k["result"].update(ticket_consumed=True, mutation=dict.fromkeys(MUTATION_KEYS, True),
                                document={"update_stamp": 12},
-                               before=dict(definition=dict(radius_mm=2), geometry=geometry(2)),
-                               after=dict(definition=dict(radius_mm=3), geometry=geometry(3)))
+                               before=dict(definition=dict(edge_count=1, radius_mm=2), geometry=geometry(2)),
+                               after=dict(definition=dict(edge_count=1, radius_mm=3), geometry=geometry(3)))
 
         with patch.object(wiring, "edit_fillet_radius", side_effect=native):
             result = wiring.set_fillet_radius(self.context, PARAMS, self.finish)
@@ -90,8 +90,8 @@ class FilletRadiusDaemonTests(unittest.TestCase):
             source = binding.source_radius_mm
             result.update(ticket_consumed=True, mutation=dict.fromkeys(MUTATION_KEYS, True),
                           document={"update_stamp": stamp},
-                          before=dict(definition=dict(radius_mm=source), geometry=geometry(source)),
-                          after=dict(definition=dict(radius_mm=radius_mm), geometry=geometry(radius_mm)))
+                          before=dict(definition=dict(edge_count=1, radius_mm=source), geometry=geometry(source)),
+                          after=dict(definition=dict(edge_count=1, radius_mm=radius_mm), geometry=geometry(radius_mm)))
 
         bindings = self.entry.fillet_radius_bindings
         key = PARAMS["feature_id"]
@@ -139,8 +139,8 @@ class FilletRadiusDaemonTests(unittest.TestCase):
             k["consume"]()
             k["result"].update(ticket_consumed=True, mutation=dict.fromkeys(MUTATION_KEYS, True),
                                document={"update_stamp": 12},
-                               before=dict(definition=dict(radius_mm=2), geometry=geometry(2)),
-                               after=dict(definition=dict(radius_mm=3), geometry=geometry(3)))
+                               before=dict(definition=dict(edge_count=1, radius_mm=2), geometry=geometry(2)),
+                               after=dict(definition=dict(edge_count=1, radius_mm=3), geometry=geometry(3)))
 
         with patch.object(wiring, "_reopen", return_value=(self.binding, saved)), patch.object(
                 wiring, "saved_file", return_value=saved), patch.object(wiring, "edit_fillet_radius", side_effect=native):
