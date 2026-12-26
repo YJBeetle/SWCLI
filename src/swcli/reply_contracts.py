@@ -1,11 +1,13 @@
 """Request-bound reply checks shared by CLI, SDK and MCP transports."""
 
 from . import (
+    assembly_mechanism,
     assembly_motion_contract,
     assembly_pose,
     boolean_subtract,
     circle_count,
     closest_point_replies,
+    concentric_reference,
     cut_end,
     drawing_dimension,
     drawing_sheet_edits,
@@ -27,7 +29,8 @@ from . import (
 
 # Keep the module so the current validator runs for both success and failure.
 CONTRACTS = {}
-for _contract in (assembly_motion_contract, assembly_pose, boolean_subtract, circle_count, closest_point_replies, cut_end,
+for _contract in (assembly_mechanism, assembly_motion_contract, assembly_pose, boolean_subtract,
+                  circle_count, closest_point_replies, concentric_reference, cut_end,
                   drawing_dimension, drawing_sheet_edits, drawing_view, edge_page, fillet_radius_replies, full_circle,
                   linked_diameter, loft_scope_replies, material_profile_replies,
                   parametric_chamfer_replies, profile_extrusion_replies, projected_view,

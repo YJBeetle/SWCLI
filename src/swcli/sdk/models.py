@@ -7654,7 +7654,25 @@ class AssemblyPoseMoveResult(_AssemblyPoseMoveResultRequired, total=False):
     transform: List[float]
 
 
-AssemblyMatesListParameters = DrawingBomListParameters
+class AssemblyMatesListParametersConcentricReferenceReferences(TypedDict):
+    feature: str
+    fixed_face: str
+    floating_face: str
+
+
+class AssemblyMatesListParametersConcentricReference(TypedDict):
+    assembly_path: str
+    configuration: str
+    source_path: str
+    source_configuration: str
+    mate_name: str
+    components: List[str]
+    transforms: List[List[float]]
+    references: AssemblyMatesListParametersConcentricReferenceReferences
+
+
+class AssemblyMatesListParameters(TypedDict, total=False):
+    concentric_reference: AssemblyMatesListParametersConcentricReference
 
 
 class AssemblyMatesListResultMatesItemEndpointsItem(TypedDict):
@@ -7716,6 +7734,7 @@ class AssemblyMatesListResult(_AssemblyMatesListResultRequired, total=False):
     update_stamp: int
     mates: List[AssemblyMatesListResultMatesItem]
     read_gate: AssemblyMatesListResultReadGate
+    concentric_reference: AssemblyMatesListParametersConcentricReference
 
 
 AssemblyMatesTargetsParameters = FeatureSimpleHoleVerifyScopeParameters
@@ -7777,9 +7796,26 @@ class _AssemblyMatesCreateParametersRequired(TypedDict):
 
 
 class AssemblyMatesCreateParameters(_AssemblyMatesCreateParametersRequired, total=False):
+    alignment: Literal['aligned', 'anti-aligned']
     distance_mm: float
     angle_deg: float
     reference_face_index: int
+
+
+class _AssemblyMatesCreateResultMateRequired(TypedDict):
+    mate_id: str
+    name: str
+    kind: Literal['coincident', 'concentric', 'distance', 'angle', 'parallel']
+    alignment: Literal['aligned', 'anti-aligned']
+    endpoints: List[AssemblyMatesListResultMatesItemEndpointsItem]
+
+
+class AssemblyMatesCreateResultMate(_AssemblyMatesCreateResultMateRequired, total=False):
+    distance_mm: float
+    solved_distance_mm: float
+    angle_deg: float
+    solved_angle_deg: float
+    direction_reference: AssemblyMatesListResultMatesItemEndpointsItem
 
 
 class _AssemblyMatesCreateResultRequired(TypedDict):
@@ -7795,7 +7831,8 @@ class AssemblyMatesCreateResult(_AssemblyMatesCreateResultRequired, total=False)
     error: DocumentCreateResultError
     scope: Literal['active-assembly-standard-mate-create-v1']
     update_stamp: int
-    mate: AssemblyMatesTargetsResultMatesItem
+    mate: AssemblyMatesCreateResultMate
+    concentric_reference: AssemblyMatesListParametersConcentricReference
 
 
 class _AssemblyMatesEditParametersRequired(TypedDict):
@@ -7807,6 +7844,8 @@ class AssemblyMatesEditParameters(_AssemblyMatesEditParametersRequired, total=Fa
     fixed_face_index: int
     floating_face_index: int
     distance_mm: float
+    expected_distance_mm: float
+    guide_mate_id: str
 
 
 class AssemblyMatesEditResultMutation(TypedDict):
@@ -7828,6 +7867,19 @@ class AssemblyMatesEditResultDistanceEdit(TypedDict):
     persistence_verified: Literal[False]
 
 
+class _AssemblyMatesEditResultDriveRequired(TypedDict):
+    snapshot_id: str
+    expected_distance_mm: float
+    distance_mm: float
+    root_normal: List[float]
+    translation_mm: List[float]
+
+
+class AssemblyMatesEditResultDrive(_AssemblyMatesEditResultDriveRequired, total=False):
+    previous_guide: AssemblyMatesTargetsResultMatesItem
+    guide: AssemblyMatesTargetsResultMatesItem
+
+
 class _AssemblyMatesEditResultRequired(TypedDict):
     ok: bool
     action: Literal['assembly.mates.edit']
@@ -7840,11 +7892,12 @@ class AssemblyMatesEditResult(_AssemblyMatesEditResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['active-assembly-standard-mate-edit-delete-v1', 'active-assembly-distance-7.5-to-10-candidate-v1']
+    scope: Literal['active-assembly-standard-mate-edit-delete-v1', 'active-assembly-distance-7.5-to-10-candidate-v1', 'active-assembly-axial-distance-drive-v1']
     update_stamp: int
     previous_mate: AssemblyMatesTargetsResultMatesItem
     mate: AssemblyMatesTargetsResultMatesItem
     distance_edit: AssemblyMatesEditResultDistanceEdit
+    drive: AssemblyMatesEditResultDrive
 
 
 class AssemblyMatesDeleteParameters(TypedDict):

@@ -17,7 +17,11 @@ concentric. Reversed planes require opposing outward normals and a negligible
 gap in the assembly pose. Reversed cylinders require two instances of one
 source part, both referencing its sole cylindrical face. The transformed axes
 must point in opposite directions and have negligible radial separation.
-Both reversed cases are read-only. Unknown,
+A reversed coincidence is read-only. A reversed concentric can also be
+created as the first and sole mate with `--alignment anti-aligned`. After
+saving, pass the returned JSON to `assembly mates list --concentric-reference`
+on the original read-only assembly to check the saved identities and poses.
+It cannot serve as the guide for a distance drive. Unknown,
 suppressed, ambiguous or drifting objects fail the complete read.
 
 ```text
@@ -59,9 +63,10 @@ swcli --session SESSION assembly mates create coincident --snapshot-id SNAPSHOT 
 swcli --session SESSION document save --document DOC --if-update-stamp NEW_STAMP --lease LEASE --json
 ```
 
-Use `coincident` for two planes or `concentric` for two cylinders. Both use
+Use `coincident` for two planes or `concentric` for two cylinders. The default is
 aligned orientation, with concentric rotation unlocked. This scope supports a
-first mate or adding a concentric mate after saving one aligned coincident mate.
+first mate or adding a concentric mate after saving one aligned coincident mate
+or one compatible axial distance mate.
 After saving, close the assembly and reopen it read-only to check the persisted
 mate type and endpoints with `assembly mates list`.
 
@@ -78,8 +83,8 @@ swcli --session SESSION assembly mates create distance --distance-mm 7.5 \
 A distance mate reports `distance_mm` from the native definition and
 `solved_distance_mm` from the selected planes in the assembly pose. Creation
 verifies both before it returns success. Compare both values in the read-only
-reopen. This distance scope serves create and list. The edit and delete commands
-apply to the coincident and concentric types described below.
+reopen. The distance drive below supports explicit edits. Distance deletion
+remains unsupported.
 
 
 A directed fixed angle uses two planar endpoints and one distinct planar
@@ -162,7 +167,7 @@ and one rebuild, no endpoint setter, repair, retry or automatic save. Original
 mate/component/face references, complete feature identities, strict feature health
 and the signed plane gap are rechecked. Equal unsigned distance on the opposite
 side fails. Both a used snapshot and a fresh snapshot of the 10 mm result refuse
-another edit. Delete of a distance mate remains unsupported.
+another legacy edit. Delete of a distance mate remains unsupported.
 
 Success includes `distance_edit` signed before/after gaps. Its
 `native_acceptance_proven`, `dof_verified`, and `persistence_verified` are false:
@@ -193,3 +198,25 @@ with the exact non-active configuration. A verified change leaves the assembly
 dirty for an explicit save. An already-suppressed target returns `changed=false`
 and does not rebuild or consume the snapshot. If an attempted write fails
 verification, inspect the mutation receipt before acquiring a new snapshot.
+
+
+## Discrete distance drive
+
+For two instances of one source, select the same source plane on each. To add
+a guide, first save the distance mate, obtain new targets and create an aligned,
+unlocked concentric mate between two instances of the same source cylinder.
+The cylinder axis must be normal to the distance plane. Save and request fresh
+targets before each drive step.
+
+```shell
+swcli --session SESSION assembly mates edit DISTANCE_ID --snapshot-id SNAPSHOT \
+    --expected-distance-mm 13.25 --distance-mm 21.625 --guide-mate-id GUIDE_ID \
+    --document DOC --if-update-stamp STAMP --lease LEASE --json
+```
+
+Supply the guide ID exactly when the second mate is present. Both values must
+be in 0.1–100 mm and differ by more than 0.00002 mm. Check the signed gap and
+`drive.translation_mm` in assembly coordinates. Each successful step changes
+the active assembly in memory. Save explicitly and obtain fresh IDs. This
+uses the native mate solver. It does not evaluate intermediate positions,
+collision freedom, or the remaining degrees of freedom.
