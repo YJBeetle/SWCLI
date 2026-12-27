@@ -23,6 +23,7 @@ from ..operation_schemas import OPERATION_CATALOG, validate_operation_request
 from ..protocol import load_schema
 from ..result_schemas import validate_operation_result
 from ..secure_transport import ClientSecurity
+from ._batch_progress import BatchCallbackError, Cancelled, Progress, report, stop_reason, validate_hooks
 from ._generated import GeneratedAPI
 from .models import EntitySurfacePageResult
 from .runtime import JSONValue, ProtocolError, Response, TLSConfig, TransportError
@@ -82,6 +83,7 @@ class BatchReceipt:
     response: Optional[Response[JSONValue]] = None
     error: Optional[Exception] = None
     verification: Optional[Mapping[str, object]] = None
+    progress_error: Optional[BatchCallbackError] = None
 
 
 @dataclass(frozen=True)
@@ -212,8 +214,15 @@ class Client(GeneratedAPI):
 
     def execute_batch(self, steps: Sequence[BatchStep], *, document_id: str, lease_id: str,
                       expected_update_stamp: int, reader: Optional[Client] = None,
-                      reader_pid: Optional[int] = None) -> tuple[BatchReceipt, ...]:
+                      reader_pid: Optional[int] = None, progress: Optional[Progress] = None,
+                      cancelled: Optional[Cancelled] = None) -> tuple[BatchReceipt, ...]:
         """Run selected-document operations under one writer lease in order, stopping at the first failure.
+
+        progress receives an immutable summary after each dispatched step.
+        cancelled is polled immediately before dispatch. Cancellation leaves
+        BatchCancelled on the first not_executed receipt. A progress callback
+        exception sets progress_error without changing the step's outcome and
+        prevents the next dispatch. Neither hook interrupts a running request.
 
         A step without its own stamp uses the initial stamp (first step) or the
         prior successful receipt's document stamp, using document_after for
@@ -237,6 +246,7 @@ class Client(GeneratedAPI):
                 or type(expected_update_stamp) is not int or expected_update_stamp < 0):
             raise ValueError("batch requires an explicit document ID, lease ID and nonnegative update stamp")
 
+        validate_hooks(progress, cancelled)
         # Snapshot and validate all requests before the first potentially mutating call.
         from ._batch_references import _Value, check_save, prepare_references
 
@@ -247,7 +257,8 @@ class Client(GeneratedAPI):
             snapshot.append(BatchStep(step.operation, deepcopy(dict(step.parameters)), step.expected_update_stamp))
         if reader is not None or reader_pid is not None or any(step.operation == "batch.verify-reopen" for step in snapshot):
             from ._batch_reopen import execute_reopen
-            return execute_reopen(self, reader, snapshot, document_id, lease_id, expected_update_stamp, reader_pid)
+            return execute_reopen(self, reader, snapshot, document_id, lease_id, expected_update_stamp, reader_pid,
+                                  progress=progress, cancelled=cancelled)
         references = None
         transport = None
         if any(isinstance(value, dict) and "$ref" in value
@@ -288,11 +299,20 @@ class Client(GeneratedAPI):
         values: list[_Value] = []
         stamp = expected_update_stamp
         stopped = False
+        identity = (self.endpoint, self.session_id)
+
+        def finish(receipt: BatchReceipt) -> None:
+            receipts.append(report(receipt, len(receipts) + 1, len(prepared), progress))
+
         for envelope, explicit_stamp in prepared:
             operation = cast(str, envelope["operation"])
             request_id = cast(str, envelope["request_id"])
             if stopped:
                 receipts.append(BatchReceipt(operation, request_id, "not_executed"))
+                continue
+            if receipts and receipts[-1].progress_error is not None:
+                receipts.append(BatchReceipt(operation, request_id, "not_executed", error=receipts[-1].progress_error))
+                stopped = True
                 continue
             if explicit_stamp is not None:
                 stamp = explicit_stamp
@@ -321,11 +341,18 @@ class Client(GeneratedAPI):
                         error=ValueError("batch reference blocked: " + error_message)))
                     stopped = True
                     continue
+            reason = stop_reason(None, cancelled)
+            if reason is None and (progress is not None or cancelled is not None) and identity != (self.endpoint, self.session_id):
+                reason = ValueError("batch endpoint or session changed")
+            if reason is not None:
+                receipts.append(BatchReceipt(operation, request_id, "not_executed", error=reason))
+                stopped = True
+                continue
             envelope["expected_update_stamp"] = stamp
             try:
                 response = self._dispatch(envelope) if transport is None else self._dispatch(envelope, transport)
             except (TransportError, ProtocolError) as exc:
-                receipts.append(BatchReceipt(operation, request_id,
+                finish(BatchReceipt(operation, request_id,
                     "outcome_unknown" if exc.outcome_unknown else "failed",
                     response=exc.response if isinstance(exc, ProtocolError) else None, error=exc))
                 stopped = True
@@ -343,7 +370,7 @@ class Client(GeneratedAPI):
                 unchanged = (isinstance(mutation, dict) and mutation.get("may_have_changed") is False
                              and mutation.get("committed", False) is False
                              and mutation.get("creation_returned", False) is False)
-                receipts.append(BatchReceipt(operation, request_id,
+                finish(BatchReceipt(operation, request_id,
                     "failed" if preflight or unchanged else "outcome_unknown", response=response))
                 stopped = True
                 continue
@@ -357,10 +384,10 @@ class Client(GeneratedAPI):
             except ValueError as exc:
                 # A write may already have happened even though its proof is invalid.
                 invalid = ProtocolError(operation, request_id, response.raw, exc)
-                receipts.append(BatchReceipt(operation, request_id, "outcome_unknown", response, invalid))
+                finish(BatchReceipt(operation, request_id, "outcome_unknown", response, invalid))
                 stopped = True
                 continue
-            receipts.append(success)
+            finish(success)
             result = response.result
             document = result.get("document") if isinstance(result, dict) else None
             # check_save already bound document_after to this document. Never
