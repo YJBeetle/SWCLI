@@ -44,6 +44,8 @@ Read the relevant section rather than the entire guide:
 
 - [Connect and discover](#connect-and-discover): host identity, JSON envelopes and supported scope.
 - [Select documents and coordinate writers](#select-documents-and-coordinate-writers): sessions, leases and stamps.
+- [Check an assembly open](#assess-assembly-coverage) and [measure a selected pair](#measure-a-selected-pair).
+- [Edit an existing model](#edit-an-existing-model) and [verify a drawing refresh](#verify-a-drawing-refresh).
 - [Navigate drawing sheets](#navigate-drawing-sheets) under a guarded read-only open.
 - [Run an ordered batch](#run-an-ordered-batch) on one leased document.
 - [Model and verify](#model-and-verify): sketches and parameterized geometry.
@@ -51,7 +53,8 @@ Read the relevant section rather than the entire guide:
 - [Observe features and edit depth](#observe-features-and-edit-depth): feature guards.
 - [Observe exact faces and edges](#observe-exact-faces-and-edges-since-a8): stale handles and geometry.
 - [Create a drawing](#create-a-drawing): supported drawing workflow.
-- [Export and recover](#export-and-recover): exports and partial outcomes.
+- [Export files](#file-exports) and [recover after a failure](#recover-after-a-failure).
+- [Compare geometric evidence](#compare-geometric-evidence) when reporting samples, contact or mesh deviations.
 
 For Python scripts use [SDK](sdk.md); for agent tools use [MCP](mcp.md);
 for TLS and large files use [remote files](remote-files.md).
@@ -71,6 +74,15 @@ swcli version --json
 swcli daemon status --json
 swcli capabilities --json
 ```
+
+Compare `client_version` and `protocol_version` from the client with
+`server_version` and `protocol_versions` from the daemon. Check `host_connected`
+and, when present, `host.platform` and `host.solidworks_revision` from `capabilities --json`.
+Report a missing host as unavailable. A newer client alone cannot add host support.
+Discover the live operation schema, then check the host and document conditions.
+For example, an advertised `assembly.mates.list` can still return
+`UnsupportedAssemblyMateScope`. Report the actual refusal and inspect its
+message before changing the setup. Never interpret this as an empty mate list.
 
 The client runs on Windows, macOS or Linux. Within SWCLI, swclid's STA worker performs
 SOLIDWORKS COM operations. Typed commands never start a daemon implicitly or
@@ -331,7 +343,72 @@ indicate that the native state could not be determined, such as an assembly
 without any loaded components. A successful open supplies the document ID even
 if the native mode differs. Native errors and warnings remain in the open receipt.
 
+### Assess assembly coverage
+
+For a closed, trusted assembly that the task allows you to open, request the
+desired mode explicitly. Replace the example path with one on the execution host.
+For a document already in use, inspect its current state without reopening it.
+
+```bash
+swcli --session review document open example.SLDASM --read-only --mode resolved --json
+```
+
+Read the typed CLI result in three passes.
+
+1. Check `ok`, document ID and path. Check `open_mode.actual_read_only`,
+   `actual` and `matches_request` against the request.
+2. Preserve `api_errors` and `api_warnings` separately. They are bitmasks
+   with different native enums. On SOLIDWORKS 2025, `api_errors & 2` flags
+   file not found. Independently, `api_warnings & 2` flags read-only and
+   `api_warnings & 32` flags a need to rebuild. Keep any other bits for
+   diagnosis. With `ok=true`, `matches_request=true` and both masks equal
+   to 2, report a read-only warning and a file-load error. The identity of
+   the missing file and completeness of the assembly remain unverified.
+3. Read assembly `resolved_count`, `lightweight_count` and `suppressed_count`
+   inside `open_mode`. The drawing field `unloaded_count` is not an assembly
+   count. A suppressed instance can be intentional. A missing document-list
+   entry cannot identify a broken reference. Record unknowns separately.
+
+For a suspected missing dependency, compare expected and resolved paths and
+configurations where available. A Git LFS pointer or conflict text in place of a
+CAD payload is a clue. Matching a stored hash alone cannot prove a usable model.
+After a separately authorized repair, verify a fresh read-only open on an isolated
+copy. Recheck the masks and resolved occurrences. Never rewrite or fetch files
+as a side effect of diagnosis.
+
 ## Model and verify
+
+### Edit an existing model
+
+Record the target ID, path, configuration, stamp, active document and modified
+flags on the target and referenced documents. Check rollback position, suppression,
+dependencies and baseline geometry before choosing an edit. If a user switches
+documents or edits the target, recheck those bindings before continuing.
+
+Check whether the host offers `document.preview-variables` for this source. A disk copy
+cannot represent unsaved changes. For an authorized application, request
+`prepare_apply` in the preview and use the returned one-use `preview_id`
+with `document.apply-variables` under its own guards. Saving is separate.
+For other edits, confirm which copy or source the user authorized. Refresh
+references after selection access or rebuild, then check downstream features
+and the geometry that matters (e.g. fillet radius and every patterned hole).
+Check both added and removed volume when comparing states. Net zero can hide
+material moved from one region to another. If persistence matters, verify
+the saved result by independently reopening it read-only.
+
+### Verify a drawing refresh
+
+A rebuild can return success while a referenced part becomes dirty in memory,
+even when that part was opened read-only. Compare background stamps and save
+flags before saving or exporting. Stop on unexpected changes. A top-level
+assembly rebuild does not certify deeper levels. Confirm the drawing points
+to the intended source and configuration. Compare a view or linked dimension
+against the edited geometry and check an unaffected region as a control.
+A strict export refusal on a dirty drawing requires a decision about saving.
+Do not drop `--strict` to get past it. After an authorized save, verify
+the requested output itself. File size alone cannot detect a stale view.
+
+### Create a new model
 
 On hosts advertising these operations:
 
@@ -403,6 +480,31 @@ Native ASM/DRW saving does not package references; keep them accessible on
 reopen. Check the running daemon's schemas instead of assuming a client version
 also upgrades a managed DockerSW/MacSW host.
 
+### Measure a selected pair
+
+Check [assembly coverage](#assess-assembly-coverage) first. Replace all
+example identifiers, stamps, occurrence names and poses with actual values.
+In one session, bind the two distinct open source parts and keep the
+assembly active. Verify which occurrence is fixed and which moves, their
+source configurations and their initial placements. Inspect the preflight
+result before deciding whether the second command applies.
+
+```bash
+swcli --session review assembly scan-preflight --document d-abcdef --if-update-stamp 412 --json
+swcli --session review assembly scan-solids --document d-abcdef --if-update-stamp 412 \
+  --part-document d-fixed1 --part-update-stamp 235 --fixed-component Base-1 \
+  --moving-part-document d-wheel1 --moving-part-update-stamp 310 --moving-component Rotor-1 \
+  --selected-pair-only --snapshot-pose --rotation-axis '[0,0,1]' --pivot-mm '[0,0,0]' \
+  --angles-deg '[0,5,10]' --interference-details --json
+```
+
+This example applies a virtual rotation around the assembly Z axis through
+the origin. Record the input angles, axis, pivot, units and initial pose.
+Afterward confirm that the actual placements, active document, selection,
+configuration, save flags and stamps remain as observed before the scan.
+List the tested pair and any excluded, unresolved or unverified instances.
+Keep a separate conclusion for whole-assembly coverage.
+
 For an already active assembly, `swcli assembly scan-preflight --document DOC_ID
 --if-update-stamp STAMP --json` reads selection count, rebuild state, document
 flags and up to 64 top-level component instances. A writable assembly or a
@@ -471,6 +573,22 @@ witness records a sampled distance. An unknown distance must remain unknown.
 128 faces per side per sample and 4096 across the request. No scan
 proves clearance between samples or solves mates. For real mate changes use
 the lease-bound `assembly mates` operations and verify the resulting pose.
+
+### Compare geometric evidence
+
+- Bounding boxes help select candidates. Use native solid intersection to
+  measure overlap at each tested pose. Review individual regions and, when
+  available, request source traces with `--interference-details`,
+  `--interference-faces` and `--trace-interference-faces`. Preserve unresolved mappings.
+- Report adjacent tested angles around a contact change and untested gaps.
+  Two clear samples can hide an intervening collision. A native point pair
+  alone does not establish global clearance, penetration depth or angular play.
+- For mesh comparisons, specify units, transforms, sampling density, direction
+  and region. Report unmatched samples and missing faces. Finite bidirectional
+  samples do not bound all deviations. Keep fitting and engineering tolerances
+  with the caller.
+
+### Inspect sketches
 
 If `sketch.inspect` is advertised, use `swcli sketch inspect SKETCH_ID --json`
 to re-observe current native geometry, constraint code and absorption/owner
@@ -1329,9 +1447,13 @@ Native translators and tessellation settings belong to the execution host;
 STL does not encode units. Assembly STL scopes and restores single-file output
 before publishing; restoration failure preserves the old target and fails.
 
-Observe exit codes and `error.type`/`error.code`; JSON alone is not proof of
-success. If an operation fails, inspect native state before another mutation:
-there is no general transaction rollback. After external host death, stale
+### Recover after a failure
+
+Check the exit code, `error.type` or `error.code`, failed stage and request ID.
+A scope refusal calls for checking prerequisites. A timeout may have occurred
+after dispatch. On `outcome_unknown` or a possible mutation, stop, read current
+state and inspect artifacts before any further write. Keep the first error
+alongside cleanup failures. There is no general transaction rollback. After external host death, stale
 document handles cannot be used and business commands do not silently restart
 SOLIDWORKS. Report `HostDisconnected` and recover with an authorized daemon
 restart. Shared-host timeouts require inspection and explicit recovery as well.

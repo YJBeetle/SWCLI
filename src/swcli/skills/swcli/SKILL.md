@@ -13,9 +13,16 @@ or its documented scope excludes the task, consult the
 [official SOLIDWORKS API workflow](references/solidworks-api.md). A failure
 of a supported operation follows the CLI's diagnostic and recovery path.
 
-Read [the usage guide](references/usage.md) when preparing a metadata, modeling
-or export workflow, or connecting to an unfamiliar host. The guide travels with this
-skill; it does not depend on the developer's machine or repository checkout.
+Use the [workflow index](references/usage.md#choose-a-workflow) to read only
+the relevant instructions. For an unfamiliar host, check
+[versions and runtime](references/usage.md#connect-and-discover) first.
+
+- Before measuring an assembly, check [what loaded](references/usage.md#assess-assembly-coverage)
+  and [which instances the scan covers](references/usage.md#measure-a-selected-pair).
+- For [existing models](references/usage.md#edit-an-existing-model), protect
+  unsaved work and record the geometry that must survive the edit.
+- For [file exports](references/usage.md#file-exports) or [uncertain outcomes](references/usage.md#recover-after-a-failure),
+  check the model and artifacts before issuing another write.
 
 For MCP client configuration, explicit lifecycle, host launchers, sessions and protocol
 response fields, read [the MCP guide](references/mcp.md). `swcli mcp serve`
