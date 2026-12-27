@@ -224,7 +224,7 @@
 | `feature.revolve-cut` | 限定 | 必必必 | 已保存单圆柱、固定矩形和构造轴，切除 90° | — | SDK 创建保存 |
 | `feature.set-chamfer-width` | 限定 | 必必必 | 指定单边倒角 2→3 mm | — | — |
 | `feature.set-cut-end` | 限定 | 必必必 | 单圆贯穿切除改为到指定背面或相对背面偏移，按预期旧值重设偏移 | — | [终止面](design/cut-end.md) |
-| `feature.set-depth` | 限定 | 可可可 | 指定双孔板 1→5 或 10 mm | CLI | — |
+| `feature.set-depth` | 限定 | 可可可 | 单配置、单实体、受支持轮廓的单向盲凸台或盲切除。须核对轮廓和深度控制 | CLI | [矩形凸台 3→5 mm](verification/projected-follow.md) |
 | `feature.set-fillet-radius` | 限定 | 必必必 | 单边或[重开后的任意两条竖边](design/fillet-radius-edit.md#双边选边顺序开发版)圆角可改为 0.1–0.3、1.5、2.5 或 3 mm，可[重开后单次改径](design/fillet-radius-edit.md#重开后单次改径)，创建会话显式保存后可[继续改径](design/fillet-radius-edit.md#同一创建会话连续改径) | — | 三档宿主保存及 SDK 0.2 mm 独立重开核几何 |
 | `feature.set-mirror-seed-depth` | 限定 | 必必必 | 镜向种子深度 4 与 6 mm 间切换，逆向仍待补证 | — | SDK 4→6 重开几何 |
 | `feature.set-revolve-angle` | 限定 | 必必必 | 指定旋转特征改至 90° | — | — |
