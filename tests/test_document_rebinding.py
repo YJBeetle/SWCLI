@@ -138,6 +138,73 @@ class RebindingTests(unittest.TestCase):
         self.a.GetPathName.assert_not_called()
         self.assertIsNone(self.registry.active_lease(self.entry))
 
+    def test_assembly_reopen_preserves_other_document_and_lease(self):
+        hidden = part("hidden")
+        assembly = part("assembly")
+        assembly.document_type = 2
+        self.app.documents.extend([hidden, assembly])
+        self.app.ActiveDoc = assembly
+        previous = self.registry.register(hidden)
+        target = self.registry.register(assembly)
+        wrapper = part("A")
+        self.app.IsSame = lambda a, b: int(a is b or {a, b} <= {self.a, wrapper})
+
+        def cascade(**kwargs):
+            self.app.documents = [wrapper]
+            self.app.ActiveDoc = self.a
+            hidden.GetPathName = Mock(spec=[], side_effect=AttributeError("<unknown>.GetPathName"))
+            return dict(ok=True, action="document.close", closed=True)
+
+        with patch("swcli.daemon.operations.close_active_windows_document", side_effect=cascade):
+            result = operations.execute_operation(
+                self.app, "document.close", {}, documents=self.registry,
+                document_id=target.document_id, session_id="editor",
+            )
+        self.assertTrue(result["closed"])
+        # Reopen directly, with no document.list to synchronize the registry.
+        replacement = part("assembly")
+        replacement.document_type = 2
+        new_child = part("hidden")
+        self.app.documents.extend([replacement, new_child])
+        self.app.ActiveDoc = replacement
+        self.assertNotEqual(self.registry.register(replacement).document_id, target.document_id)
+        self.assertNotEqual(self.registry.register(new_child).document_id, previous.document_id)
+        hidden.GetPathName.assert_not_called()
+        self.assert_owner()
+
+    def test_nonempty_close_does_not_revoke_leases_on_ambiguous_evidence(self):
+        other = part("B")
+        renamed = part("renamed")
+        for docs, active, count in (
+            ([other, other], other, 2), ([other], None, 1), ([other], self.a, 1),
+            ([part("B")], other, 1), ([other], part("B"), 1),
+            ([other], other, 2), ([other], other, -1),
+            ([renamed], renamed, 1), ([other], other, True), ([other], other, 1.0),
+        ):
+            with self.subTest(documents=docs, active=active, count=count):
+                r = DocumentRegistry(self.app)
+                entry = r.register(self.a)
+                r.register(other)
+                r.register(part("C"))
+                lease = r.acquire_lease(entry, session_id="owner", ttl_seconds=60)
+                target = r.register(part("assembly"))
+                self.app.ActiveDoc = active
+                self.app.GetDocumentCount = lambda: count
+                self.app.GetDocuments = lambda: docs
+                r.forget_closed(target.document_id)
+                self.assertEqual(r.active_lease(entry)["lease_id"], lease["lease_id"])
+
+    def test_close_stops_retirement_when_count_drifts_during_identity_checks(self):
+        other = part("B")
+        self.registry.register(other)
+        assembly = self.registry.register(part("assembly"))
+        self.app.documents = [other]
+        self.app.ActiveDoc = other
+        self.app.GetDocumentCount = Mock(spec=[], side_effect=[1, 2])
+        self.registry.forget_closed(assembly.document_id)
+        self.assertEqual(self.app.GetDocumentCount.call_count, 2)
+        self.assertEqual(self.registry.active_lease(self.entry)["lease_id"], self.lease)
+
     def test_close_never_expires_other_lease_on_uncertain_inventory(self):
         for count, docs, active in ((1, [], None), (0, [self.a], None), (0, [], self.a),
                                     (False, [], None), (0, False, None), (0, [], None)):

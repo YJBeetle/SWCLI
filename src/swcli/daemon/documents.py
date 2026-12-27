@@ -696,24 +696,45 @@ class DocumentRegistry:
             entry.circle_positions.pop(sketch_id, None)
 
     def forget_closed(self, document_id: str) -> None:
-        """CloseDoc can also unload hidden parts referenced by the last assembly."""
+        """CloseDoc can also unload hidden parts referenced by the closed assembly."""
         self.forget(document_id)
         if not self._entries:
             return
-        # Do not read names from possibly invalidated proxies. If the host
-        # cannot confirm an empty inventory, retain all other registrations.
+        # Read names only from the fresh inventory. Proxies for unloaded
+        # dependencies may already fail even on GetPathName. Do not expire
+        # other leases unless every survivor is unambiguously accounted for.
         try:
             count = _com_value(self.app, "GetDocumentCount")
-            if type(count) is not int or count != 0:
+            if type(count) is not int or not 0 <= count < len(self._entries):
                 return
             docs = _com_value(self.app, "GetDocuments")
-            if docs is not None and (not isinstance(docs, (tuple, list)) or docs):
+            if docs is None and count == 0:
+                docs = ()
+            if not isinstance(docs, (tuple, list)) or len(docs) != count:
                 return
-            if _com_value(self.app, "ActiveDoc") is not None:
+            survivors = {}
+            for doc in docs:
+                doc_id = self._ids_by_key.get(_document_key(doc))
+                if doc_id is None or doc_id in survivors:
+                    return
+                if not self._same_document(self._entries[doc_id].document, doc):
+                    return
+                survivors[doc_id] = doc
+            active = _com_value(self.app, "ActiveDoc")
+            if survivors:
+                if active is None:
+                    return
+                active_id = self._ids_by_key.get(_document_key(active))
+                if active_id not in survivors or not self._same_document(survivors[active_id], active):
+                    return
+            elif active is not None:
+                return
+            confirmed = _com_value(self.app, "GetDocumentCount")
+            if type(confirmed) is not int or confirmed != count:
                 return
         except Exception:
             return
-        for key in tuple(self._entries):
+        for key in self._entries.keys() - survivors.keys():
             self.forget(key)
 
     def forget(self, document_id: str) -> None:
