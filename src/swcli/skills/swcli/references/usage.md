@@ -4,43 +4,9 @@ This guide is for AI systems **using** SWCLI, rather than maintaining its source
 It is distributed with the skill and Python package. Use the running daemon's
 capabilities to resolve version differences; pre-release interfaces can change.
 
-## Full-circle hole patterns
-
-Check capabilities for `feature.full-circle-pattern`. Use the registered through-all Cut ID
-and the disk **outer cylinder face** ID in that order. Supply `--total-instances` (2–60,
-including the seed), `--document`, `--lease` and `--if-update-stamp`. This operation
-requires a single disk with one offset axial hole and sets equal spacing over a full turn.
-On versions advertising `principal_axis`, pass `--principal-axis x` (YZ) or
-`--principal-axis y` (ZX) consistently for creation and count edits, including
-edits after reopening. Read the UV coordinates in that order. For Z, omit the
-option and use the original XY fields. Tilted axes are unsupported.
-Use `feature.circular-pattern` for the supported straight-edge pitch combinations.
-If the write outcome is uncertain, inspect the part before any further edits.
-
-If available, use `feature.set-circle-count` once after explicitly saving the
-new pattern in the original session and lease. Pass the registered pattern ID,
-`--expected-instances` and `--total-instances` including the seed, plus the
-same document, stamp and lease flags. Selection access consumes the edit.
-Refresh geometry IDs and explicitly save the result if required.
-
-For a clean saved disk reopened writable, register a fresh pattern ID using
-`feature list --circular-patterns` and pass `--reopen-sha256` with the verified
-lowercase SHA-256 of the saved input. Use a current lease and update stamp.
-Listing a pattern alone does not establish edit eligibility. Only a single
-through cut with a full circle pattern on a supported disk is accepted.
-Do not retry after selection access, even with a newly listed ID.
-
-For `document.verify-loft-scope`, read `loft_scope.guides` in native order for
-two guides. Check each guide's intersections with every section. Single-guide
-results retain `guide` and optional `guide_intersections`. Refresh the stamp after access.
-An explicit zero count remains a refusal. If present, `empty_scope_rollback_order[i]`
-gives the temporary rollback index of snapshot solid `i` (zero for a single
-solid). It does not identify a member of the loft scope or authorize repair.
-A passive count of -1 means unknown.
-
 ## Choose a workflow
 
-Read the relevant section rather than the entire guide:
+Start with the task at hand.
 
 - [Connect and discover](#connect-and-discover): host identity, JSON envelopes and supported scope.
 - [Select documents and coordinate writers](#select-documents-and-coordinate-writers): sessions, leases and stamps.
@@ -48,7 +14,8 @@ Read the relevant section rather than the entire guide:
 - [Edit an existing model](#edit-an-existing-model) and [verify a drawing refresh](#verify-a-drawing-refresh).
 - [Navigate drawing sheets](#navigate-drawing-sheets) under a guarded read-only open.
 - [Run an ordered batch](#run-an-ordered-batch) on one leased document.
-- [Model and verify](#model-and-verify): sketches and parameterized geometry.
+- [Model and verify](#model-and-verify) with sketches and parameterized geometry.
+- [Drive a full-circle hole pattern](#full-circle-hole-patterns) or [check a loft scope](#inspect-a-loft-scope).
 - [Read and edit file metadata](#read-and-edit-file-metadata): properties and document options.
 - [Observe features and edit depth](#observe-features-and-edit-depth): feature guards.
 - [Observe exact faces and edges](#observe-exact-faces-and-edges-since-a8): stale handles and geometry.
@@ -681,6 +648,42 @@ swcli dimension set-circle-position SKETCH_ID --axis y --value-mm 7 --document D
    `swcli dimension discover-circle-position NEW_SKETCH_ID --document NEW_DOC_ID --if-update-stamp OPEN_STAMP --json`.
    Compare `dimensions`, `geometry_mm` and `metrics`. Expect (8, 7) mm and
    Ø6 mm here. Never reuse old IDs or infer edit permission from these values.
+
+### Full-circle hole patterns
+
+Check capabilities for `feature.full-circle-pattern`. Use the registered through-all Cut ID
+and the disk **outer cylinder face** ID in that order. Supply `--total-instances` (2–60,
+including the seed), `--document`, `--lease` and `--if-update-stamp`. This operation
+requires a single disk with one offset axial hole and sets equal spacing over a full turn.
+On versions advertising `principal_axis`, pass `--principal-axis x` (YZ) or
+`--principal-axis y` (ZX) consistently for creation and count edits, including
+edits after reopening. Read the UV coordinates in that order. For Z, omit the
+option and use the original XY fields. Tilted axes are unsupported.
+Use `feature.circular-pattern` for the supported straight-edge pitch combinations.
+If the write outcome is uncertain, inspect the part before any further edits.
+
+If available, use `feature.set-circle-count` once after explicitly saving the
+new pattern in the original session and lease. Pass the registered pattern ID,
+`--expected-instances` and `--total-instances` including the seed, plus the
+same document, stamp and lease flags. Selection access consumes the edit.
+Refresh geometry IDs and explicitly save the result if required.
+
+For a clean saved disk reopened writable, register a fresh pattern ID using
+`feature list --circular-patterns` and pass `--reopen-sha256` with the verified
+lowercase SHA-256 of the saved input. Use a current lease and update stamp.
+Listing a pattern alone does not establish edit eligibility. Only a single
+through cut with a full circle pattern on a supported disk is accepted.
+Do not retry after selection access, even with a newly listed ID.
+
+### Inspect a loft scope
+
+For `document.verify-loft-scope`, read `loft_scope.guides` in native order for
+two guides. Check each guide's intersections with every section. Single-guide
+results retain `guide` and optional `guide_intersections`. Refresh the stamp after access.
+An explicit zero count remains a refusal. If present, `empty_scope_rollback_order[i]`
+gives the temporary rollback index of snapshot solid `i` (zero for a single
+solid). It does not identify a member of the loft scope or authorize repair.
+A passive count of -1 means unknown.
 
 ### Mixed loop
 

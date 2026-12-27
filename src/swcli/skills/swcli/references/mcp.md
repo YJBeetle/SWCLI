@@ -107,10 +107,15 @@ and preserves its window and ownership. Independent visible/hidden startup has
 not passed both-host acceptance; do not bypass this guard with direct COM or
 a different endpoint.
 
-When `tools/list` offers `attach_pid`, `daemon_start` accepts
-`{"attach_existing":true,"attach_pid":1234}` for an explicitly authorized
-existing SOLIDWORKS in the same native Windows desktop session. Replace the
-PID after checking `status`. This requires `127.0.0.1` and no host launcher.
+When `tools/list` offers `attach_pid`, use `daemon_start` to share a specific
+SOLIDWORKS instance with explicit permission. This requires `127.0.0.1`,
+the same native Windows desktop session and no host launcher. Check `status`
+and replace the example PID before calling the tool.
+
+```json
+{"attach_existing":true,"attach_pid":1234}
+```
+
 Check the returned PID. A conflicting endpoint is a refusal. Never drop the
 PID or stop the other daemon as a fallback. Use one daemon per instance.
 Leases and document IDs are local to their daemon.
