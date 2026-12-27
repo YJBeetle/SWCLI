@@ -14,6 +14,7 @@ import queue
 import sys
 import threading
 import uuid
+from typing import Any, Optional
 
 MODES = ("auto", "on", "off")
 
@@ -61,7 +62,7 @@ def status_text(response, endpoint):
     owned = state.get("daemon_sw_owned")
     owner = "daemon 专属" if owned is True else "附加的用户宿主" if owned is False else "未知"
     return "\n".join(("Endpoint: " + endpoint, "Daemon PID: " + str(os.getpid()),
-                       "Daemon: " + names.get(state.get("daemon_state"), "未知"),
+                       "Daemon: " + names.get(state.get("daemon_state") or "", "未知"),
                        "SOLIDWORKS 已连接: " + yes_no(state.get("host_connected")),
                        "SOLIDWORKS PID: " + str(state.get("daemon_sw_pid") or "未知"),
                        "宿主归属: " + owner,
@@ -131,7 +132,7 @@ class TrayController:
                 state = (label, self._allow_reconnect and disconnected and not health.get("worker_alive"))
             except Exception:
                 state = ("状态未知", False)
-            if previous != state and not self._closed.is_set():
+            if previous != state and not self._closed.is_set() and self._view is not None:
                 self._view.post("health", state)
                 previous = state
             self._closed.wait(2)
@@ -170,7 +171,7 @@ class TrayController:
                           "outcome_unknown": action == "stop"}
             finally:
                 self._busy.release()
-            if not self._closed.is_set():
+            if not self._closed.is_set() and self._view is not None:
                 self._view.post(action, result)
         try:
             threading.Thread(target=perform, name="swcli-tray-request", daemon=True).start()
@@ -192,16 +193,38 @@ def start_tray(mode, *, endpoint, host_platform="windows"):
         return None
 
 
+def _shell_timer(hwnd: int, timer_id: int, delay_ms: int) -> None:
+    """Schedule WM_TIMER on the existing tray window. Zero cancels the timer."""
+    from ctypes import wintypes
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    if delay_ms:
+        start = user.SetTimer
+        start.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
+        start.restype = ctypes.c_size_t
+        ok = start(hwnd, timer_id, delay_ms, None)
+    else:
+        cancel = user.KillTimer
+        cancel.argtypes = [wintypes.HWND, ctypes.c_size_t]
+        cancel.restype = wintypes.BOOL
+        ok = cancel(hwnd, timer_id)
+    if not ok:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 class Win32TrayView:
     """One window/message pump on its own thread; native calls stay on that thread."""
     CALLBACK = 0x8001
     UPDATE = 0x8002
+    RETRY_MS = (250, 500, 1000, 2000, 4000)
     STATUS, STOP, HIDE, RECONNECT = 1001, 1002, 1003, 1004
 
     def __init__(self, controller):
         self.controller = controller
         self.hwnd = None
-        self._messages = queue.Queue()
+        self._messages: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self._timer_id: Optional[int] = None
+        self._next_id = 1
+        self._retry = 0
         self._icon_added = False
         self._can_reconnect = False
         self._tip = "SWCLI · 启动中"
@@ -230,8 +253,61 @@ class Win32TrayView:
             raise OSError("Windows notification area rejected the icon")
         if operation == self.gui.NIM_ADD:
             self._icon_added = True
-            # NOTIFYICONDATA's timeout/version union is tuple item 7.
-            self.gui.Shell_NotifyIcon(4, (self.hwnd, 1, 0, 0, 0, "", "", 4))
+            self._set_version()
+
+    def _set_version(self):
+        # NOTIFYICONDATA's timeout/version union is tuple item 7.
+        if self.gui.Shell_NotifyIcon(4, (self.hwnd, 1, 0, 0, 0, "", "", 4)) is False:
+            raise OSError("Windows notification area rejected icon version 4")
+
+    def _cancel_retry(self):
+        timer_id, self._timer_id = self._timer_id, None
+        if timer_id is not None and self.hwnd is not None:
+            try:
+                _shell_timer(self.hwnd, timer_id, 0)
+            except Exception as exc:
+                diagnostic(exc)
+
+    def _restore(self, *_):
+        if (self.hwnd is None or not self._icon_added or self.controller._closed.is_set()
+                or self._timer_id is not None):
+            return 0
+        try:
+            try:
+                self._icon(self.gui.NIM_ADD)
+            except Exception:
+                # A duplicate broadcast or a failed SETVERSION can leave the
+                # same (HWND, icon ID) registered. Never create another ID.
+                self._icon(self.gui.NIM_MODIFY)
+                self._set_version()
+        except Exception as exc:
+            if self._retry < len(self.RETRY_MS):
+                try:
+                    _shell_timer(self.hwnd, self._next_id, self.RETRY_MS[self._retry])
+                    self._timer_id = self._next_id
+                    self._next_id += 1
+                    self._retry += 1
+                    return 0
+                except Exception as timer_error:
+                    diagnostic(timer_error)
+            diagnostic(exc)
+        self._retry = 0
+        return 0
+
+    def _timer(self, hwnd, message, timer_id, unused):
+        # A previously posted WM_TIMER can survive KillTimer.
+        if self._timer_id is not None and self.hwnd == hwnd and self._timer_id == timer_id:
+            self._cancel_retry()
+            self._restore()
+        return 0
+
+    def _refresh_icon(self):
+        # While Explorer is unavailable keep the latest tip and menu state.
+        if self._timer_id is None and self.hwnd is not None and not self.controller._closed.is_set():
+            try:
+                self._icon(self.gui.NIM_MODIFY)
+            except Exception:
+                self._restore()
 
     def _menu(self):
         g, c = self.gui, self.con
@@ -275,11 +351,11 @@ class Win32TrayView:
                 return 0
             if action == "ready":
                 self._tip = "SWCLI · 正在运行 · " + self.controller.endpoint
-                self._icon(self.gui.NIM_MODIFY)
+                self._refresh_icon()
             elif action == "health":
                 label, self._can_reconnect = value
                 self._tip = f"SWCLI · 服务运行中 · SOLIDWORKS {label} · {self.controller.endpoint}"
-                self._icon(self.gui.NIM_MODIFY)
+                self._refresh_icon()
             elif action == "reconnect":
                 message = (f"已连接 SOLIDWORKS（PID {value['pid']}）" if value.get("success")
                            else str(value["error"]["message"]))
@@ -301,6 +377,7 @@ class Win32TrayView:
 
     def _destroy(self, *_):
         self.controller._closed.set()
+        self._cancel_retry()
         if self._icon_added:
             try:
                 self.gui.Shell_NotifyIcon(self.gui.NIM_DELETE, (self.hwnd, 1))
@@ -328,7 +405,8 @@ class Win32TrayView:
             win32con.WM_CLOSE: lambda hwnd, *_: win32gui.DestroyWindow(hwnd) or 0,
             self.CALLBACK: self._notify,
             self.UPDATE: self._update,
-            taskbar_created: lambda *_: self._icon(win32gui.NIM_ADD) or 0,
+            taskbar_created: self._restore,
+            win32con.WM_TIMER: self._timer,
         }
         win32gui.RegisterClass(window_class)
         try:
