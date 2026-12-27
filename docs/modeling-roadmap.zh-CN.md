@@ -4,6 +4,8 @@
 
 ## 当前进度
 
+**v0.6.1 增加[装配引用诊断](verification/assembly-reference-diagnostics.md)和[工具改进](#p2--工具与使用体验)。** 仍有 233 项公开操作、221 个直接 CLI 命令。单独核对整机和指定组件对的加载情况后，再决定是否可以扫描。接下来优先验证复杂零件的局部几何和全量引用，再扩展曲面件的放样与阵列。
+
 **v0.6.0 的一份计划已能执行改参、拉伸、显式保存和独立只读核验。** [21 项验收清单](verification/modeling-progress.md)列出三组场景的实测范围与遗留问题。[审查后的专项复核](verification/review-210.md)已验证未保存零件试改和应用。[工程图退出异常](verification/drawing-shutdown-215.md)与该工作区的 WPF 触笔输入设置有关，默认设置下仍可复现。[放样自动范围](verification/loft-edit-130.md)尚未证实可写，v0.6.0 提前拒绝。圆柱扫描在求交结果矛盾时提供[接触诊断](verification/assembly-motion.md#圆柱交集矛盾时的诊断)。已安装版本以运行中的 daemon 公布的能力为准。
 
 v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[v0.6.0 清单](https://github.com/YJBeetle/SWCLI/blob/v0.6.0/docs/operations.zh-CN.md)共 233 项操作、221 个直接 CLI 命令。25 项通用、118 项限定、90 项只读。菜单支持度和实机通过数另计。
@@ -44,7 +46,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 ## P2 · 工具与使用体验
 
-[v0.6.0](https://github.com/YJBeetle/SWCLI/releases/tag/v0.6.0) 发布后，主线增加了以下功能，尚未发版。请核对本地帮助和运行中 daemon 的能力。
+以下是 v0.6.1 相对 [v0.6.0](https://github.com/YJBeetle/SWCLI/releases/tag/v0.6.0) 的增量与剩余限制。请核对本地帮助和运行中 daemon 的能力。
 
 - [离线更新](cli-update.md#离线更新)依赖独立取得的两个官方摘要。已在 macOS 和 Windows 的隔离 pip 环境验证开发版更新器安装和失败回滚。旧版命令仍需手工安装升级。
 - [批计划进度与取消](design/batch-progress.md)覆盖 CLI 和 SDK 的步骤边界。正在执行的原生调用会先返回，已保存的文件保持原状。单次长调用的进度和中断仍待评估。
@@ -52,7 +54,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 - [SDK 制图对照](design/drafting-audit.md)已在四个已打开零件中核对后台读取和过期戳拒绝。后续按实际差异补齐属性与制图设置读写。
 - [零件 GLB](verification/glb-shortfall.md)已复现原生 BIN 缺失，保留拒绝并提示用户显式合包。多缓冲和纹理仍受限。
 - [零件、装配、工程图与导出联动](verification/linked-exports.md)已有合成件 SDK 实测。原生保存及重开、STEP 顶点和 PDF 线框通过。DWG 内部几何、实际工程覆盖及默认环境的工程图关停仍待解决。
-- 补充只读的装配引用诊断。分别报告打开结果、原生错误与警告位、请求模式匹配情况、引用完整性和干涉检查的覆盖范围。逐实例核对配置、期望路径、实际路径与加载状态，区分压缩、轻化、失联和未知。文件清单差异或 LFS 指针只能作为线索。用合成件做失联、占位及还原后独立重开的对照，保留源文件与选择。
+- [装配引用诊断](verification/assembly-reference-diagnostics.md)已实测缺件、占位文件、恢复、主动压缩、嵌套和局部加载。后续再核对不同配置、外部库和 Toolbox 的路径差异。保持检查只读，不自动替换引用。
 
 ## 复杂零件的后续回归
 

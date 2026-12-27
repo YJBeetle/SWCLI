@@ -32,6 +32,8 @@ SWCLI 是一个独立、跨平台的自动化协议、命令行客户端与智�
 
 SWCLI 目前处于 pre-alpha 阶段，但已实现带版本的本地协议、常驻 daemon 生命周期、原生 Windows 探测、文档打开/检查/保存/关闭、重建诊断、确定性 BMP 渲染、经过验证的 STEP/GLB/PDF/DWG 导出，以及可复用的原生零件建模闭环。公开的类型化命令只通过 daemon 执行，不提供直接调用 COM 的后备模式。
 
+[v0.6.1](docs/releases/v0.6.1.md) 增加[装配引用诊断](docs/verification/assembly-reference-diagnostics.md)。打开文件时用 `document open --explain-load` 解读原生错误和警告，再用 `document diagnose --assembly-references` 查活动装配的加载范围。另支持[离线更新](docs/cli-update.md#离线更新)、批计划进度和步骤间取消。
+
 [v0.6.0](docs/releases/v0.6.0.md) 支持编辑已有草图和特征、按选区拉伸、在隔离副本上试改。装配实体扫描允许每个源体和组件体各有最多 2048 个面。[21 项验收清单](docs/verification/modeling-progress.md)列出实测输入和限制。后续工作见[建模路线图](docs/modeling-roadmap.zh-CN.md)。
 
 MCP stdio 适配器复用现有 daemon 与操作 Schema。daemon 已通过能力发现发布每个受支持操作实际用于请求校验的 JSON Schema。自 `v0.1.0a4` 起还发布 `operation_result_schemas`，并在 worker 返回结果前校验输出契约。a4 新增未保存零件创建、经过验证的矩形与圆草图、定深拉伸与切除、原生体积/面积观测及新文件名零件另存为。自 `v0.1.0a5` 起支持单圆驱动直径的创建、修改，以及原生保存重开后的尺寸发现。`v0.1.0a6` 新增显式矩形中心固定、驱动宽高创建和修改，以及保存后的宽高对发现；这不代表通用尺寸编辑或草图完全定义。
@@ -117,14 +119,14 @@ a9 预发行版还支持 `document create --type assembly` 新建未保存装配
 - 已安装原生 SOLIDWORKS，且 COM 注册工作正常；
 - pywin32；软件包元数据会在 Windows 上自动安装它。
 
-先在 [GitHub Releases](https://github.com/YJBeetle/SWCLI/releases) 确认 v0.6.0 的 wheel 可用，再用以下命令安装固定版本并核对版本号。
+先在 [GitHub Releases](https://github.com/YJBeetle/SWCLI/releases) 确认 v0.6.1 的 wheel 可用，再用以下命令安装固定版本并核对版本号。
 
 ```powershell
-python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.6.0/swcli-0.6.0-py3-none-any.whl"
+python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.6.1/swcli-0.6.1-py3-none-any.whl"
 swcli version --json
 ```
 
-新增命令见 [v0.6.0 版本说明](docs/releases/v0.6.0.md)，实测组合见[验证范围](docs/verification/modeling-progress.md)。请同步升级 CLI、SDK、MCP 和 daemon。旧客户端可能拒绝包含圆锥面的新回执。
+新选项和兼容范围见 [v0.6.1 版本说明](docs/releases/v0.6.1.md)，实测组合见[验证范围](docs/verification/modeling-progress.md)。请同步升级 CLI、SDK、MCP 和 daemon。旧客户端可能拒绝包含圆锥面的新回执。
 
 软件包会在 Windows 上自动安装 pywin32；`v0.1.0a1` 说明中的 `[windows]` 后缀已不再需要。
 

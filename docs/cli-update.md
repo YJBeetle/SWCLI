@@ -4,6 +4,8 @@
 
 ## 先检查，再安装
 
+从 v0.6.1 起，`swcli -v` 和 `swcli --version` 显示本地客户端与协议版本。脚本仍可用 `swcli version --json`。`swcli update --version X.Y.Z` 指定升级目标。
+
 ```console
 swcli update
 swcli update --check --json
@@ -16,7 +18,7 @@ swcli update --yes
 
 ## 离线更新
 
-此功能在 v0.6.0 之后的开发分支提供。本节的 `--download-dir`、`--offline` 和 `--sums-sha256` 需要两端的更新器都支持，先运行 `swcli update --help` 确认。已有旧版若没有这些选项，沿用手工核验 wheel 和 pip 安装的流程。
+离线更新从 v0.6.1 开始提供。本节的 `--download-dir`、`--offline` 和 `--sums-sha256` 需要两端的更新器都支持，先运行 `swcli update --help` 确认。已有旧版若没有这些选项，沿用手工核验 wheel 和 pip 安装的流程。
 
 在 macOS 和 Windows x64 的独立 pip 环境中，外部加载开发版更新器，以官方 0.4.0 和 0.5.0 的 wheel 与发布凭据验证旧包恢复和正常更换。Windows 对照还验证了错误摘要在安装前被拒绝，更新后命令行与托盘启动器字节不变。故意注入安装后校验故障时，更新命令返回失败且 `rollback=verified`，重新执行已装命令仍为 0.4.0。该验证没有给旧版本添加新的命令行选项。
 

@@ -1,6 +1,6 @@
 # Batch progress and cooperative cancellation
 
-This helper is in development after v0.6.0.
+Available in SWCLI 0.6.1 and later.
 
 ## Command line
 

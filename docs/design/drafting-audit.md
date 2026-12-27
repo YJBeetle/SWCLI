@@ -1,6 +1,6 @@
 # Compare drafting settings in open documents
 
-This helper is in development after v0.6.0.
+Available in SWCLI 0.6.1 and later.
 
 Use one open part, assembly or drawing as a reference for other documents
 of the same type. The SDK reads each explicit target once with

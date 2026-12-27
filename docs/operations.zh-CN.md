@@ -1,10 +1,10 @@
-# SWCLI v0.6.0 操作盘点
+# SWCLI v0.6.1 操作盘点
 
-以下统计 v0.6.0 的公开操作。历史统计基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
+以下统计 v0.6.1 的公开操作。历史统计基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
 
 ## 先看结论
 
-安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录 v0.6.0 的 233 项，保留前版全部操作名，新增 24 项。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。[v0.6.0](https://github.com/YJBeetle/SWCLI/blob/v0.6.0/docs/operations.zh-CN.md) 新增 24 项。v0.6.1 沿用全部 233 个操作名和 221 个直接 CLI 命令，为打开与诊断新增可选参数。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
 
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -87,7 +87,7 @@
 | `document.detailing-options` | 只读 | 可可禁 | 枚举支持的出详图字段 | — | — |
 | `document.detailing-part-slot-option-set` | 限定 | 必必必 | 空白第一角 GB A4 背景图，校验八项旧值 | — | — |
 | `document.detailing-part-slot-options` | 只读 | 可可禁 | 读取零件槽选项 | — | — |
-| `document.diagnose` | 只读 | 可可禁 | 诊断文档状态，可用 `--assembly-references` 查活动装配各实例和指定组件对的加载情况，不检查干涉 | CLI、协议 | — |
+| `document.diagnose` | 只读 | 可可禁 | 诊断文档状态，可用 `--assembly-references` 查活动装配各实例和指定组件对的加载情况，不检查干涉 | CLI、协议 | [整机与组件对](verification/assembly-reference-diagnostics.md) |
 | `document.diameter-precision` | 只读 | 必可禁 | Windows 33.5.0 零件直径主精度 | — | — |
 | `document.diameter-precision-profile` | 只读 | 必可禁 | 读取直径精度配置及相关字段 | — | — |
 | `document.diameter-precision-set` | 限定 | 必必必 | 后台零件直径主精度 3→7，另有同值检查 | — | — |
@@ -116,7 +116,7 @@
 | `document.line-font-set` | 限定 | 可可可 | 修改指定线型字段 | — | — |
 | `document.list` | 只读 | 禁禁禁 | 列举当前宿主文档及活动状态 | CLI、协议 | — |
 | `document.measure` | 只读 | 可可禁 | 读取几何测量，精度依赖模型和原生接口 | CLI、协议 | — |
-| `document.open` | 通用 | 禁禁禁 | 打开文件并核查实际只读及解析模式，`--explain-load` 分开解码原生错误和警告，引用另查 | CLI、协议 | — |
+| `document.open` | 通用 | 禁禁禁 | 打开文件并核查实际只读及解析模式，`--explain-load` 分开解码原生错误和警告，引用另查 | CLI、协议 | [错误位与打开模式](verification/assembly-reference-diagnostics.md) |
 | `document.properties` | 只读 | 可可禁 | 读取文档或配置自定义属性 | CLI | — |
 | `document.property-add` | 通用 | 可可可 | 新增指定类型的自定义属性 | CLI | — |
 | `document.property-delete` | 通用 | 可可可 | 删除已存在的指定属性 | CLI | — |

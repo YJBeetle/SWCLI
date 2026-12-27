@@ -28,13 +28,13 @@ A failed readback preserves the save receipt.
 [Verification by scenario](verification/modeling-progress.md) covers the 21 recent
 modeling and analysis tasks. Each entry links to the tested inputs and lists
 important limits. The [operation inventory](operations.zh-CN.md) describes the
-v0.6.0 interfaces. Check the running daemon before using them.
+v0.6.1 interfaces. Check the running daemon before using them.
 
 | Area | Current scope and limits |
 | --- | --- |
 | Sketches and solids | Edit planar elements, apply a verified relation and add or cut selected material on one solid. See [constraint checks](verification/constraints-130.md). |
 | Existing parts | [Edit parameters, loft inputs and feature scope](modeling-roadmap.zh-CN.md#已有零件编辑优先项). Validate the active configuration and the selected body before applying an edit. |
-| Assemblies | [Drive a distance mate with a concentric guide](verification/mechanism-130.md) or scan temporary solids. Sampled clearances cannot rule out contact between samples. |
+| Assemblies | [Inspect reference coverage](verification/assembly-reference-diagnostics.md) for the active configuration and a named pair before scanning. [Drive a distance mate with a concentric guide](verification/mechanism-130.md) or scan temporary solids. Sampled clearances cannot rule out contact between samples. |
 | Drawings | [Sheet order](verification/drawing-sheet-reorder-159.md) survived readback. [Horizontal dimension checks](verification/drawing-dimension-130.md) included an obscured edge. The [shutdown comparison](verification/drawing-shutdown-215.md) records the default exit failure and the temporary configuration used for a clean exit. |
 
 ## Tooling priorities
@@ -48,12 +48,12 @@ v0.6.0 interfaces. Check the running daemon before using them.
 - Keep existing-host guards and PID confirmation when reconnecting to one
   of several instances. Test manual tray interaction separately from controller tests.
 - [Batch progress and cancellation](design/batch-progress.md) run at step
-  boundaries in the development CLI and SDK. Exercise document switches
+  boundaries in the v0.6.1 CLI and SDK. Exercise document switches
   and long-running individual operations separately.
 - Compare [drafting defaults](design/drafting-audit.md) across documents
   before applying changes. Keep per-document errors and the foreground state.
-- Validate [offline upgrades](cli-update.md#离线更新) on Windows and keep
-  source and target checksums independent of the transfer directory.
+- [Offline upgrades](cli-update.md#离线更新) have been exercised on Windows
+  and macOS. Keep both checksum digests independent of the transfer directory.
 - Check exported files after linked updates to parts, assemblies and drawings.
 
 ## SOLIDWORKS version baseline

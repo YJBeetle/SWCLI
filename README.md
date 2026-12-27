@@ -46,6 +46,12 @@ rebuild diagnostics, deterministic BMP rendering, verified STEP/GLB/PDF/DWG
 export, and a reusable native part-modeling loop. The public typed commands are
 daemon-only; there is no direct-COM fallback mode.
 
+[v0.6.1](docs/releases/v0.6.1.md) separates [assembly reference coverage](docs/verification/assembly-reference-diagnostics.md)
+from file-open status. Use `document open --explain-load` to decode load errors
+and warnings, then `document diagnose --assembly-references` to inspect the
+active assembly. The release also adds [offline updates](docs/cli-update.md),
+batch progress and cancellation between steps.
+
 [v0.6.0](docs/releases/v0.6.0.md) adds sketch and feature editing, selected
 profile extrusion, isolated trial edits and assembly scans with up to 2,048
 faces per source and component body. The [scenario checklist](docs/verification/modeling-progress.md)
@@ -159,15 +165,15 @@ Requirements:
 - a native SOLIDWORKS installation with working COM registration;
 - pywin32, installed automatically on Windows by the package metadata.
 
-Check that the [v0.6.0 release](https://github.com/YJBeetle/SWCLI/releases)
+Check that the [v0.6.1 release](https://github.com/YJBeetle/SWCLI/releases)
 lists the wheel before using this pinned installation command.
 
 ```powershell
-python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.6.0/swcli-0.6.0-py3-none-any.whl"
+python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.6.1/swcli-0.6.1-py3-none-any.whl"
 swcli version --json
 ```
 
-See [v0.6.0](docs/releases/v0.6.0.md) for the new operations and
+See [v0.6.1](docs/releases/v0.6.1.md) for installation and compatibility notes and
 [verification scope](docs/verification/modeling-progress.md) for tested combinations.
 Keep the CLI, SDK, MCP server and daemon on matching versions. Older clients
 may reject a response containing a cone.
