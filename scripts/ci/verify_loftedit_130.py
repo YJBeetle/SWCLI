@@ -114,7 +114,7 @@ def run(mode, endpoint, base, record):
     reader = mode in ("read", "read-explicit")
     explicit = mode in ("write-explicit", "read-explicit")
     base = Path(base)
-    require(mode in ("write", "read", "write-explicit", "read-explicit") and base.is_absolute(),
+    require(mode in ("write", "read", "write-explicit", "read-explicit", "reject-auto") and base.is_absolute(),
             "expected valid stage and absolute root")
     manifest = base/("edited.json" if reader else "seed.json")
     manifest_sha = digest(manifest)
@@ -124,6 +124,8 @@ def run(mode, endpoint, base, record):
     require(not source.is_symlink() and not manifest.is_symlink() and digest(source) == seed["sha256"],
             "fixture SHA mismatch")
     plan = make_plan(seed, reader, explicit=explicit)
+    require((plan["intent"] == "repair-auto") == (mode == "reject-auto"),
+            "automatic scope writes are disabled, use reject-auto for the negative control")
     if explicit:
         record(experiment=mode, manifest_sha256=manifest_sha, input_sha256=seed["sha256"])
     if not reader:
@@ -185,6 +187,27 @@ def run(mode, endpoint, base, record):
         plan.update(target_reference=snapshot["reference"], target_body_index=target_index(snapshot["bodies"]))
     ctx["lease_id"] = lease["lease_id"]
     record(request=dict(**plan, **ctx))
+    if mode == "reject-auto":
+        before = receive(doc.list())["documents"]
+        response = doc.edit_loft(**ctx, **plan)
+        record(sdk=response.raw)
+        result = response.result
+        require(not response.replayed and response.request_id not in seen and response.success is False
+                and result["ok"] is False and result["error"]["type"] == "LoftAutoSelectUnverified"
+                and result["attempted"] is False and result["may_have_changed"] is False
+                and not result["completed"] and not result["cleanup_errors"]
+                and result["loft_edit"]["intent"] == "repair-auto"
+                and all(result["loft_edit"][k] is False
+                        for k in ("setter_attempted", "commit_attempted", "committed")),
+                "not a clean automatic-scope refusal")
+        seen.add(response.request_id)
+        require(receive(doc.list())["documents"] == before, "document state changed")
+        closed = receive(doc.close(**ctx))
+        require(closed["closed"] and not closed["discard"] and receive(doc.list())["count"] == 0
+                and digest(path) == digest(source) == seed["sha256"] and digest(manifest) == manifest_sha,
+                "close or file mismatch")
+        record(complete=True, refused=True, sha256=seed["sha256"])
+        return seed["sha256"]
     reply = receive(doc.edit_loft(**ctx, **plan))
     proof = reply["loft_edit"]
     if explicit:

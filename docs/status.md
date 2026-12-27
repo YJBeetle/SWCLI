@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 审查后的专项修正
+
+[完整 CI #1390](https://github.com/YJBeetle/SWCLI/actions/runs/52004175023) 在装配关闭后直接重开时访问了失效的零件代理。自建双组件装配按相同步骤在 `a029daa6` 复现 `<unknown>.GetPathName`，`d86d8045` 修正后用相同输入通过。第二次打开实际只读、已解析两个组件，文件摘要不变，CAD、工作进程及任务均退出 0。只有宿主计数、清单和活动文档均确认已空，才注销随装配卸载的其他登记。两次原件 SHA-256 分别为 `e9a9722a45e34ab22ad45241bd3fbd5eb75f1767145a73409ee1c30ecb8e6fa2`、`32c782fab589cf7c0ee567f559b33e50767b97368c249b5ce6928c55f2fecedf`。
+
+[圆柱外切](verification/assembly-motion.md#圆柱交集矛盾时的诊断)新增独立测距证据，交叠未知时仍拒绝。[放样自动修复](verification/loft-edit-130.md#提交时机与拒绝路径复核)提前拒绝，避免提交后才发现自动选择未生效。[图纸退出](verification/drawing-sheet-reorder-159.md#文档关闭顺序和前台模式)在可见实例和最后关闭零件的对照中仍为 1。
+
 ## 全项目审查与修复
 
 审查基线为 `1cadf4cf`，计入文件与文档、进程管理、请求与响应、参数编辑、特征写入、几何与装配、验证与升级七类共 56 条。53 条有离线复现，其中 45 条依赖模拟故障，另外 3 条来自静态检查。它们不代表在真实工程中发生了同等数量的事故。

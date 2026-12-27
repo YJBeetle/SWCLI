@@ -143,7 +143,7 @@
 | `document.units` | 只读 | 可可禁 | 读取单位设置 | CLI | — |
 | `document.units-set` | 限定 | 可可可 | 按允许组合更改单位 | CLI | — |
 | `document.use` | 通用 | 必禁禁 | 选择会话当前文档，要求精确文档 ID | — | — |
-| `document.edit-loft` | 限定 | 必必必 | 核验或替换末端放样切除的截面或引导线，单独设置显式目标。单实体 `repair-auto` 实测提交后读回不一致，未通过 | — | [放样编辑](verification/loft-edit-130.md) |
+| `document.edit-loft` | 限定 | 必必必 | 核验或替换末端放样切除的截面或引导线，单独设置显式目标。开发版 `repair-auto` 在选择访问前拒绝，不自动改用显式目标 | — | [放样编辑](verification/loft-edit-130.md) |
 | `document.preview-experiment` | 限定 | 必必必 | 在独占隐藏实例中从活动零件内存生成临时副本，试改并比较几何，按需登记一次性应用凭据 | — | [隔离试改](verification/live-experiments.md) |
 | `document.apply-experiment` | 限定 | 必必必 | 核对文档、活动配置、更新戳、租约与原计划，消耗凭据后在原件内存重放，不自动保存 | — | [隔离试改](verification/live-experiments.md) |
 
