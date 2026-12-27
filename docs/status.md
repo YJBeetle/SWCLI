@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 后台零件与装配重开
+
+[保留其他文档的对照](verification/review-210.md#装配重开与后台文档)在 `d86d8045` 复现已卸载零件的 `GetPathName` 异常。`d3a644b8` 改为按关闭后的完整清单复核存续文档，只注销能够确认已卸载的登记。相同脚本、同源新副本在默认机器设置下直接重开装配成功，后台零件原 ID、更新戳和租约均保留。285 项定向测试通过。
+
 ## 工程图关停对照
 
 [同一空图三轮只读对照](verification/drawing-shutdown-215.md)在默认、临时启用 WPF 指针输入、恢复默认时分别退出 1、0、1。两次退出 1 都出现触笔线程释放 COM 时的异常。临时配置下，三页重排及只读重开、两张图分别创建 18 mm 标注共四轮公开 SDK 复核均退出 0。已确认临时配置移除，尺寸输入提示已恢复，未改注册表或保存标注。
@@ -10,7 +14,7 @@
 
 ## 审查后的专项修正
 
-[完整 CI #1390](https://github.com/YJBeetle/SWCLI/actions/runs/52004175023) 在装配关闭后直接重开时访问了失效的零件代理。自建双组件装配按相同步骤在 `a029daa6` 复现 `<unknown>.GetPathName`，`d86d8045` 修正后用相同输入通过。第二次打开实际只读、已解析两个组件，文件摘要不变，CAD、工作进程及任务均退出 0。只有宿主计数、清单和活动文档均确认已空，才注销随装配卸载的其他登记。两次原件 SHA-256 分别为 `e9a9722a45e34ab22ad45241bd3fbd5eb75f1767145a73409ee1c30ecb8e6fa2`、`32c782fab589cf7c0ee567f559b33e50767b97368c249b5ce6928c55f2fecedf`。
+[完整 CI #1390](https://github.com/YJBeetle/SWCLI/actions/runs/52004175023) 在装配关闭后直接重开时访问了失效的零件代理。自建双组件装配按相同步骤在 `a029daa6` 复现 `<unknown>.GetPathName`，`d86d8045` 修正后用相同输入通过。第二次打开实际只读、已解析两个组件，文件摘要不变，CAD、工作进程及任务均退出 0。该次修正仅覆盖宿主计数、清单和活动文档均确认宿主已空的情况。两次原件 SHA-256 分别为 `e9a9722a45e34ab22ad45241bd3fbd5eb75f1767145a73409ee1c30ecb8e6fa2`、`32c782fab589cf7c0ee567f559b33e50767b97368c249b5ce6928c55f2fecedf`。
 
 [圆柱外切](verification/assembly-motion.md#圆柱交集矛盾时的诊断)新增独立测距证据，交叠未知时仍拒绝。[放样自动修复](verification/loft-edit-130.md#提交时机与拒绝路径复核)提前拒绝，避免提交后才发现自动选择未生效。[图纸退出](verification/drawing-sheet-reorder-159.md#文档关闭顺序和前台模式)在可见实例和最后关闭零件的对照中仍为 1。
 
