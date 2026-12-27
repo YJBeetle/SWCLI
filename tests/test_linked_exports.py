@@ -1,0 +1,133 @@
+"""Synthetic response checks for the linked project regression. No CAD here."""
+from copy import deepcopy
+import inspect
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from unittest import TestCase, mock
+
+from swcli.sdk import Client
+
+with mock.patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "scripts/ci"), *sys.path]):
+    import verify_linked_exports as gate
+
+
+def instance(name, source):
+    return dict(name=name, status="within_limit", component_status="within_limit",
+                solid_count=1, sheet_count=0, component_solid_count=1,
+                source_face_count=6, component_face_count=6, referenced_configuration="cfg",
+                source=dict(update_stamp=source["update_stamp"], readonly=True,
+                            modified=False, view_only=False, configuration="cfg"))
+
+
+class Linked(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.doc = dict(type=1, document_id="p", path=str(self.root / "part.SLDPRT"),
+                        modified=False, active=True, update_stamp=10)
+        self.names = ["p-1", "p-2"]
+        self.census = dict(components=[instance(name, self.doc) for name in self.names], component_count=2,
+                           assembly=dict(modified=False), needs_rebuild=0)
+
+    def test_partial_different_or_stale_components(self):
+        def check(report):
+            gate.check_instances(report, self.names, self.doc, "cfg")
+        check(self.census)
+        for key, bad in (("name", "p-1"), ("name", "other"), ("component_face_count", 5), ("sheet_count", 1),
+                         ("source_face_count", 4), ("component_status", "over_limit"),
+                         ("referenced_configuration", "other"), ("source.update_stamp", 11),
+                         ("source.readonly", False), ("source.view_only", True), ("source.modified", True)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                altered = deepcopy(self.census)
+                row = altered["components"][1]
+                if key.startswith("source."):
+                    row = row["source"]
+                row[key.split(".")[-1]] = bad
+                check(altered)
+        for change in (dict(component_count=1), dict(assembly=dict(modified=True)), dict(needs_rebuild=1)):
+            with self.assertRaises(ValueError):
+                check(dict(self.census, **change))
+
+    def test_only_a_clean_strict_export_of_the_expected_file_counts(self):
+        for fmt, head, tail in (("PDF", b"%PDF-1.4", b"%%EOF"), ("DWG", b"AC1032", b""),
+                                ("STEP", b"ISO-10303-21;", b"END-ISO-10303-21;")):
+            path = self.root / ("item." + fmt)
+            payload = head + b"0" * 2500 + tail
+            path.write_bytes(payload)
+            result = dict(output=str(path), api_saved=True, save_attempted=True, save_errors=0, save_warnings=0,
+                          artifact=dict(format=fmt, kind="cad-export", path=str(path), size_bytes=len(payload)))
+            self.assertEqual(gate.verify_export(result, path), gate.fingerprint(path))
+            for change in (dict(save_attempted=False), dict(output="alien"), dict(save_warnings=1),
+                           dict(warnings=[{}]), dict(cleanup_errors=[{}]),
+                           dict(artifact=dict(result["artifact"], path="foreign")),
+                           dict(artifact=dict(result["artifact"], size_bytes=len(payload)-1))):
+                with self.subTest(fmt=fmt, field=next(iter(change))), self.assertRaises(ValueError):
+                    gate.verify_export(dict(result, **change), path)
+            path.write_bytes(b"0" * len(payload))
+            with self.assertRaises(ValueError):
+                gate.verify_export(result, path)
+
+    def test_refusal_must_be_a_pre_save_source_violation_on_the_same_document(self):
+        output = self.root / "stale.PDF"
+        drawing = dict(self.doc, type=3, modified=True)
+        result = dict(action="document.export", output=str(output), ok=False, document=drawing,
+                      error=dict(type="SourceNotClean", violations=[dict(code="source-modified")]))
+        gate.verify_rejection(result, drawing, output)
+        for change in (dict(error=dict(type="SourceNotClean", violations=[dict(code="source-needs-rebuild")])),
+                       dict(document=dict(drawing, update_stamp=11)), dict(save_attempted=True),
+                       dict(api_saved=True), dict(artifact={"size_bytes": 10})):
+            with self.assertRaises(ValueError):
+                gate.verify_rejection(dict(result, **change), drawing, output)
+        output.touch()
+        with self.assertRaises(ValueError):
+            gate.verify_rejection(result, drawing, output)
+
+    def test_public_assembly_stage_releases_source_and_checks_both_occurrences(self):
+        project = object.__new__(gate.Project)
+        project.client = Client()
+        project.docs = project.client.document
+        project.model = Path(self.doc["path"])
+        project.assembly = self.root / gate.ASSEMBLY
+        project.phase = "initial"
+        assembly = dict(self.doc, path=str(project.assembly), type=2, document_id="a")
+        project.open = mock.Mock(return_value=self.doc)
+        project.lease = lambda d: "lease-" + d["document_id"]
+        project.geometry = lambda d, depth: (dict(name="boss"), "cfg")
+        project.unchanged = mock.Mock()
+        project.inventory = mock.Mock()
+        project.close = mock.Mock()
+        project.export = mock.Mock()
+        calls = []
+
+        def checked(method, **kwargs):
+            inspect.signature(method).bind(request_id="test", **kwargs)
+            calls.append((method, kwargs))
+            if method == project.docs.lease.release:
+                return dict(released=True, lease=dict(lease_id=kwargs["lease_id"], document_id="p"))
+            if method == project.docs.open:
+                return dict(document=assembly, api_errors=0, api_warnings=0, path=kwargs["path"],
+                            open_mode=dict(requested="resolved", actual="resolved", actual_read_only=True,
+                                           view_only=False, matches_request=True, resolved_count=2,
+                                           lightweight_count=0, unloaded_count=0))
+            self.assertEqual(method, project.client.assembly.scan_preflight)
+            return dict(self.census, document=assembly)
+
+        project.call = checked
+        project.verify_assembly(3, ("boss", "cfg"), self.names)
+        self.assertEqual(calls[0], (project.docs.lease.release, {"lease_id": "lease-p"}))
+        self.assertEqual(project.export.call_args_list, [mock.call(self.doc, "lease-p", "part", "STEP"),
+                                                       mock.call(assembly, "lease-a", "assembly", "STEP")])
+        project.close.assert_called_once_with(assembly, "lease-a", self.doc)
+        project.phase = "reader"
+        project.export.reset_mock()
+        calls.clear()
+        project.verify_assembly(5, ("boss", "cfg"), self.names)
+        self.assertEqual([m for m, _ in calls], [project.docs.open, project.client.assembly.scan_preflight])
+        project.export.assert_not_called()
+
+    def test_same_session_reader_rejected_before_file_access(self):
+        client = Client()
+        with self.assertRaisesRegex(ValueError, "independent reader"):
+            gate.reader(client, dict(stage="linked-writer", session_id=client.session_id), self.root, None)
