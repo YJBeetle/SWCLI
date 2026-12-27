@@ -17,6 +17,7 @@ from ctypes import wintypes
 if __name__ == "__main__" and sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from gate_support.drawing_shutdown import observe as observe_shutdown
 from gate_support.unit_owned_native import capture, terminate
 
 
@@ -400,6 +401,7 @@ def observe_case(args):
             time.sleep(.05)
         require(not observe_exit("before-ExitApp"), "CAD exited before ExitApp")
         note("ExitApp.begin")
+        shutdown_started = time.time()
         get(app, "ExitApp")
         note("ExitApp.return")
         app = None
@@ -413,6 +415,7 @@ def observe_case(args):
         require(observe_exit("after-ExitApp"), "CAD did not naturally signal after ExitApp")
         record["cad_exit_code"] = win32process.GetExitCodeProcess(handle)
         record["success"] = record["business_complete"] and record["cad_exit_code"] == 0
+        record["shutdown_log"] = observe_shutdown(shutdown_started, time.time())
     except Exception as error:
         key = "cleanup_error" if "first_error" in record else "first_error"
         record[key] = {"type": type(error).__name__, "message": str(error)}

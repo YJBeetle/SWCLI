@@ -140,6 +140,16 @@ class ViewStudy(unittest.TestCase):
         self.assertEqual(preflight(frame, **key, position_m=[.18, .08])["blocked_by"], ["overlap"])
         self.assertIn("outside-sheet", preflight(frame, **key, ratio=[100, 1])["blocked_by"])
 
+    def test_shutdown_log_never_supplies_or_overrides_exit_evidence(self):
+        for log in ({"status": "unavailable"}, {"status": "time_correlated", "pen_shutdown_rcw": True}):
+            for code in (0, 1):
+                record = dict(naturally_signaled=True, worker_pid=17, cad_exit_code=code, worker_exit_code=code)
+                worker = dict(worker_pid=17, business_complete=True, cad_exit_code=code, shutdown_log=log)
+                self.assertTrue(runner.complete_observation(record, worker))
+                self.assertFalse(runner.complete_observation(dict(record, forced=True), worker))
+                self.assertFalse(runner.complete_observation(record, dict(worker, cad_exit_code=1-code)))
+                self.assertFalse(runner.complete_observation(record, dict(worker, business_complete=False)))
+
     def test_separate_supervised_cases_stop_after_bad_generator_exit(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(
                 runner, "sys", Obj(platform="win32", version_info=(3, 14), version="3.14")), patch.dict(

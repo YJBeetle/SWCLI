@@ -32,6 +32,7 @@ ACCEPTANCE_FILES = (
     "scripts/ci/gate_support/drawing_hole_zh_cn_x64.py",
     "scripts/ci/gate_support/drawing_hole_x64.py",
     "scripts/ci/gate_support/drawing_hole_geometry.py",
+    "scripts/ci/gate_support/drawing_shutdown.py",
     "scripts/ci/gate_support/unit_owned_native.py",
     PRODUCT_RELATIVE.as_posix(),
 )
