@@ -29,3 +29,20 @@ python -B -m unittest test_tray_shell_recovery test_windows_tray test_tray_recon
 恢复测试向私有窗口投递消息并模拟首次注册失败。窗口线程用真实计时器补登，Shell 随后接受了对同一图标的修改。没有重启 Explorer 或进行人工菜单点击。此结果也不覆盖多实例切换和 CAD 重连。
 
 测试包 SHA-256 为 `0614aade168309ba47fc477c28e59470970a99acbd93dfdad0cca7377a6f6c81`，本地保存的回执 SHA-256 为 `4ff11c3231dccbf53eb271ca10fce2729b379342c5f2362a412bb062c8bf61d0`。
+
+## 两个共享实例的独立连接
+
+开发提交 `0ca4a1af` 的[普通 CI #1408](https://github.com/YJBeetle/SWCLI/actions/runs/52151648634)通过。另在 Windows x64、SOLIDWORKS 2025 SP5 的同一交互会话创建两个独立实例，用隔离 wheel 的 CLI 入口分别运行 `daemon serve --attach-existing --attach-pid`。两个服务各用一个本机回环端口，一侧开启托盘，另一侧关闭。
+
+| 验证项 | 两端实测 |
+| --- | --- |
+| 目标 | 各自报告指定 PID、共享所有权，能看到另一个进程 |
+| 文档 | 两份合成零件分别以 resolved、只读模式打开，体积为 180 和 300 mm³ |
+| 重用 | `daemon start` 指定同一 PID 复用现有服务，指定另一 PID 返回 `HostTargetConflict` |
+| 隔离 | 同一 SDK 会话名下，两边交叉读文档均返回 `DocumentNotFound`，交叉续租均返回 `DocumentLeaseNotFound` |
+| 停止 | 停第一端后，第二端仍可读原件并持有自己的租约。各端停止后共享 CAD 仍可用，测试程序最后关闭两者 |
+| 退出 | 文件摘要、体积和各自的更新戳不变。两个监听进程、启动器、CAD 和验证任务均正常退出 0，无强制清理 |
+
+首轮脚本假定虚拟环境启动器直接监听端口，在打开零件前停止，任务退出 1。修正后通过进程句柄、父子关系、启动时间、命令行和端口核对实际监听子进程。保留首轮失败。两轮归档的 SHA-256 依次为 `4a121c2e22f9ff400ee657d5ddbcdf6ebbaeff3066cb3fa27d8cf17b08c59cda` 和 `6a90ba8ed1fed402413a54d37254db61cfa735988fa1ae460a94694c5f7ddbce`。测试 wheel 的 SHA-256 为 `6fa1a730a450ac3ec15cd367fea124fceb1ef29330d428d511c03af6e95861e0`。
+
+这次只验证了显式选定进程、并行使用两个端点和防止误用另一端的引用。连接中的服务不切换目标。未覆盖人工点击托盘、后台首次启动或 MCP 在双实例现场选取目标。

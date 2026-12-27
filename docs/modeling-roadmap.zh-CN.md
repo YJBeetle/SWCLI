@@ -48,7 +48,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 - [离线更新](cli-update.md#离线更新)依赖独立取得的两个官方摘要。已在 macOS 和 Windows 的隔离 pip 环境验证开发版更新器安装和失败回滚。旧版命令仍需手工安装升级。
 - [批计划进度与取消](design/batch-progress.md)覆盖 CLI 和 SDK 的步骤边界。正在执行的原生调用会先返回，已保存的文件保持原状。单次长调用的进度和中断仍待评估。
-- [托盘图标恢复](verification/tray-shell-recovery-218.md)已有 Windows 消息和计时器验证。仍需验证真实多实例切换、人工交互及切换文档时的租约保护。
+- [托盘图标恢复](verification/tray-shell-recovery-218.md)已有 Windows 消息和计时器验证。已实测[按 PID 分别连接两个共享实例](verification/tray-shell-recovery-218.md#两个共享实例的独立连接)，交叉使用文档和租约均被拒绝。在线切换、人工交互和同一实例切换文档时的保护另行验证。
 - [SDK 制图对照](design/drafting-audit.md)已在四个已打开零件中核对后台读取和过期戳拒绝。后续按实际差异补齐属性与制图设置读写。
 - [零件 GLB](verification/glb-shortfall.md)已复现原生 BIN 缺失，保留拒绝并提示用户显式合包。多缓冲和纹理仍受限。
 - [零件、装配、工程图与导出联动](verification/linked-exports.md)已有合成件 SDK 实测。原生保存及重开、STEP 顶点和 PDF 线框通过。DWG 内部几何、实际工程覆盖及默认环境的工程图关停仍待解决。
