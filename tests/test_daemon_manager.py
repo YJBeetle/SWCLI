@@ -91,6 +91,60 @@ class DaemonManagerTests(unittest.TestCase):
             self.assertEqual(main(["daemon", "stop", "--json"]), 0)
             self.assertTrue(json.loads(out.getvalue())["result"]["already_stopped"])
 
+    def test_cli_stop_and_restart_allow_delayed_windows_connect_refusal(self):
+        # An unserved, exclusively bound Windows loopback port returned
+        # WSAECONNREFUSED after about 2.04 s; a 1 s wait only timed out.
+        def connect(address, timeout):
+            if timeout < 2.05:
+                raise TimeoutError("timed out")
+            raise ConnectionRefusedError("connection refused")
+
+        for action in ("stop", "restart"):
+            for options, expected in (([], 0), (["--connect-timeout", "0.5"], 1)):
+                with self.subTest(action=action, options=options), mock.patch("sys.platform", "win32"), \
+                        mock.patch("swcli.daemon.client.socket.create_connection", side_effect=connect) as dial, \
+                        mock.patch("swcli.daemon_manager._windows_starter") as starter, \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    starter.return_value.return_value = response({"started": True})
+                    flags = ["--attach-existing"] if action == "restart" else []
+                    self.assertEqual(main([*options, "daemon", action, *flags, "--json"]), expected)
+                    reply = json.loads(out.getvalue())
+                    self.assertEqual(dial.call_count, 1)
+                    if expected:
+                        self.assertEqual(reply["error"]["transport_phase"], "connect")
+                        self.assertEqual(reply["error"]["code"], "TimeoutError")
+                        self.assertFalse(reply["outcome_unknown"])
+                        starter.return_value.assert_not_called()
+                    elif action == "restart":
+                        self.assertTrue(starter.return_value.call_args.kwargs["attach_existing"])
+                        starter.return_value.assert_called_once()
+                    else:
+                        self.assertTrue(reply["result"]["already_stopped"])
+
+    def test_stop_and_restart_validate_connection_budget_before_shutdown(self):
+        for action in ("stop", "restart"):
+            with self.subTest(action=action), mock.patch("sys.platform", "win32"), \
+                    mock.patch("swcli.daemon.main.call_daemon") as rpc, \
+                    mock.patch("swcli.daemon_manager._windows_starter") as choose, \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(["--connect-timeout", "nan", "daemon", action, "--json"]), 1)
+                self.assertEqual(json.loads(out.getvalue())["error"]["code"], "InvalidTimeout")
+                rpc.assert_not_called()
+                choose.assert_not_called()
+
+    def test_restart_health_wait_uses_connect_budget_bounded_by_shutdown_deadline(self):
+        from swcli.daemon.main import restart_daemon
+        replies = [response({"stopping": True}), offline(TimeoutError), offline()]
+        with mock.patch("sys.platform", "win32"), mock.patch("swcli.daemon_manager._windows_starter") as starter, \
+                mock.patch("swcli.daemon.main.call_daemon", side_effect=replies) as rpc, \
+                mock.patch("time.monotonic", side_effect=[0, 1, 9.5]), mock.patch("time.sleep"):
+            starter.return_value.return_value = response()
+            result = restart_daemon()
+        self.assertTrue(result["success"])
+        self.assertEqual([c.args[0] for c in rpc.call_args_list], ["daemon.shutdown", "daemon.health", "daemon.health"])
+        self.assertEqual([c.kwargs["connect_timeout_seconds"] for c in rpc.call_args_list], [3.0, 3.0, 0.5])
+        starter.return_value.assert_called_once()
+
     def test_restart_needs_refusal_even_after_shutdown_ack(self):
         from swcli.daemon.main import restart_daemon
         replies = [response({"stopping": True}), ConnectionResetError("read"), offline(TimeoutError), ready()]

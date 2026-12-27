@@ -464,6 +464,7 @@ def restart_daemon(
     startup_timeout_seconds: float = 120.0,
     attach_existing: bool = False,
     tray: str = "auto",
+    connect_timeout_seconds: float = 3.0,
 ) -> Dict[str, Any]:
     """Stop a reachable daemon, then explicitly start a fresh host session."""
 
@@ -472,6 +473,11 @@ def restart_daemon(
     failure = _startup_preflight(endpoint, startup_timeout_seconds)
     if failure is not None:
         return failure
+
+    try:
+        connect_timeout_seconds = validate_timeout(connect_timeout_seconds, name="connection timeout")
+    except ValueError as exc:
+        return _failure("InvalidTimeout", str(exc))
 
     from ..daemon_manager import _windows_starter
     try:
@@ -484,7 +490,7 @@ def restart_daemon(
             "daemon.shutdown",
             endpoint=endpoint,
             timeout_seconds=20.0,
-            connect_timeout_seconds=1.0,
+            connect_timeout_seconds=connect_timeout_seconds,
         )
     except Exception as exc:
         if not _listener_refused(exc):
@@ -497,14 +503,16 @@ def restart_daemon(
                 str(error.get("message", "daemon shutdown failed")),
             )
 
+        # A closed Windows loopback port can take over two seconds to refuse.
+        # A shorter poll timeout never observes that refusal, even after an ACK.
         deadline = time.monotonic() + 10.0
-        while time.monotonic() < deadline:
+        while (remaining := deadline - time.monotonic()) > 0:
             try:
                 call_daemon(
                     "daemon.health",
                     endpoint=endpoint,
                     timeout_seconds=1.0,
-                    connect_timeout_seconds=0.25,
+                    connect_timeout_seconds=min(connect_timeout_seconds, remaining),
                 )
             except Exception as exc:
                 if _listener_refused(exc):
@@ -517,7 +525,7 @@ def restart_daemon(
         else:
             return _failure(
                 "ShutdownTimeout",
-                "daemon endpoint remained reachable after shutdown",
+                "daemon endpoint closure was not confirmed after shutdown",
             )
 
     return start(
@@ -685,7 +693,16 @@ def run(args: argparse.Namespace, *, desktop=False) -> int:
         or getattr(args, "endpoint", None)
         or os.environ.get("SWCLI_ENDPOINT", DEFAULT_ENDPOINT)
     )
-    if command == "start":
+    connect_timeout = getattr(args, "connect_timeout", 3.0)
+    invalid_wait = None
+    if command == "stop":
+        try:
+            validate_timeout(connect_timeout, name="connection timeout")
+        except ValueError as exc:
+            invalid_wait = _failure("InvalidTimeout", str(exc))
+    if invalid_wait is not None:
+        response = dict(invalid_wait, outcome_unknown=False)
+    elif command == "start":
         from ..daemon_manager import DaemonManager
         response = DaemonManager(
             endpoint=endpoint, host_launcher=getattr(args, "host_launcher", None),
@@ -701,6 +718,7 @@ def run(args: argparse.Namespace, *, desktop=False) -> int:
     elif command == "restart":
         response = restart_daemon(
             endpoint=endpoint,
+            connect_timeout_seconds=connect_timeout,
             visible=args.visible,
             startup_timeout_seconds=args.startup_timeout,
             attach_existing=args.attach_existing,
@@ -713,7 +731,7 @@ def run(args: argparse.Namespace, *, desktop=False) -> int:
                 operation,
                 endpoint=endpoint,
                 timeout_seconds=10.0,
-                connect_timeout_seconds=1.0,
+                connect_timeout_seconds=connect_timeout if command == "stop" else 1.0,
             )
         except Exception as exc:
             if (
