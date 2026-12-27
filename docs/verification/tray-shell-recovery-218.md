@@ -22,4 +22,10 @@ python -B -m unittest test_tray_shell_recovery test_windows_tray test_tray_recon
 
 运行前将仓库的 `src`、`tests` 和根目录加入 Python 搜索路径。Windows 交互桌面可单独运行 `test_tray_shell_recovery.NativeShellRecoveryTests`。该用例只移除测试自身的图标，向其窗口单独投递 `TaskbarCreated` 消息，模拟首轮拒绝，再以真实窗口计时器检查补登线程，并以 Shell 修改同一标识成功验证存在。不会重启 Explorer，也不会修改用户通知区显示偏好。
 
-当前离线验证覆盖模拟消息泵。真实 Windows 定时器与 Shell 交互尚待验证。定向消息模拟不等同于真实 Explorer 重启或人工点击。
+## Windows 复核
+
+在 Windows x64、Python 3.14.11 下复核 `5085a312`。桌面会话已断开远程连接，Explorer 仍在运行。启动前核对 431 份产品文件、两份测试文件和运行脚本。真实任务栏注册、移除及恢复两项测试均通过，未跳过，进程和一次性任务退出码均为 0。未启动 daemon 或 SOLIDWORKS。
+
+恢复测试向私有窗口投递消息并模拟首次注册失败。窗口线程用真实计时器补登，Shell 随后接受了对同一图标的修改。没有重启 Explorer 或进行人工菜单点击。此结果也不覆盖多实例切换和 CAD 重连。
+
+测试包 SHA-256 为 `0614aade168309ba47fc477c28e59470970a99acbd93dfdad0cca7377a6f6c81`，本地保存的回执 SHA-256 为 `4ff11c3231dccbf53eb271ca10fce2729b379342c5f2362a412bb062c8bf61d0`。
