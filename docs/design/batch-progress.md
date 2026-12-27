@@ -1,4 +1,31 @@
-# SDK batch progress and cooperative cancellation
+# Batch progress and cooperative cancellation
+
+## Command line
+
+Choose a fresh, local cancellation path for each run. With `--progress`, each
+completed request produces one line of JSON on standard error. The final
+`--json` result on standard output still contains the full receipts. Both
+options work independently.
+
+```sh
+swcli batch plan.json --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" \
+  --progress --cancel-file ./stop-this-run --json > receipts.json 2> progress.jsonl
+```
+
+Create `./stop-this-run` on the client to prevent the next dispatch. SWCLI
+checks the path itself and leaves it intact. An existing entry, including a
+directory or dangling link, requests cancellation. A lookup error other than
+a missing entry stops dispatch with a callback error. An invalid plan still
+fails validation first. There is no interruption of a request in flight.
+A saved part stays saved if the next step would have reopened it.
+
+Cancellation returns exit code 1. Inspect the first skipped step for
+`BatchCancelled`. A failed progress write also exits 1 and records
+`progress_error` separately. The native result keeps its original status and
+any native failure takes precedence. Do not replay a save on the basis of a
+nonzero exit code.
+
+## Python SDK
 
 Use the synchronous hooks on `Client.execute_batch` for ordinary steps, dynamic
 references and a final independent `batch.verify-reopen`. This example assumes

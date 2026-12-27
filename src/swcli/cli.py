@@ -336,6 +336,10 @@ def build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--reader-pid", type=int, help="pin the empty reader's SOLIDWORKS PID, required for attach")
     add_document_selector(batch, require_id=True, require_stamp=True)
     add_lease_token(batch, required=True)
+    batch.add_argument("--progress", action="store_true",
+                       help="write one JSON line to stderr after each dispatched step")
+    batch.add_argument("--cancel-file", metavar="PATH",
+                       help="stop before the next step if this local path exists. Does not interrupt a running step")
     batch.add_argument("--json", action="store_true", dest="as_json", help="include full per-step receipts")
 
     drawing_parser = subcommands.add_parser("drawing", help="work with drawing views and table instances")
@@ -2124,20 +2128,38 @@ def _check_batch(args: argparse.Namespace) -> int:
 def _run_batch(args: argparse.Namespace) -> int:
     from jsonschema import ValidationError
     from .daemon.documents import DEFAULT_SESSION_ID
-    from .sdk import Client
+    from .sdk import BatchProgress, Client
+
+    def show_progress(event: BatchProgress) -> None:
+        print(json.dumps(event.to_dict(), separators=(",", ":")), file=sys.stderr, flush=True)
+
+    def cancellation_requested() -> bool:
+        # Treat even a dangling link as a stop signal. Never open, create or remove it.
+        try:
+            os.lstat(args.cancel_file)
+        except FileNotFoundError:
+            return False
+        return True
 
     try:
+        batch_options: Dict[str, Any] = {}
+        if args.progress:
+            batch_options["progress"] = show_progress
+        if args.cancel_file is not None:
+            if not args.cancel_file:
+                raise ValueError("--cancel-file requires a nonempty local path")
+            batch_options["cancelled"] = cancellation_requested
         client = Client(endpoint=args.endpoint, session_id=args.session or DEFAULT_SESSION_ID,
                         timeout_seconds=args.request_timeout, connect_timeout_seconds=args.connect_timeout)
-        reader = None
         if args.reader_pid is not None and args.reader_endpoint is None:
             raise ValueError("--reader-pid requires --reader-endpoint")
         if args.reader_endpoint is not None:
             reader = Client(endpoint=args.reader_endpoint, session_id=client.session_id,
                             timeout_seconds=args.request_timeout, connect_timeout_seconds=args.connect_timeout)
+            batch_options.update(reader=reader, reader_pid=args.reader_pid)
         receipts = client.execute_batch(_read_batch(args), document_id=args.document_id,
                                         lease_id=args.lease_id, expected_update_stamp=args.expected_update_stamp,
-                                        **({"reader": reader, "reader_pid": args.reader_pid} if reader is not None else {}))
+                                        **batch_options)
     except (ValueError, TypeError, OverflowError, RecursionError, OSError,
             subprocess.SubprocessError, ValidationError) as exc:
         # Schema exceptions can include the entire request, including the lease.
@@ -2169,6 +2191,11 @@ def _run_batch(args: argparse.Namespace) -> int:
                 failure.update(item["error"])
             elif remote is not None:
                 failure.update(type=remote.code, message=remote.message)
+        if receipt.progress_error is not None:
+            item["progress_error"] = {"type": type(receipt.progress_error).__name__,
+                                      "message": str(receipt.progress_error)}
+            if failure is None:
+                failure = {"step": number, **item["progress_error"]}
         items.append(item)
         if not args.as_json:
             print(f"{number}. {receipt.operation}: {receipt.status} ({receipt.request_id})")

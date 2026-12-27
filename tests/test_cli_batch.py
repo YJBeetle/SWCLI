@@ -53,6 +53,82 @@ class BatchCliTests(unittest.TestCase):
             code = main([*options, "batch", "-", *context, *(["--json"] if as_json else [])])
         return code, json.loads(output.getvalue()) if as_json else output.getvalue()
 
+    @patch("swcli.sdk.client.call_daemon")
+    def test_progress_and_cancellation_keep_a_confirmed_save(self, wire):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as progress:
+            marker = Path(folder) / "停止"
+            def during_save(*args, **kw):
+                self.assertEqual(progress.getvalue(), "")
+                marker.write_bytes(b"stop")
+                return saved(kw["request_id"], kw["expected_update_stamp"])
+            wire.side_effect = during_save
+            code, result = self.run_plan([SAVE] * 3, context=[*CONTEXT, "--progress", "--cancel-file", str(marker)])
+            self.assertEqual(marker.read_bytes(), b"stop")
+        wire.assert_called_once()
+        self.assertEqual(code, 1)
+        self.assertEqual(result["error"]["step"], 2)
+        self.assertEqual(result["error"]["type"], "BatchCancelled")
+        self.assertEqual([r["status"] for r in result["receipts"]], ["succeeded", "not_executed", "not_executed"])
+        first = result["receipts"][0]
+        self.assertTrue(first["response"]["result"]["api_saved"])
+        self.assertEqual(json.loads(progress.getvalue()), dict(
+            step=1, total=3, operation="document.save", request_id=first["request_id"],
+            status="succeeded", api_saved=True, may_have_changed=None))
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_existing_cancel_path_and_invalid_plan_do_not_dispatch(self, wire):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as progress:
+            args = [*CONTEXT, "--progress", "--cancel-file", folder]
+            code, result = self.run_plan([SAVE, SAVE], context=args)
+            self.assertEqual((code, result["error"]["step"], result["error"]["type"]), (1, 1, "BatchCancelled"))
+            self.assertTrue(all(r["status"] == "not_executed" for r in result["receipts"]))
+            code, result = self.run_plan([SAVE, {"operation": "missing"}], context=args)
+            self.assertEqual((code, result["error"]["type"]), (2, "InvalidBatch"))
+            self.assertEqual(self.run_plan([SAVE], context=[*CONTEXT, "--cancel-file", ""])[0], 2)
+            self.assertTrue(Path(folder).is_dir())
+            self.assertEqual(progress.getvalue(), "")
+        wire.assert_not_called()
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_progress_lines_are_separate_from_final_json_and_redact_payload(self, wire):
+        wire.side_effect = lambda *a, **kw: saved(kw["request_id"], kw["expected_update_stamp"])
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as progress:
+            absent = Path(folder) / "cancel"
+            code, result = self.run_plan([SAVE, SAVE], context=[*CONTEXT, "--progress", "--cancel-file", str(absent)])
+            self.assertFalse(absent.exists())
+        self.assertEqual(code, 0)
+        events = [json.loads(line) for line in progress.getvalue().splitlines()]
+        self.assertEqual([e["step"] for e in events], [1, 2])
+        self.assertEqual([e["request_id"] for e in events], [r["request_id"] for r in result["receipts"]])
+        for private in ("d-ab12cd", "l-ab12cd345678", "document_after"):
+            self.assertNotIn(private, progress.getvalue())
+        self.assertEqual(wire.call_count, 2)
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_progress_write_error_does_not_lose_receipt_or_hide_business_error(self, wire):
+        class BrokenSink(io.StringIO):
+            def write(self, text):
+                raise BrokenPipeError("private details")
+
+        for ok in (True, False):
+            wire.reset_mock()
+            def send(*a, **kw):
+                return saved(kw["request_id"], kw["expected_update_stamp"]) if ok else envelope(
+                    success=False, request_id=kw["request_id"],
+                    error={"code": "DocumentUpdateConflict", "message": "stale", "details": {}})
+            wire.side_effect = send
+            with contextlib.redirect_stderr(BrokenSink()):
+                code, result = self.run_plan([SAVE, SAVE], context=[*CONTEXT, "--progress"])
+            wire.assert_called_once()
+            self.assertEqual(code, 1)
+            first, second = result["receipts"]
+            self.assertEqual(first["progress_error"]["type"], "BatchCallbackError")
+            self.assertEqual(first["status"], "succeeded" if ok else "failed")
+            self.assertEqual(second["status"], "not_executed")
+            self.assertNotIn("private details", json.dumps(result))
+            self.assertEqual(result["error"]["type"], "BatchCallbackError" if ok else "DocumentUpdateConflict")
+            self.assertEqual(result["error"]["step"], 1)
+
     def test_real_socket_keeps_context_and_stops_after_conflict(self):
         requests = []
 
