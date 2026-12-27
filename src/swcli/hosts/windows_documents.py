@@ -300,6 +300,29 @@ def _export_source_change_warnings(
     return warnings
 
 
+def _explain_incomplete_glb(error, shortfall, before, document):
+    """Explain a measured BIN shortfall without retrying or masking the failed export."""
+    error["glb_buffer"] = shortfall
+    error["message"] += (
+        f". GLB declares {shortfall['declared_bytes']} embedded bytes"
+        f" but contains {shortfall['available_bytes']} BIN bytes."
+    )
+    source = before["document"]
+    path = Path(source["path"])
+    if (source["type"] != 1 or source["modified"] or before["needs_rebuild"] != 0
+            or type(source.get("update_stamp")) is not int or not path.is_absolute()
+            or path.suffix.lower() != ".sldprt"):
+        return
+    try:
+        if path.is_file() and _export_source_state(document) == before:
+            error["message"] += (
+                " Consider a separate export to a new path with --glb-mode gltf-repack"
+                " for supported part meshes. No automatic retry was made."
+            )
+    except Exception as exc:
+        error["source_check_error"] = _error(exc)
+
+
 def _opened_path_matches(requested: Path, reported: str) -> bool:
     if reported == str(requested):
         return True
@@ -1042,7 +1065,8 @@ def export_active_windows_document(
             export_path = packed
 
         size_bytes = export_path.stat().st_size
-        signature_valid = export_file_valid(export_format, export_path)
+        shortfall = {}
+        signature_valid = export_file_valid(export_format, export_path, glb_shortfall=shortfall)
         if size_bytes <= 0 or not signature_valid:
             result["error"] = {
                 "type": "ExportVerificationFailed",
@@ -1052,6 +1076,8 @@ def export_active_windows_document(
                     "signature_valid": signature_valid,
                 },
             }
+            if shortfall and not repack:
+                _explain_incomplete_glb(result["error"], shortfall, before, document)
             if export_format == "GLB" and (plain_glb_calibration or
                     os.environ.get("SWCLI_PRESERVE_REJECTED_GLB") == "1"):
                 # Internal owned-fixture diagnostics only. Preserve rejected

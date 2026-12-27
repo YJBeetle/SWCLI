@@ -189,7 +189,7 @@ def _amf(path: Path) -> bool:
     )
 
 
-def _glb(path: Path, size: int) -> bool:
+def _glb(path: Path, size: int, shortfall: dict | None = None) -> bool:
     with path.open("rb") as stream:
         if stream.read(8) != b"glTF\x02\x00\x00\x00":
             return False
@@ -229,7 +229,15 @@ def _glb(path: Path, size: int) -> bool:
                 or buffer["byteLength"] < 1):
             return False
         if "uri" not in buffer:
-            if index != 0 or not binary_lengths or not 0 <= binary_lengths[0] - buffer["byteLength"] <= 3:
+            if index != 0:
+                return False
+            available = binary_lengths[0] if binary_lengths else 0
+            declared = buffer["byteLength"]
+            if available < declared:
+                if shortfall is not None and len(buffers) == 1 and declared <= MAX_ARTIFACT_BYTES:
+                    shortfall.update(declared_bytes=declared, available_bytes=available)
+                return False
+            if available - declared > 3:
                 return False
         elif not isinstance(buffer["uri"], str) or not buffer["uri"]:
             return False
@@ -244,8 +252,10 @@ def _glb(path: Path, size: int) -> bool:
     )
 
 
-def export_file_valid(export_format: str, path: Path) -> bool:
-    """Return structural validity, not geometry equivalence or full conformance."""
+def export_file_valid(export_format: str, path: Path, *, glb_shortfall: dict | None = None) -> bool:
+    """Return structural validity, optionally measuring a single embedded GLB buffer deficit."""
+    if glb_shortfall is not None:
+        glb_shortfall.clear()
     try:
         size = path.stat().st_size
         if size <= 0:
@@ -259,7 +269,7 @@ def export_file_valid(export_format: str, path: Path) -> bool:
         if export_format == "AMF":
             return _amf(path)
         if export_format == "GLB":
-            return _glb(path, size)
+            return _glb(path, size, glb_shortfall)
         with path.open("rb") as stream:
             header = stream.read(128)
         if export_format == "PDF":
