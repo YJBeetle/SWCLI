@@ -1,6 +1,7 @@
 """Client-side, opt-in verification of a saved extrusion in an independent reader."""
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import math
 from pathlib import Path
@@ -11,6 +12,7 @@ from ..daemon.client import parse_endpoint
 from ..material_profile_replies import profile_index
 from ..revolve_geometry import calibrated_revolve_plane
 from ..sketch_frame import axes_for
+from ._batch_progress import BatchProgress, Cancelled, Progress, report as notify, stop_reason
 from .client import BatchReceipt, BatchStep, Client
 
 REOPEN = "batch.verify-reopen"
@@ -194,7 +196,8 @@ def _read(reader: Client, path: Path, pid: int, sketch: Any, boss: Any,
 
 def execute_reopen(writer: Client, reader: Optional[Client], steps: Sequence[BatchStep],
                    document_id: str, lease_id: str, stamp: int,
-                   reader_pid: Optional[int] = None) -> tuple[BatchReceipt, ...]:
+                   reader_pid: Optional[int] = None, *, progress: Optional[Progress] = None,
+                   cancelled: Optional[Cancelled] = None) -> tuple[BatchReceipt, ...]:
     from .batch_check import check_batch
 
     if not steps or steps[-1].operation != REOPEN or reader is None:
@@ -212,10 +215,19 @@ def execute_reopen(writer: Client, reader: Optional[Client], steps: Sequence[Bat
         raise ValueError(f"reopen preflight failed before writing: {exc}") from exc
     _need(identity == (writer.endpoint, writer.session_id, reader.endpoint, reader.session_id),
           "endpoint or session changed during reopen preflight")
-    run = writer.execute_batch(steps[:-1], document_id=document_id, lease_id=lease_id, expected_update_stamp=stamp)
+
+    def writer_progress(event: BatchProgress) -> None:
+        if progress is not None:
+            progress(replace(event, total=len(steps)))
+
+    run = writer.execute_batch(steps[:-1], document_id=document_id, lease_id=lease_id, expected_update_stamp=stamp,
+                               progress=writer_progress if progress is not None else None, cancelled=cancelled)
     request_id = str(uuid4())
     if any(item.status != "succeeded" for item in run):
         return (*run, BatchReceipt(REOPEN, request_id, "not_executed"))
+    reason = stop_reason(run[-1], cancelled)
+    if reason is not None:
+        return (*run, BatchReceipt(REOPEN, request_id, "not_executed", error=reason))
     report: dict[str, Any] = dict(stage="saved", saved=True, writer_pid=pids[0], reader_pid=pids[1],
                                   reader_closed=False, explicit_pid=reader_pid is not None)
     try:
@@ -236,6 +248,7 @@ def execute_reopen(writer: Client, reader: Optional[Client], steps: Sequence[Bat
                   all(d[key] == after[key] for key in ("path", "title", "modified", "update_stamp"))
                   for d in _live(writer.document.list())["documents"]), "writer state changed")
         report["stage"] = "complete"
-        return (*run, BatchReceipt(REOPEN, request_id, "succeeded", verification=report))
+        receipt = BatchReceipt(REOPEN, request_id, "succeeded", verification=report)
     except Exception as exc:
-        return (*run, BatchReceipt(REOPEN, request_id, "failed", error=exc, verification=report))
+        receipt = BatchReceipt(REOPEN, request_id, "failed", error=exc, verification=report)
+    return (*run, notify(receipt, len(steps), len(steps), progress))
