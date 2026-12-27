@@ -14,6 +14,7 @@ import re
 import shutil
 import site
 import socket
+import stat
 import subprocess
 import sys
 import sysconfig
@@ -84,10 +85,35 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def wheel(info, directory):
+def wheel_name(number):
+    version(number)
+    return f"swcli-{number}-py3-none-any.whl"
+
+
+def verified_files(number, read_asset):
+    """Verify the same provenance chain for live GitHub assets and pinned offline files."""
+    filename = wheel_name(number)
+    manifest = read_asset("SHA256SUMS", 16384)
+    sums = manifest.decode("ascii").splitlines()
+
+    def matches(name, data):
+        entries = [line for line in sums if line.endswith("  " + name)]
+        return entries == [digest(data) + "  " + name]
+
+    proof = read_asset("provenance.json", 2**20)
+    require(matches("provenance.json", proof), "Invalid provenance checksum")
+    record = json.loads(proof)
+    require(record["repository"] == REPO and record["native_verified"] is True
+            and record["tag"] == "v" + number and record["version"] == number and record["prerelease"] is False,
+            "Release provenance does not certify this version")
+    data = read_asset(filename, 64 * 2**20)
+    require(record["packages"][filename] == digest(data) and matches(filename, data),
+            "Wheel differs from verified release")
+    return {"SHA256SUMS": manifest, "provenance.json": proof, filename: data}
+
+
+def release_files(info):
     tag = info["tag_name"]
-    number = tag[1:]
-    filename = f"swcli-{number}-py3-none-any.whl"
 
     def asset(name, limit):
         rows = [a for a in info["assets"] if a["name"] == name]
@@ -97,29 +123,84 @@ def wheel(info, directory):
                 "GitHub digest or size mismatch: " + name)
         return data
 
-    sums = asset("SHA256SUMS", 16384).decode("ascii").splitlines()
-    proof = asset("provenance.json", 2**20)
-    require(sums.count(digest(proof) + "  provenance.json") == 1, "Invalid provenance checksum")
-    record = json.loads(proof)
-    require(record["repository"] == REPO and record["native_verified"] is True
-            and record["tag"] == tag and record["version"] == number and record["prerelease"] is False,
-            "Release provenance does not certify this version")
-    data = asset(filename, 64 * 2**20)
-    require(record["packages"][filename] == digest(data) and sums.count(digest(data) + "  " + filename) == 1,
-            "Wheel differs from verified release")
-    path = directory / filename
-    path.write_bytes(data)
+    return verified_files(tag[1:], asset)
+
+
+def write_wheel(number, files, directory):
+    name = wheel_name(number)
+    path = directory / name
+    with path.open("xb") as stream:
+        stream.write(files[name])
     return path
+
+
+def wheel(info, directory):
+    return write_wheel(info["tag_name"][1:], release_files(info), directory)
+
+
+def prepare(directory, source, info, report):
+    target = info["tag_name"][1:]
+    require(version(target) > version(source), "Offline bundles require a newer target version")
+    require(not directory.exists(), "Choose a new directory for the offline update")
+    # Authenticate both versions before creating any files. Never overwrite a previous download.
+    packages = [(source, release_files(release(source))), (target, release_files(info))]
+    directory.mkdir()
+    for number, files in packages:
+        folder = directory / ("v" + number)
+        folder.mkdir()
+        for name, data in files.items():
+            with (folder / name).open("xb") as stream:
+                stream.write(data)
+    report.update(status="downloaded", from_version=source, directory=str(directory),
+                  sums_sha256=[digest(files["SHA256SUMS"]) for _, files in packages])
+
+
+def local_files(directory, number, pin):
+    """Read only the named files. Caller pins each official manifest outside the directory."""
+    folder = directory / ("v" + number)
+
+    def checked(path, predicate):
+        entry = path.lstat()
+        require(predicate(entry.st_mode) and not (
+            getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ), f"Expected a regular offline file or directory: {path.name}")
+        return entry
+
+    checked(directory, stat.S_ISDIR)
+    checked(folder, stat.S_ISDIR)
+
+    def asset(name, limit):
+        path = folder / name
+        size = checked(path, stat.S_ISREG).st_size
+        require(0 < size <= limit, f"Invalid offline file size: v{number} {name}")
+        with path.open("rb") as stream:
+            data = stream.read(size + 1)
+        require(len(data) == size, f"Offline file size changed: v{number} {name}")
+        if name == "SHA256SUMS":
+            require(digest(data) == pin.lower(), f"Incorrect SHA256SUMS digest for v{number}")
+        return data
+
+    return verified_files(number, asset)
+
+
+def offline_packages(args):
+    require(version(args.version) > version(__version__), "Offline updates require a newer target version")
+    require(all(re.fullmatch("[0-9a-fA-F]{64}", pin) for pin in args.sums_sha256),
+            "Expected two SHA-256 digests of official SHA256SUMS files")
+    directory = Path(args.offline)
+    return (local_files(directory, __version__, args.sums_sha256[0]),
+            local_files(directory, args.version, args.sums_sha256[1]))
 
 
 def installation():
     dist = metadata.distribution("swcli")
     root = Path(dist.locate_file("")).resolve()
     direct = json.loads(dist.read_text("direct_url.json") or "{}")
+    source = sys.modules["swcli"].__file__
     require(not direct.get("dir_info", {}).get("editable")
             and (dist.read_text("INSTALLER") or "").strip() == "pip"
             and dist.version == __version__
-            and Path(sys.modules["swcli"].__file__).resolve() == root / "swcli/__init__.py",
+            and source is not None and Path(source).resolve() == root / "swcli/__init__.py",
             "Self-update requires a pip installation, not an editable checkout or a managed package")
     user = bool(site.ENABLE_USER_SITE and root == Path(site.getusersitepackages()).resolve())
     if not user and sys.prefix == sys.base_prefix:
@@ -233,7 +314,7 @@ def stage(path, lock, root, number):
             (new.parent / "swcli", root / "swcli"), (new, root / new.name)]
 
 
-def apply(info, endpoint, report):
+def apply(info, endpoint, report, *, offline=None):
     root = installation()
     idle(endpoint)
     lock = root / ".swcli-update.lock"
@@ -243,8 +324,13 @@ def apply(info, endpoint, report):
         raise UpdateError(f"Update lock exists: {lock}. Check for another updater before removing it")
     retain = False
     try:
-        original = wheel(release(__version__), lock)
-        target = wheel(info, lock)
+        if offline is None:
+            original = wheel(release(__version__), lock)
+            target = wheel(info, lock)
+        else:
+            # Use the exact verified bytes, even if the transfer directory changes.
+            original = write_wheel(__version__, offline[0], lock)
+            target = write_wheel(report["target"], offline[1], lock)
         try:
             metadata.version("mcp")
             mcp = True
@@ -289,13 +375,25 @@ def run(args):
     report = dict(current=__version__, python=sys.executable, status="error")
     try:
         current = version(__version__)
-        info = release(args.version)
-        target = info["tag_name"][1:]
+        if args.from_version is not None:
+            version(args.from_version)
+        if args.offline is not None:
+            report.update(offline=True, target=args.version)
+            packages = offline_packages(args)
+            target = args.version
+            info = None
+            report["sha256"] = digest(packages[1][wheel_name(target)])
+        else:
+            packages = None
+            info = release(args.version)
+            target = info["tag_name"][1:]
         report.update(target=target, url=f"https://github.com/{REPO}/releases/tag/v{target}")
-        if version(target) > current:
+        if args.download_dir is not None:
+            prepare(Path(args.download_dir), args.from_version or __version__, info, report)
+        elif version(target) > current:
             report["status"] = "available"
             if args.yes:
-                apply(info, args.endpoint, report)
+                apply(info, args.endpoint, report, offline=packages)
         elif target == __version__:
             report["status"] = "current"
         else:
@@ -309,11 +407,18 @@ def run(args):
         print(json.dumps(report, ensure_ascii=False))
     elif failed:
         print("SWCLI update:", report["error"], file=sys.stderr)
+    elif report["status"] == "downloaded":
+        print(f"Prepared SWCLI {report['from_version']} -> {target} in {report['directory']}")
+        print("Transfer these SHA256SUMS digests via a trusted channel (installed, target):")
+        print("--sums-sha256", *report["sums_sha256"])
     else:
         print(f"SWCLI {__version__} -> {target} ({report['status']})")
         print("Python:", sys.executable)
         if report["status"] == "available":
-            print(f"Run swcli update --version {target} --yes to install.")
+            if report.get("offline"):
+                print("Repeat the same offline command with --yes instead of --check to install.")
+            else:
+                print(f"Run swcli update --version {target} --yes to install.")
         if report["status"] == "updated":
             print("Restart MCP clients and start the daemon when needed.")
     if not args.as_json and "warning" in report:

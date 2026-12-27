@@ -212,7 +212,13 @@ def build_parser() -> argparse.ArgumentParser:
     mode = update.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="check only (default)")
     mode.add_argument("--yes", action="store_true", help="install a verified newer wheel in this Python environment")
-    update.add_argument("--version", metavar="X.Y.Z", help="target a stable version (default: latest)")
+    mode.add_argument("--download-dir", metavar="DIR", help="prepare an offline update in a new directory")
+    update.add_argument("--from-version", metavar="X.Y.Z",
+                        help="installed version on the offline machine (with --download-dir, default: this client)")
+    update.add_argument("--offline", metavar="DIR", help="use only prepared local release files")
+    update.add_argument("--sums-sha256", nargs=2, metavar=("INSTALLED", "TARGET"),
+                        help="trusted GitHub SHA-256 digests of both SHA256SUMS files (required with --offline)")
+    update.add_argument("--version", metavar="X.Y.Z", help="target a stable version (required with --offline)")
     update.add_argument("--json", action="store_true", dest="as_json")
 
     version_parser = subcommands.add_parser("version", help="show client versions")
@@ -1916,6 +1922,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.command == "update":
         from .updater import run
+        if args.from_version is not None and args.download_dir is None:
+            parser.error("--from-version requires --download-dir")
+        if args.offline is not None:
+            if args.download_dir is not None or args.version is None or not args.sums_sha256:
+                parser.error("--offline requires --version and --sums-sha256 INSTALLED TARGET, without --download-dir")
+        elif args.sums_sha256 is not None:
+            parser.error("--sums-sha256 requires --offline")
         return run(args)
 
     if args.command == "version":
