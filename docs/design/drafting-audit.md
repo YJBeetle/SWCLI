@@ -1,5 +1,7 @@
 # Compare drafting settings in open documents
 
+This helper is in development after v0.6.0.
+
 Use one open part, assembly or drawing as a reference for other documents
 of the same type. The SDK reads each explicit target once with
 `document.drafting-standard`. It does not issue activation, selection,
@@ -49,9 +51,21 @@ The profile covers the overall standard, selected base standards,
 annotations, annotation font, length units and display settings. It
 does not enumerate file custom properties, all document preferences or
 object-level overrides. Prior [single-document verification](../verification/docprops-batch-public-2026-11-08.md)
-covers the underlying operation. The new helper has portable test coverage.
-Background reading depends on the host's foreground safeguards and still
-needs a multi-document Windows check. Use two disposable same-kind parts
-with one known font difference plus a different-kind document. Check the
-foreground, stamps and modified flags before and after the audit, then
-supply one intentionally stale stamp and confirm the next item is read.
+covers the underlying operation.
+
+## Windows SDK check
+
+On 2026-12-27, development commit `7a1d7d5d` ran on Windows x64 with
+SOLIDWORKS 2025 SP5 (33.5.0). An owned, hidden host opened four synthetic
+parts read-only. The foreground part served as the baseline. In order,
+the audit returned `baseline`, `match` for a byte-identical background
+copy, `failed` with `DocumentUpdateConflict` for a target supplied with
+stamp 145 instead of 144, and `different` for the last background part.
+The 16 differences included annotation typeface, height mode and bold.
+The four reads used distinct request IDs.
+
+The active document, document IDs, stamps, modified flags and file digests
+were unchanged. CAD, worker and task exited normally with code 0. Mixed
+document types and rejection of more than 32 items have portable coverage only. The
+private receipt archive has SHA-256
+`8ea0822e8fdf4dbb508a372e339b42b8c34f6549c542a88c80300fb8f0514e9d`.

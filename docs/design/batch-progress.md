@@ -1,5 +1,7 @@
 # Batch progress and cooperative cancellation
 
+This helper is in development after v0.6.0.
+
 ## Command line
 
 Choose a fresh, local cancellation path for each run. With `--progress`, each

@@ -47,8 +47,13 @@ v0.6.0 interfaces. Check the running daemon before using them.
   remain in effect if a later step fails.
 - Keep existing-host guards and PID confirmation when reconnecting to one
   of several instances. Test manual tray interaction separately from controller tests.
-- Add progress and cancellation to longer host batches. Preserve the first
-  failure and report partial writes. Exercise document switches during edits.
+- [Batch progress and cancellation](design/batch-progress.md) run at step
+  boundaries in the development CLI and SDK. Exercise document switches
+  and long-running individual operations separately.
+- Compare [drafting defaults](design/drafting-audit.md) across documents
+  before applying changes. Keep per-document errors and the foreground state.
+- Validate [offline upgrades](cli-update.md#离线更新) on Windows and keep
+  source and target checksums independent of the transfer directory.
 - Check exported files after linked updates to parts, assemblies and drawings.
 
 ## SOLIDWORKS version baseline

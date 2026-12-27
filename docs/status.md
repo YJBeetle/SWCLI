@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## P2 工具开发
+
+`7a1d7d5d` 基于 `9adf98f0` 独立整合。新增[离线更新](cli-update.md#离线更新)、[批计划进度与取消](design/batch-progress.md)、[托盘图标恢复](verification/tray-shell-recovery-218.md)、[制图设置对照](design/drafting-audit.md)和[原生 GLB 缺失诊断](verification/glb-shortfall.md)。这些增量未纳入 v0.6.0。
+
+原生专项核对了 433 个包内产品文件，候选 wheel SHA-256 为 `14b7b2dfbb0b1bca87ddccb2164062ec8213e65534aeadd5c6b5a19cf18b6f97`。四个只读零件的对照保留了单项更新戳冲突。独立 GLB 测试复现原生声明 720 字节却没有 BIN 的情况，显式合包通过。两项均使用新建的独占隐藏宿主和自建样件副本，未启用临时 WPF 配置，数值退出码均为 0。
+
 ## v0.6.0 候选范围
 
 [操作清单](operations.zh-CN.md)从 v0.5.0 的 209 项增至 233 项，221 项可直接用 CLI 调用。[版本说明](releases/v0.6.0.md)汇总升级方式、范围和已知限制。[21 项验收清单](verification/modeling-progress.md)按使用场景区分已验证的输入和遗留问题。下方各阶段记录保留实测时的分支、提交与失败结果。

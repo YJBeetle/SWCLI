@@ -16,7 +16,7 @@ swcli update --yes
 
 ## 离线更新
 
-本节的 `--download-dir`、`--offline` 和 `--sums-sha256` 需要两端的更新器都支持，先运行 `swcli update --help` 确认。已有旧版若没有这些选项，沿用手工核验 wheel 和 pip 安装的流程。
+此功能在 v0.6.0 之后的开发分支提供。本节的 `--download-dir`、`--offline` 和 `--sums-sha256` 需要两端的更新器都支持，先运行 `swcli update --help` 确认。已有旧版若没有这些选项，沿用手工核验 wheel 和 pip 安装的流程。
 
 1. 在离线电脑上运行 `swcli version --json`，记下当前客户端版本。
 2. 在能访问 GitHub 的电脑上，把下例的 `OLD` 和 `NEW` 换成离线电脑上的已装版本和目标版本，格式均为 `X.Y.Z`。目标必须更高。输出目录必须尚不存在。
