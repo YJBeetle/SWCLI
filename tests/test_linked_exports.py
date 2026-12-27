@@ -43,6 +43,12 @@ class Linked(TestCase):
         self.assertIs(gate.check_open(result, path, True), doc)
         with self.assertRaisesRegex(ValueError, "incomplete"):
             gate.check_open(dict(result, api_errors=2), path, True)
+        pending = dict(result, api_warnings=32, open_mode=dict(mode, actual_read_only=False))
+        self.assertIs(gate.check_open(pending, path, False), doc)
+        for wrong in (dict(result, api_warnings=32), dict(pending, api_warnings=34),
+                      dict(pending, api_errors=2), dict(pending, api_warnings=2)):
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                gate.check_open(wrong, path, wrong["open_mode"]["actual_read_only"])
         host.GetComponents.return_value.append(mock.Mock(GetSuppression2=0))
         mode["actual"] = _observe_assembly(host, mode)
         self.assertEqual(mode["actual"], "resolved")

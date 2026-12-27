@@ -19,8 +19,11 @@ ASSEMBLY = "linked.SLDASM"
 def check_open(result, path, readonly):
     """An open-mode match alone does not prove that both occurrences loaded."""
     d, m = result["document"], result["open_mode"]
+    # Only the updated assembly is opened writable, immediately before a
+    # mandatory forced rebuild and save. 32 = swFileLoadWarning_NeedsRegen.
+    allowed = (0, 2) if readonly else (0, 32)
     need(d["type"] == 2 and d["active"] and Path(d["path"]) == Path(result["path"]) == path
-         and result["api_errors"] == 0 and result["api_warnings"] in ((0, 2) if readonly else (0,))
+         and result["api_errors"] == 0 and result["api_warnings"] in allowed
          and m["actual_read_only"] is readonly and m["requested"] == m["actual"] == "resolved"
          and "observation_error" not in m and m["matches_request"] and not m["view_only"]
          and m["large_design_review_state"] == 0 and m["resolved_count"] == 2
@@ -183,12 +186,15 @@ class Project(_Stage):
         self.inventory(part, d)
         lease = self.lease(d)
         if update:
+            self.record(assembly_before_refresh=dict(warnings=result["api_warnings"], stamp=d["update_stamp"]))
             self.unchanged()
             refreshed = self.call(self.docs.rebuild, force=True, top_only=False, lease_id=lease, **_target(d))
             check = refreshed["diagnostics"]
             need(refreshed["rebuilt"] and refreshed["force"] and not refreshed["top_only"]
                  and refreshed["needs_rebuild_after"] == 0 and check["healthy"] and not check["truncated"]
                  and not check["issue_count"] and not check["issues"], "assembly rebuild failed")
+            self.record(assembly_rebuilt=dict(before=refreshed["needs_rebuild_before"],
+                                              after=refreshed["needs_rebuild_after"]))
             _identity(refreshed["document"], d)
             d = refreshed["document"]
             self.inventory(part, d)
