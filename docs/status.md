@@ -2,13 +2,15 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
-## 装配引用与工程图关停专项
+## v0.6.1 装配引用与工程图关停
 
-从 `efb42dd9` 独立开展。先分开核对原生打开结果、实例引用与扫描范围，再复用已保存的合成图纸核对默认配置下的关停。`document open --explain-load` 可分开列出错误和警告位。`document diagnose --assembly-references` 可逐实例读回引用，按需检查组件对与同目录文件。便携测试验证了 125 个实例中 14 个压缩、指定组件对均已加载的场景。实际缺失路径及退出原因仍需分别取证。
+[装配引用](verification/assembly-reference-diagnostics.md)的 Windows 原生对照包括缺件、LFS 指针、冲突标记、还原、主动压缩及嵌套装配。`9609cd9f` 的三实例装配能复现 `matches_request=true` 且 `api_errors=2`。SDK、CLI 入口与 MCP 桥接读取同一会话，整机覆盖不完整，指定组件对已加载。`lost22903` 的清理失败单独保留。分支 CI 发现 SDK 类型标注和 Python 3.9 测试补丁两个问题，分别在 `9609cd9f` 和 `4ac50eee` 修正。
 
-## 主线开发版 · P2 工具与使用体验
+[工程图默认环境对照](verification/drawing-shutdown-215.md#默认设置下的独立对照)在同一工作区复现了直接开图和 SDK 开图后 CAD 退出 1，单独打开零件退出 0。文件未变。用户配置未调整，保留进程退出限制。
 
-[v0.6.0 正式包](https://github.com/YJBeetle/SWCLI/releases/tag/v0.6.0)不含以下增量。主线源码暂时沿用相同版本号，使用前请核对安装来源、命令帮助和运行中服务的能力。
+## P2 工具与使用体验
+
+`efb42dd9` 的[普通 CI #1412](https://github.com/YJBeetle/SWCLI/actions/runs/52162668542)和[完整 CI #1413](https://github.com/YJBeetle/SWCLI/actions/runs/52162696907)通过。已核对 19 组场景、20 个步骤和 25 份回执。原生回执包 SHA-256 为 `dd0e4161b8929af9f1446ecdde314286c59363a3c153824c71f6804712185188`。该批仍沿用 0.6.0 版本字段，不包含后续装配诊断。P2 的 6 棵开发工作树、6 条本地分支和 4 条远端分支已核对并清理。以下是相对于 [v0.6.0 正式包](https://github.com/YJBeetle/SWCLI/releases/tag/v0.6.0) 的增量。
 
 `7a1d7d5d` 基于 `9adf98f0` 独立整合。新增[离线更新](cli-update.md#离线更新)、[批计划进度与取消](design/batch-progress.md)、[托盘图标恢复](verification/tray-shell-recovery-218.md)、[制图设置对照](design/drafting-audit.md)和[原生 GLB 缺失诊断](verification/glb-shortfall.md)。
 
