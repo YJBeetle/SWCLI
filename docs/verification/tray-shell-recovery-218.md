@@ -45,4 +45,10 @@ python -B -m unittest test_tray_shell_recovery test_windows_tray test_tray_recon
 
 首轮脚本假定虚拟环境启动器直接监听端口，在打开零件前停止，任务退出 1。修正后通过进程句柄、父子关系、启动时间、命令行和端口核对实际监听子进程。保留首轮失败。两轮归档的 SHA-256 依次为 `4a121c2e22f9ff400ee657d5ddbcdf6ebbaeff3066cb3fa27d8cf17b08c59cda` 和 `6a90ba8ed1fed402413a54d37254db61cfa735988fa1ae460a94694c5f7ddbce`。测试 wheel 的 SHA-256 为 `6fa1a730a450ac3ec15cd367fea124fceb1ef29330d428d511c03af6e95861e0`。
 
-这次只验证了显式选定进程、并行使用两个端点和防止误用另一端的引用。连接中的服务不切换目标。未覆盖人工点击托盘、后台首次启动或 MCP 在双实例现场选取目标。
+## MCP 后台首次启动
+
+同一 wheel 另用两个新建的空白共享实例验证后台启动。Windows 作业中的真实 `mcp serve` 通过标准输入输出接受 `daemon_start`。客户端从 `tools/list` 读取 `attach_pid`，指定 `attach_existing=true` 和进程 9104。此前端口空闲。启动服务的单次任务同时传递进程号和原始创建时间。服务报告的 SOLIDWORKS 为共享、可见、PID 9104。
+
+同一端点再指定进程 7104 返回 `HostTargetConflict`，同时报告请求值与实际值。MCP 退出后独立查询仍指向 9104。正常停止该服务后两个共享实例均存活，未打开任何文档。MCP、服务、两个 CAD 和外层任务的退出码均为 0，两项临时任务均已注销。回执 SHA-256 为 `bc9b60e685bc5ed8057ceb6cddaafa8fabc4d4f3576a59ded276743ba5f123a7`。
+
+这里只验证同一原生 Windows 桌面上的目标选择、端点隔离和后台留驻。未覆盖人工点击托盘、在线切换或用户接管正在编辑的文档。

@@ -10,7 +10,7 @@
 
 [联动回归](verification/linked-exports.md)在 `95be312a` 以公开 SDK 改深后更新装配和工程图，保留脏图拒绝、八份导出和独立重开证据。两个 CAD 进程均返回退出码 1，保留环境问题。开发版更新器分别在 macOS 和 Windows 的隔离环境验证错误处理、安装后回滚和正常离线更新。
 
-`0ca4a1af` 在同一桌面用两个本机端点[分别绑定两个共享 CAD 进程](verification/tray-shell-recovery-218.md#两个共享实例的独立连接)。PID 冲突、跨端点文档与租约误用均被拒绝。停掉一端不影响另一端。首轮验证脚本误认监听进程，修正后各进程正常退出。
+`0ca4a1af` 在同一桌面用两个本机端点[分别绑定两个共享 CAD 进程](verification/tray-shell-recovery-218.md#两个共享实例的独立连接)。PID 冲突、跨端点文档与租约误用均被拒绝。停掉一端不影响另一端。首轮验证脚本误认监听进程，修正后各进程正常退出。[MCP 后台首次启动](verification/tray-shell-recovery-218.md#mcp-后台首次启动)另用两个空实例验证，MCP 退出后服务仍指向指定 PID。
 
 ## v0.6.0 候选范围
 
