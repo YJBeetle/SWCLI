@@ -1,6 +1,7 @@
 """Synthetic response checks for the linked project regression. No CAD here."""
 from copy import deepcopy
 import inspect
+from itertools import product
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -10,6 +11,7 @@ from swcli.hosts.windows_open_modes import _observe_assembly
 from swcli.sdk import Client
 
 with mock.patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "scripts/ci"), *sys.path]):
+    import audit_linked_exports as audit
     import verify_linked_exports as gate
 
 
@@ -193,3 +195,42 @@ class Linked(TestCase):
         client = Client()
         with self.assertRaisesRegex(ValueError, "independent reader"):
             gate.reader(client, dict(stage="linked-writer", session_id=client.session_id), self.root, None)
+
+
+class ArtifactGeometry(TestCase):
+    def test_step_uses_vertices_and_shared_prototype(self):
+        def example(depth=5, occurrence=1, unit=".MILLI."):
+            data = ["ISO-10303-21;", "SI_UNIT (" + unit + ",.METRE.);", "MANIFOLD_SOLID_BREP ('NONE', #79);"]
+            # Ignore an unrelated construction point outside the part.
+            data.append("#500 = CARTESIAN_POINT ('NONE', (50., 50., 50.));")
+            for i, xyz in enumerate(product((-5, 5), (-3, 3), (0, depth)), 1):
+                data.append(f"#{i} = CARTESIAN_POINT ('NONE', {xyz});")
+                data.append(f"#{100+i} = VERTEX_POINT ('NONE', #{i});")
+            if occurrence:
+                for i, child in enumerate((1, occurrence)):
+                    data.append(f"NEXT_ASSEMBLY_USAGE_OCCURRENCE ('i{i}', ' ', ' ', #99, #{child}, $);")
+            return "\n".join([*data, "END-ISO-10303-21;"]).encode()
+
+        audit.step(example(), 5, True)
+        audit.step(example(occurrence=0), 5, False)
+        for bad in (example(depth=3), example(occurrence=0), example(occurrence=2), example(unit="$"),
+                    example().replace(b"#7);", b"#6);")):
+            with self.assertRaises(ValueError):
+                audit.step(bad, 5, True)
+
+    def test_pdf_measures_the_drawn_edges_including_the_unchanged_front(self):
+        def rectangle(y, width, height):
+            points = [(0, y), (width, y), (width, y + height), (0, y + height)]
+            ops = []
+            for a, b in zip(points, points[1:] + points[:1]):
+                ops.extend([([v * 72 / 25.4 for v in a], b"m"), ([v * 72 / 25.4 for v in b], b"l")])
+            return [*ops, ([], b"S")]
+
+        front = rectangle(120, 20, 12)
+        top = rectangle(70, 20, 10)
+        report = audit.outlines(front + top, 5)
+        self.assertAlmostEqual(report["top_mm"][1], 10)
+        for bad in (front + rectangle(70, 20, 6), top + rectangle(120, 22, 12), front + top[:-1],
+                    front + top[2:4] + top[2:], [([1, 0, 0, 2, 0, 0], b"cm")] + front + top):
+            with self.assertRaises(ValueError):
+                audit.outlines(bad, 5)
