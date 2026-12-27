@@ -706,6 +706,14 @@ def edit(context, data, *, before_first_write=None, before_variable_mutation=Non
             return reply
 
         guard(context.expected_update_stamp)
+        if op == contract.loft_edit.OP and data["intent"] == "repair-auto":
+            # Keep the wire intent for a correlated, zero-write refusal. Even
+            # AccessSelections can advance the stamp, so stop before inspection.
+            return dict(result, error=dict(
+                type=contract.loft_edit.AUTO_UNVERIFIED,
+                message="repair-auto unavailable: SOLIDWORKS 2025 SP5 returned explicit scope "
+                        "(FeatureScope=true, AutoSelect=false, count=1) after rebuild in validation. "
+                        "No selection access or write attempted. No repair-explicit fallback."))
         reply_before = inspect()
         before = reply_before["parametric"]
         require(before["update_stamp"] == context.expected_update_stamp, "stale plan")

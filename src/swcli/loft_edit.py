@@ -4,6 +4,7 @@ import json
 import math
 
 OP = "document.edit-loft"
+AUTO_UNVERIFIED = "LoftAutoSelectUnverified"
 OPERATIONS = (OP,)
 NAME = {"type": "string", "minLength": 1, "maxLength": 255}
 PROFILES = {"type": "array", "items": NAME, "uniqueItems": True, "minItems": 2, "maxItems": 8}
@@ -99,6 +100,10 @@ def check_result(result):
             or (evidence["setter_attempted"] and not result["attempted"])):
         raise ValueError("inconsistent loft mutation flags")
     auto = evidence["intent"] == "repair-auto"
+    if result.get("error", {}).get("type") == AUTO_UNVERIFIED:
+        if (not auto or result["ok"] or result["attempted"] or result["completed"] or result["cleanup_errors"]
+                or set(evidence) != {"plan_sha256", "intent", "setter_attempted", "commit_attempted", "committed"}):
+            raise ValueError("contradictory repair-auto preflight refusal")
     phases = evidence.get("sole_reference_phases", [])
     required = ["initial", "rebuilt", "released"]
     # Earlier non-auto single-body writes supplied only direct identity.

@@ -231,48 +231,109 @@ class LoftEditTests(MultibodyFixture):
         self.assertIn("order differs", result["error"]["message"])
         self.cut.ModifyDefinition.assert_called_once()
 
-    def test_auto_scope_only_on_single_body(self):
-        self.bodies.remove(self.other)
-        for k in ("target_reference", "target_body_index", "replacement"):
-            self.plan.pop(k)
-        self.plan.update(intent="repair-auto")
+    def test_auto_repair_refused_before_selection_even_on_single_body(self):
+        self.disabled_single()
+        self.plan["intent"] = "repair-auto"
+        with patch("swcli.hosts.windows_parametric_edits.diagnose_active_windows_document") as inspect:
+            for expected in ("disabled", "explicit", "empty"):
+                self.plan["expected_scope"] = expected
+                result = self.run_edit()
+                self.assertEqual(result["error"]["type"], "LoftAutoSelectUnverified")
+                self.assertIn("AutoSelect=false", result["error"]["message"])
+                self.assertEqual(result["loft_edit"]["intent"], "repair-auto")
+                self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
+                self.assertEqual(result["completed"], [])
+                self.assertEqual(result["document"]["update_stamp"], 12)
+                self.assertFalse(result["document"]["modified"])
+                for key in ("setter_attempted", "commit_attempted", "committed"):
+                    self.assertIs(result["loft_edit"][key], False)
+            inspect.assert_not_called()
+        self.cut.GetDefinition.assert_not_called()
+        self.data.AccessSelections.assert_not_called()
+        self.cut.ModifyDefinition.assert_not_called()
+        self.doc.ForceRebuild3.assert_not_called()
+        for changed in (dict(attempted=True, may_have_changed=True), dict(completed=["AccessSelections"]),
+                        dict(loft_edit=dict(result["loft_edit"], intent="repair-explicit")),
+                        dict(loft_edit=dict(result["loft_edit"], released=True))):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(result, **changed))
+
+    def test_auto_refusal_cross_client_correlation(self):
+        from swcli.cli import _typed_payload
+        self.disabled_single()
+        self.plan["intent"] = "repair-auto"
+        result = self.run_edit()
+        reply = dict(api_version="swcli/v1", success=False, request_id="id", duration_ms=1, result=result,
+                     error=dict(code=result["error"]["type"], message=result["error"]["message"]))
+        command = ["document", "edit-loft", "--document", self.ctx["document_id"], "--if-update-stamp", "12",
+                   "--lease", self.ctx["lease_id"], "--plan", json.dumps(self.plan)]
+        self.assertEqual(_typed_operation(build_parser().parse_args(command)),
+                         (OP, self.plan, False, *self.ctx.values()))
+        self.assertEqual(_typed_payload(OP, reply), dict(result, request_id="id"))
+        with patch("swcli.sdk.client.call_daemon", return_value=reply):
+            client = Client(session_id="writer")
+            response = client.document.edit_loft(**self.plan, **self.ctx, request_id="id")
+            self.assertFalse(response.success)
+            self.assertEqual(response.result, result)
+            with self.assertRaises(ProtocolError):
+                client.document.edit_loft(**dict(self.plan, intent="repair-explicit"), **self.ctx, request_id="id")
+        with patch("swcli.mcp.call_daemon", return_value=reply):
+            request = dict(operation=OP, parameters=self.plan, request_id="id", **self.ctx)
+            bridge = DaemonBridge(session_id="writer")
+            self.assertEqual(bridge.call("execute", request)["result"], result)
+
+    def test_automatic_scope_check_remains_read_only(self):
+        self.disabled_single()
+        self.doc.GetSaveFlag = lambda: False
+        self.doc.IsOpenedReadOnly = True
+        self.data.FeatureScope = self.data.AutoSelect = True
+        self.passive.FeatureScope = self.passive.AutoSelect = True
+        self.plan.update(intent="check", expected_scope="automatic")
         result = self.run_edit()
         self.assertTrue(result["ok"], result)
-        self.assertTrue(result["loft_edit"]["after"]["accessed"]["auto_select"])
+        self.assertEqual(result["loft_edit"]["after"]["scope"], "automatic")
+        self.data.ReleaseSelectionAccess.assert_called_once()
+        self.cut.ModifyDefinition.assert_not_called()
+        self.doc.ForceRebuild3.assert_not_called()
 
     def disabled_single(self):
         self.bodies.remove(self.other)
         for k in ("target_reference", "target_body_index", "replacement"):
             self.plan.pop(k)
-        self.plan.update(intent="repair-auto", expected_scope="disabled")
+        self.plan.update(intent="repair-explicit", expected_scope="disabled")
         self.passive.FeatureScope = self.data.FeatureScope = False
         self.data.GetFeatureScopeBodiesCount = 0
 
-    def test_disabled_single_auto_reread(self):
+    def test_disabled_single_explicit_reread(self):
         self.disabled_single()
         result = self.run_edit()
         self.assertTrue(result["ok"], result)
         proof = result["loft_edit"]
         self.assertEqual(proof["before"]["scope"], "disabled")
-        self.assertEqual(proof["after"]["scope"], "automatic")
+        self.assertEqual(proof["after"]["scope"], "explicit")
+        fake = deepcopy(result)
+        fake["loft_edit"]["intent"] = "repair-auto"
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, fake)
         self.assertEqual([item["direct"] for item in proof["target_identity"]], [[0], [0]])
         self.cut.ModifyDefinition.assert_called_once()
         self.data.ReleaseSelectionAccess.assert_called_once()
 
-    def test_normalized_auto_to_explicit_fails_after_commit(self):
+    def test_unexpected_auto_after_explicit_fails_after_commit(self):
         self.disabled_single()
         def normalize(top):
-            self.data.AutoSelect = False
+            self.data.AutoSelect = True
             return True
         self.doc.ForceRebuild3.side_effect = normalize
         result = self.run_edit()
         self.assertFalse(result["ok"])
-        self.assertEqual(result["loft_edit"]["after"]["scope"], "explicit")
+        self.assertEqual(result["loft_edit"]["after"]["scope"], "automatic")
+        self.assertIn("expected explicit, got automatic", result["error"]["message"])
         self.assertTrue(result["loft_edit"]["committed"])
         self.cut.ModifyDefinition.assert_called_once()
         self.data.ReleaseSelectionAccess.assert_called_once()
 
-    def test_single_auto_stale_identity_after_rebuild_stops(self):
+    def test_single_explicit_stale_identity_after_rebuild_stops(self):
         self.disabled_single()
         def renew(top):
             self._renew_target(resolve=False)
@@ -292,7 +353,7 @@ class LoftEditTests(MultibodyFixture):
         with self.assertRaisesRegex(ValueError, "resolved=not-attempted"):
             native.bind_after_cut(self.app, self.doc, self.cut, [self.other], 0, None, "rebuilt", {})
 
-    def test_single_auto_persistent_rebind_both_phases(self):
+    def test_single_explicit_persistent_rebind_both_phases(self):
         self.disabled_single()
         def renew(top):
             self._renew_target()
@@ -316,7 +377,7 @@ class LoftEditTests(MultibodyFixture):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result(OP, bad)
 
-    def test_single_auto_missing_original_reverse_identity_stops_before_write(self):
+    def test_single_explicit_missing_original_reverse_identity_stops_before_write(self):
         self.disabled_single()
         alias = Obj()
         self.resolution.side_effect = lambda ext, token: (alias, 0)
@@ -327,7 +388,7 @@ class LoftEditTests(MultibodyFixture):
         self.data.AccessSelections.assert_not_called()
         self.cut.ModifyDefinition.assert_not_called()
 
-    def test_single_auto_direct_match_cannot_override_release_reference_failure(self):
+    def test_single_explicit_direct_match_cannot_override_release_reference_failure(self):
         self.disabled_single()
         self.compare_resolution.side_effect = [(self.scope_body, 0), (self.scope_body, 1)]
         result = self.run_edit()
@@ -337,7 +398,7 @@ class LoftEditTests(MultibodyFixture):
         self.assertTrue(result["loft_edit"]["released"])
         self.cut.ModifyDefinition.assert_called_once()
 
-    def test_single_auto_rejects_added_body_after_rebuild(self):
+    def test_single_explicit_rejects_added_body_after_rebuild(self):
         self.disabled_single()
         def enlarge(top):
             self.bodies.append(self.other)
@@ -348,7 +409,7 @@ class LoftEditTests(MultibodyFixture):
         self.assertIn("rebuilt solids", str(result["error"]))
         self.data.AccessSelections.assert_called_once()
 
-    def test_single_auto_rejects_foreign_cut_face(self):
+    def test_single_explicit_rejects_foreign_cut_face(self):
         self.disabled_single()
         self.cut.GetFaces[0].GetBody = lambda: self.other
         result = self.run_edit()
@@ -463,6 +524,14 @@ class LoftEditTests(MultibodyFixture):
         for phase in ("before", "after"):
             proof[phase].update(profiles=seed["profiles"], guides=seed["guides"])
             proof["intersections_"+phase+"_mm"] = [[[x,y,0] for y in range(3)] for x in range(2)]
+        # Exercise the historical automatic-mode reader against synthetic
+        # evidence only. A successful explicit write cannot substitute for it.
+        with self.assertRaises(ValueError):
+            verify_single(seed, reply, False)
+        proof.update(intent="repair-auto")
+        proof["after"].update(scope="automatic")
+        proof["after"]["accessed"].update(auto_select=True)
+        proof["after"]["passive"].update(auto_select=True)
         verify_single(seed, reply, False)
         proof.pop("sole_reference_phases")
         proof.update(intent="check", committed=False, setter_attempted=False, before=proof["after"])
