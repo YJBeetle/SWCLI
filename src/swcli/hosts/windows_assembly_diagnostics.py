@@ -1,6 +1,6 @@
 """Read reference state without activation, resolving components or clearing selections."""
 
-from ..assembly_diagnostics import MAX_OCCURRENCES, check_pair, status, summary
+from ..assembly_diagnostics import MAX_OCCURRENCES, check_pair, sibling, status, summary
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_assembly_target_observation import integer, require, sequence, text
@@ -30,7 +30,7 @@ def _component(component, sources):
                referenced_configuration=_optional(component, "ReferencedConfiguration", str),
                reported_path=_optional(component, "GetPathName", str),
                model_observation="not_requested", loaded_path=None, loaded_configuration=None,
-               source_stamp=None, source_modified=None, file_observation="not_checked")
+               source_stamp=None, source_modified=None, file_observation="not_checked", sibling_candidate=None)
     if row["suppression"] in (2, 3):
         try:
             model = _com_value(component, "GetModelDoc2")
@@ -76,6 +76,11 @@ def _inventory(document, assembly_path, files):
                 if path not in versions:
                     versions[path] = observe_file(assembly_path, path)
                 row["file_observation"] = versions[path][0]
+                local = sibling(assembly_path, row)
+                if local:
+                    if local not in versions:
+                        versions[local] = observe_file(assembly_path, local)
+                    row["sibling_candidate"] = dict(path=local, observation=versions[local][0])
     require(len({key.casefold() for key in components}) == count, "ambiguous component instance names")
     rows.sort(key=lambda row: row["name"].casefold())
     unloaded = _optional(document, "HasUnloadedComponents", bool)

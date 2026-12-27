@@ -400,9 +400,11 @@ if the native mode differs. Native errors and warnings remain in the open receip
 For a closed, trusted assembly that the task allows you to open, request the
 desired mode explicitly. Replace the example path with one on the execution host.
 For a document already in use, inspect its current state without reopening it.
+Check the live schemas for `explain_load` and `assembly_references` before using
+these options. Older hosts can still provide the raw masks and mode counts.
 
 ```bash
-swcli --session review document open example.SLDASM --read-only --mode resolved --json
+swcli --session review document open example.SLDASM --read-only --mode resolved --explain-load --json
 ```
 
 Read the typed CLI result in three passes.
@@ -420,6 +422,25 @@ Read the typed CLI result in three passes.
    inside `open_mode`. The drawing field `unloaded_count` is not an assembly
    count. A suppressed instance can be intentional. A missing document-list
    entry cannot identify a broken reference. Record unknowns separately.
+
+For an active assembly, use its current ID and stamp. Read the whole inventory
+first with `--assembly-references`. If you know the exact occurrence names and
+may read local sibling file headers, the following example adds both checks.
+
+```bash
+swcli --session review document diagnose --document d-abcdef --if-update-stamp 412 \
+  --assembly-references --reference-pair Base-1 Rotor-1 --check-reference-files --json
+```
+
+Check `assembly_references.coverage` and `pair.coverage` separately. A loaded
+pair may be part of an incomplete assembly. `interference_checked` stays false.
+Compare `reported_path` with `loaded_path` when available. A suppressed
+instance can still report an old directory after a move. `sibling_candidate`
+only describes a same-name file beside the assembly. It establishes no identity.
+The optional check reads at most the first KiB per file per pass, on local
+sibling parts and assemblies only. `present` does not validate CAD content.
+An open can leave even a read-only assembly marked modified. Preserve that
+state and report it before any close, rebuild, or save.
 
 For a suspected missing dependency, compare expected and resolved paths and
 configurations where available. A Git LFS pointer or conflict text in place of a

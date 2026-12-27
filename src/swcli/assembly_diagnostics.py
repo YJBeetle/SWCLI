@@ -1,5 +1,7 @@
 """Active configuration occurrence references, never a statement about interference."""
 
+from pathlib import PurePosixPath, PureWindowsPath
+
 from .entity_contracts import _object
 
 MAX_OCCURRENCES = 1024
@@ -33,6 +35,9 @@ _ROW = _object({
     "source_stamp": {"type": ["integer", "null"], "minimum": 0},
     "source_modified": {"type": ["boolean", "null"]},
     "file_observation": {"type": "string", "enum": list(_FILES)},
+    "sibling_candidate": {"anyOf": [{"type": "null"}, _object({
+        "path": _TEXT, "observation": {"type": "string", "enum": list(_FILES[1:])},
+    })]},
     "status": {"type": "string", "enum": list(_STATUSES)},
 })
 SCHEMA = _object({
@@ -87,6 +92,24 @@ def status(row):
     return "loaded"
 
 
+def sibling(assembly_path, row):
+    """A relocated assembly may still report a previous directory for an unloaded occurrence."""
+    path = row["reported_path"]
+    if (not assembly_path or not path or row["file_observation"] != "out_of_scope"
+            or row["virtual"] is not False or row["model_observation"] == "loaded"):
+        return None
+    kind = PurePosixPath if assembly_path.startswith("/") else PureWindowsPath
+    parent, original = kind(assembly_path), kind(path)
+    if (not parent.is_absolute() or not original.is_absolute() or parent.drive != original.drive
+            or parent.drive.startswith("\\\\") or parent.parent == original.parent
+            or any(".." in p.parts or ":" in str(p)[len(p.anchor):] or "\x00" in str(p)
+                   for p in (parent, original))
+            or parent.suffix.lower() != ".sldasm" or original.suffix.lower() not in (".sldprt", ".sldasm")
+            or parent.name.casefold() == original.name.casefold()):
+        return None
+    return str(parent.with_name(original.name))
+
+
 def _coverage(rows):
     if any(r["status"] not in ("loaded", "unknown") or r["file_observation"] not in (
             "not_checked", "out_of_scope", "present") for r in rows):
@@ -126,7 +149,9 @@ def validate(result):
     rows = info["components"]
     for row in rows:
         observed = row["model_observation"]
-        if (not row["name"].strip() or row["status"] != status(row)
+        candidate = sibling(doc["path"], row) if info["files_requested"] else None
+        if (candidate != (row["sibling_candidate"] or {}).get("path")
+                or not row["name"].strip() or row["status"] != status(row)
                 or (row["suppression"] is not None and type(row["suppression"]) is not int)
                 or any(row[k] is not None and not row[k].strip() for k in (
                     "referenced_configuration", "reported_path", "loaded_path", "loaded_configuration"))

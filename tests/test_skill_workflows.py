@@ -58,12 +58,17 @@ class SkillWorkflows(TestCase):
                     self.assertNotIn(operation, requests)
                     requests[operation] = doc, stamp, params
         self.assertEqual(
-            list(requests), ["document.open", "assembly.scan-preflight", "assembly.scan-solids"]
+            list(requests), ["document.open", "document.diagnose", "assembly.scan-preflight", "assembly.scan-solids"]
         )
         opened = requests["document.open"][2]
         self.assertTrue(opened["read_only"])
         self.assertEqual(opened["mode"], "resolved")
+        self.assertTrue(opened["explain_load"])
+        diagnose = requests["document.diagnose"]
+        self.assertTrue(diagnose[2]["assembly_references"] and diagnose[2]["check_reference_files"])
         scan = requests["assembly.scan-solids"]
+        self.assertEqual(diagnose[:2], scan[:2])
+        self.assertEqual(diagnose[2]["reference_pair"], [scan[2]["fixed_component"], scan[2]["moving_component"]])
         self.assertEqual(requests["assembly.scan-preflight"][:2], scan[:2])
         self.assertTrue(scan[2]["selected_pair_only"] and scan[2]["snapshot_pose"])
         self.assertNotEqual(scan[2]["part_document_id"], scan[2]["moving_part_document_id"])

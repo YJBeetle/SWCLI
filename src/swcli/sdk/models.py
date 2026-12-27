@@ -2596,6 +2596,11 @@ class DocumentDiagnoseResultParametric(TypedDict):
     scope: Literal['truncated', 'rolled_back', 'tree_end']
 
 
+class DocumentDiagnoseResultAssemblyReferencesComponentsItemSiblingCandidateVariant2(TypedDict):
+    path: str
+    observation: Literal['out_of_scope', 'missing', 'unreadable', 'lfs_pointer', 'empty', 'present', 'conflict_marker']
+
+
 class DocumentDiagnoseResultAssemblyReferencesComponentsItem(TypedDict):
     name: str
     suppression: Union[int, None]
@@ -2608,6 +2613,7 @@ class DocumentDiagnoseResultAssemblyReferencesComponentsItem(TypedDict):
     source_stamp: Union[int, None]
     source_modified: Union[bool, None]
     file_observation: Literal['not_checked', 'out_of_scope', 'missing', 'unreadable', 'lfs_pointer', 'empty', 'present', 'conflict_marker']
+    sibling_candidate: Union[None, DocumentDiagnoseResultAssemblyReferencesComponentsItemSiblingCandidateVariant2]
     status: Literal['loaded', 'suppressed', 'lightweight', 'unloaded', 'id_mismatch', 'virtual', 'configuration_difference', 'path_difference', 'unknown']
 
 

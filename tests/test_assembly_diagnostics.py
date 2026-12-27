@@ -192,6 +192,39 @@ class ReferenceDiagnosticsTests(TestCase):
                 self.assertEqual(info["coverage"], "loaded" if expected == "present" else "incomplete")
                 self.assertEqual(self.file.read_bytes(), data)
 
+    def test_relocated_unloaded_occurrence_has_independent_sibling_hint(self):
+        old = str(self.file.parent.parent / "original" / self.file.name)
+        self.parts[0].GetPathName = old
+        self.parts[0].GetSuppression2 = 0
+        self.file.write_bytes(LFS)
+        with mock.patch("swcli.hosts.windows_assembly_diagnostics.observe_file",
+                        wraps=windows_reference_files.observe_file) as checks:
+            info = self.info()
+            row = info["components"][0]
+            self.assertEqual((row["reported_path"], row["file_observation"]), (old, "out_of_scope"))
+            self.assertEqual(row["sibling_candidate"], dict(path=str(self.file), observation="lfs_pointer"))
+            self.assertEqual(row["status"], "suppressed")
+            self.assertEqual(info["coverage"], "incomplete")
+            self.assertEqual(checks.call_count, 4)
+        self.assertIsNone(self.info(dict(assembly_references=True))["components"][0]["sibling_candidate"])
+        self.file.unlink()
+        result = self.read()
+        candidate = result["assembly_references"]["components"][0]["sibling_candidate"]
+        self.assertEqual(candidate["observation"], "missing")
+        candidate["path"] = old
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, result)
+
+    def test_windows_path_candidate_is_lexical_and_never_resolves_external_locations(self):
+        base = r"C:\review\outer.SLDASM"
+        def candidate(path):
+            return contract.sibling(base, dict(reported_path=path, file_observation="out_of_scope",
+                                               virtual=False, model_observation="not_requested"))
+        self.assertEqual(candidate(r"C:\prior\子组件.sldasm"), r"C:\review\子组件.sldasm")
+        for path in (r"\\network\shared\a.SLDPRT", r"C:\prior\..\a.SLDPRT", "a.SLDPRT",
+                     r"C:\review\a.SLDPRT", r"C:\prior\outer.sldasm", r"C:\prior\note:stream.SLDPRT"):
+            self.assertIsNone(candidate(path))
+
     def test_no_remote_or_indirect_reads(self):
         parent = self.file.parent
         for path in (parent / "../part.SLDPRT", parent / "sub/part.SLDPRT", parent / "bad.txt",

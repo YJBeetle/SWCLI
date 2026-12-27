@@ -3791,6 +3791,8 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         for row in info["components"]:
             print(json.dumps(row["name"], ensure_ascii=False), row["status"], row["file_observation"],
                   json.dumps(row["reported_path"], ensure_ascii=False))
+            if row["sibling_candidate"]:
+                print("  Unverified sibling", json.dumps(row["sibling_candidate"], ensure_ascii=False))
     if payload["ok"] and payload["action"] == "document.diagnose" and "parametric" in payload:
         frame = payload["parametric"]
         print("Configuration", frame["configuration"], "scope", frame["scope"],
