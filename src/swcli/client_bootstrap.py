@@ -13,6 +13,8 @@ def main():
     parser.add_argument("--log", required=True)
     parser.add_argument("--visible", action="store_true")
     parser.add_argument("--attach-existing", action="store_true")
+    parser.add_argument("--attach-pid", type=int)
+    parser.add_argument("--attach-filetime", type=int)
     parser.add_argument("--tray", choices=("auto", "on", "off"), default="auto")
     parser.add_argument("--runtime-settings")
     args = parser.parse_args()
@@ -37,6 +39,10 @@ def main():
                 arguments.append("--visible")
             if args.attach_existing:
                 arguments.append("--attach-existing")
+            if args.attach_pid is not None or args.attach_filetime is not None:
+                if args.attach_pid is None or args.attach_filetime is None:
+                    parser.error("Incomplete SOLIDWORKS target")
+                arguments.extend(("--attach-pid", str(args.attach_pid), "--attach-filetime", str(args.attach_filetime)))
             return cli_main(arguments)
         finally:
             sys.stdout, sys.stderr = previous

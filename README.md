@@ -359,6 +359,23 @@ daemon. Typed commands never start or attach to a host implicitly.
 to creating a daemon-owned instance. After an attached host exits, start
 SOLIDWORKS yourself and run `swcli daemon restart --attach-existing`.
 
+The development build can also target a PID from the same native Windows
+desktop session. Inspect `swcli daemon status --details --json` first and
+replace the example PID and port.
+
+```powershell
+swcli daemon start --endpoint 127.0.0.1:19581 --attach-existing --attach-pid 1234 --json
+swcli --endpoint 127.0.0.1:19581 document list --json
+```
+
+`daemon serve` accepts the same attachment flags. PID targeting requires
+`127.0.0.1` and no host launcher. A running daemon must already share that
+instance. Use separate endpoints for distinct instances and confirm the PID,
+document IDs and leases on each. Use only one daemon per instance because
+leases are local to a daemon. A new PID-targeted service disables tray
+reconnection. After disconnection, inspect the host, stop the service,
+recheck the PID and start explicitly. `daemon restart` does not accept a PID.
+
 On native Windows, open `swcli-tray.exe` for interactive startup on
 `127.0.0.1:18495`. With no local session instance it starts a visible owned
 SOLIDWORKS. With one it asks you to confirm the PID before sharing it with

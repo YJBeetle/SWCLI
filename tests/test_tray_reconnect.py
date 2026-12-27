@@ -134,6 +134,13 @@ class ReconnectTests(unittest.TestCase):
             self.manager.reconnect_existing(42, verify)
         self.manager._start_worker.assert_called_once_with(target_pid=42)
 
+    def test_confirmed_host_never_restarts_on_the_default_instance(self):
+        self.manager.reconnect_existing(42, mock.Mock())
+        self.manager._process = None
+        result = self.manager.call({"request_id": "test", "operation": "document.list", "timeout_ms": 30})
+        self.assertEqual(result["error"]["code"], "HostChanged")
+        self.manager._start_worker.assert_called_once_with(target_pid=42)
+
     def test_wrong_com_pid_retains_recovery(self):
         with mock.patch.object(server.subprocess, "run") as taskkill, self.assertRaises(RuntimeError):
             self.manager.reconnect_existing(99, mock.Mock())

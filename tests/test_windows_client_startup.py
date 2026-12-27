@@ -121,6 +121,19 @@ class ResidentStartupResultsTests(unittest.TestCase):
             self.assertNotIn("UNRELATED_SECRET", settings)
             self.assertNotIn("never-copy", str(args))
 
+    def test_scheduled_target_reaches_the_foreground_service_without_rounding(self):
+        from swcli.client_bootstrap import main
+        from swcli.daemon.target import SharedTarget
+        target = SharedTarget(142, 134025667484920703)
+        with tempfile.TemporaryDirectory() as directory, self.broker(directory) as (broker, _, _, register, _):
+            broker.start_resident_daemon(endpoint="127.0.0.1:19599", startup_timeout_seconds=120,
+                                         attach_existing=True, target=target)
+            arguments = register.call_args.kwargs["arguments"]
+            self.assertEqual(arguments[-5:], ["--attach-existing", *target.arguments()])
+            with mock.patch.object(sys, "argv", arguments), mock.patch("swcli.cli.main", return_value=0) as cli:
+                self.assertEqual(main(), 0)
+            self.assertEqual(cli.call_args.args[0][-5:], ["--attach-existing", *target.arguments()])
+
     def test_expected_refusal_returns_original_json_and_does_not_stop_finished_task(self):
         with tempfile.TemporaryDirectory() as directory, self.broker(directory) as (broker, folder, running, register, kill):
             value = broker.start_resident_daemon(endpoint="127.0.0.1:19495", startup_timeout_seconds=120,

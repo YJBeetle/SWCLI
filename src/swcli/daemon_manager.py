@@ -39,7 +39,7 @@ def _windows_starter():
     def start_in_job(*, attach_existing, **options):
         result = start_resident_daemon(attach_existing=attach_existing, **options)
         if result.get("success"):
-            conflict = _attach_conflict(result.get("result", {}).get("health") or {}, attach_existing)
+            conflict = _attach_conflict(result.get("result", {}).get("health") or {}, attach_existing, options.get("target"))
             if conflict:
                 result.pop("result", None)
                 result.update(conflict)
@@ -92,8 +92,33 @@ class DaemonManager:
                 reachable=False, scope="client-host", error={"code": type(exc).__name__, "message": str(exc)},
             )}
 
-    def start(self, *, visible=False, attach_existing=False, startup_timeout_seconds=120, tray="auto"):
-        from .daemon.main import _attach_conflict, is_local_daemon_unreachable_error, is_local_endpoint
+    def start(self, *, visible=False, attach_existing=False, startup_timeout_seconds=120,
+              tray="auto", attach_pid=None):
+        options = dict(visible=visible, attach_existing=attach_existing,
+                       startup_timeout_seconds=startup_timeout_seconds, tray=tray)
+        if attach_pid is None:
+            return self._start(**options)
+        from .daemon.target import check_options, pin
+
+        try:
+            check_options(attach_pid, attach_existing=attach_existing, host=parse_endpoint(self.endpoint)[0],
+                          platform=os.environ.get("SWCLI_HOST_PLATFORM", "windows"),
+                          delegated=bool(self.host_launcher) or os.environ.get(DELEGATED_ENV) == "1")
+        except ValueError as exc:
+            return failure("InvalidHostTarget", str(exc))
+        submitted = False
+        try:
+            with pin(attach_pid) as (target, verify):
+                submitted = True
+                result = self._start(**options, target=target)
+                if result.get("success"):
+                    verify()
+                return result
+        except Exception as exc:
+            return failure("HostTargetUnavailable", str(exc), outcome_unknown=submitted)
+
+    def _start(self, *, visible, attach_existing, startup_timeout_seconds, tray, target=None):
+        from .daemon.main import _attach_conflict, _listener_refused, is_local_daemon_unreachable_error, is_local_endpoint
         from .windows_tray import validate_mode
         validate_mode(tray)
         tray_options = {"tray": tray} if tray != "auto" else {}
@@ -101,6 +126,8 @@ class DaemonManager:
         try:
             health = self._call("daemon.health")
         except OSError as exc:
+            if target is not None and not _listener_refused(exc):
+                return failure(type(exc).__name__, str(exc), outcome_unknown=False)
             if (getattr(exc, "_swcli_transport_phase", None) != "connect"
                     or not is_local_daemon_unreachable_error(exc)):
                 raise
@@ -109,7 +136,7 @@ class DaemonManager:
                 state = health.get("result") or {}
                 if not state.get("host_connected") or not state.get("worker_alive"):
                     return failure("HostNotReady", "Existing daemon needs explicit recovery; it was not restarted", health=state)
-                conflict = _attach_conflict(state, attach_existing)
+                conflict = _attach_conflict(state, attach_existing, target)
                 if conflict:
                     return conflict
                 return {"success": True, "result": {"started": False, "already_running": True,
@@ -132,6 +159,8 @@ class DaemonManager:
         if sys.platform != "win32":
             return failure("HostLauncherRequired", "Configure SWCLI_DAEMON_UTILS with the host's absolute daemon utilities script; the client Python is not the daemon runtime")
         start = _windows_starter()
+        if target is not None:
+            tray_options["target"] = target
         return start(endpoint=self.endpoint, startup_timeout_seconds=startup_timeout_seconds,
                      visible=visible, attach_existing=attach_existing, **tray_options)
 
@@ -146,6 +175,8 @@ class DaemonManager:
         action = "doctor" if args.command == "doctor" else getattr(args, "daemon_command", None)
         if action not in ("doctor", "serve", "restart"):
             return None
+        if getattr(args, "attach_pid", None) is not None or getattr(args, "attach_filetime", None) is not None:
+            raise ValueError("--attach-pid cannot be forwarded to a host launcher")
         launcher = Path(self.host_launcher)
         if not launcher.is_absolute() or not launcher.is_file() or (sys.platform != "win32" and not os.access(launcher, os.X_OK)):
             raise ValueError("SWCLI_DAEMON_UTILS must identify an existing absolute executable path")

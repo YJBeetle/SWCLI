@@ -107,6 +107,14 @@ and preserves its window and ownership. Independent visible/hidden startup has
 not passed both-host acceptance; do not bypass this guard with direct COM or
 a different endpoint.
 
+When `tools/list` offers `attach_pid`, `daemon_start` accepts
+`{"attach_existing":true,"attach_pid":1234}` for an explicitly authorized
+existing SOLIDWORKS in the same native Windows desktop session. Replace the
+PID after checking `status`. This requires `127.0.0.1` and no host launcher.
+Check the returned PID. A conflicting endpoint is a refusal. Never drop the
+PID or stop the other daemon as a fallback. Use one daemon per instance.
+Leases and document IDs are local to their daemon.
+
 Native Windows MCP clients may put subprocesses in a kill-on-close Job Object.
 The built-in launcher uses a demand-only, non-elevated current-user interactive
 task to keep a requested resident daemon outside that job, removing its task
@@ -219,7 +227,7 @@ MCP exposes these tools by default.
 | Tool | Arguments and result |
 | --- | --- |
 | `status` | `{}`; read-only runtime snapshot, including unknown/stale fields. |
-| `daemon_start` | Optional `visible`, `tray`, `attach_existing`, `startup_timeout_seconds`; explicit start or reuse of the configured local host. |
+| `daemon_start` | Optional `visible`, `tray`, `attach_existing`, `attach_pid`, `startup_timeout_seconds`; explicit start or reuse of the configured local host. |
 | `daemon_stop` | Optional stable `request_id`; explicit shared-endpoint shutdown with existing document/ownership guards. |
 | `capabilities` | `{}` for the small live operation/export summary; `{"operation":"document.properties"}` for that operation's exact input/result schemas and `x-swcli-context`. |
 | `batch_check` | `plan` array for local validation only. Returns an offline step and binding report. |

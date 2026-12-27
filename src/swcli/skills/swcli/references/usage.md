@@ -96,6 +96,15 @@ The default start requires an exclusive host; explicitly use `--attach-existing`
 only when sharing an existing interactive instance is intended. Attach mode
 does not create a host if none exists and does not take ownership of it.
 
+If `daemon start --help` advertises `--attach-pid`, native Windows can
+target a specific process in the caller's desktop session. Require explicit
+permission to share it. Check `daemon status --details --json` and use
+`--attach-existing --attach-pid PID` with a local `127.0.0.1` endpoint.
+A PID observed on another machine or a stale PID is unsafe. Verify the returned
+host before selecting documents. On `HostTargetConflict`, check the endpoint.
+Do not stop or redirect an occupied service. Keep one daemon per instance and
+reacquire document IDs and leases after switching endpoints.
+
 JSON stdout is UTF-8. When capturing native CLI output in Windows PowerShell
 5.1, set `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)` before
 `ConvertFrom-Json`; its legacy decoder can corrupt Unicode or JSON delimiters.

@@ -19,6 +19,7 @@ from ..background_runtime import background_python
 from ..secure_transport import ServerSecurity
 from .client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
 from .server import SwclidServer, WorkerManager, WorkerStartupError
+from .target import SharedTarget, check_options, pin
 from .timeouts import validate_timeout
 
 
@@ -68,6 +69,13 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     )
     start.add_argument("--startup-timeout", type=float, default=120.0)
     start.add_argument("--json", action="store_true", dest="as_json")
+
+    for command in (serve, start):
+        command.add_argument(
+            "--attach-pid", type=int, metavar="PID",
+            help="with --attach-existing, require this SOLIDWORKS PID in the current native Windows session (127.0.0.1)",
+        )
+    serve.add_argument("--attach-filetime", type=int, help=argparse.SUPPRESS)
 
     restart = commands.add_parser(
         "restart", help="restart the service and explicitly recover its host"
@@ -305,16 +313,25 @@ def _startup_preflight(
     return None
 
 
-def _attach_conflict(health, attach_existing):
-    if not attach_existing:
+def _attach_conflict(health, attach_existing, target: Optional[SharedTarget] = None):
+    if not attach_existing and target is None:
         return None
+    if target is not None and (health.get("host_connected") is not True
+                               or health.get("worker_alive") is not True or health.get("recovery_required")):
+        return _failure("HostNotReady", "The requested SOLIDWORKS host is not ready")
     host = health.get("host")
     if not isinstance(host, dict):
         host = {}
     owned, shared = host.get("owned_by_daemon"), host.get("shared_interactive")
-    if owned is False and shared is True:
-        return None
     pid = host.get("process_id")
+    if owned is False and shared is True:
+        if target is not None and (type(pid) is not int or pid != target.pid):
+            return _failure(
+                "HostTargetConflict",
+                f"Requested SOLIDWORKS PID {target.pid}, daemon reports PID {pid}. Check the endpoint.",
+                process_id=pid, requested_pid=target.pid,
+            )
+        return None
     return _failure(
         "HostModeConflict",
         f"--attach-existing requires a shared host. Current PID {pid}, "
@@ -330,6 +347,7 @@ def start_daemon(
     startup_timeout_seconds: float = 120.0,
     attach_existing: bool = False,
     tray: str = "auto",
+    target: Optional[SharedTarget] = None,
 ) -> Dict[str, Any]:
     """Idempotently start a detached local daemon and wait for readiness."""
     from ..windows_tray import validate_mode
@@ -340,17 +358,18 @@ def start_daemon(
 
     try:
         response = call_daemon(
-            "daemon.health", endpoint=endpoint, timeout_seconds=1.0
+            "daemon.health", endpoint=endpoint, timeout_seconds=1.0,
+            **({"connect_timeout_seconds": 3.0} if target is not None else {}),
         )
     except Exception as exc:
-        if not is_local_daemon_unreachable_error(exc):
+        if (target is not None and not _listener_refused(exc)) or not is_local_daemon_unreachable_error(exc):
             return _failure(type(exc).__name__, str(exc))
     else:
         if response.get("success"):
             health = response.get("result") or {}
             if not health.get("host_connected") or not health.get("worker_alive") or health.get("recovery_required"):
                 return _failure("HostNotReady", "Check the tray or explicitly restart the disconnected daemon", health=health)
-            conflict = _attach_conflict(health, attach_existing)
+            conflict = _attach_conflict(health, attach_existing, target)
             if conflict:
                 return conflict
             return {
@@ -395,6 +414,8 @@ def start_daemon(
         command.append("--visible")
     if attach_existing:
         command.append("--attach-existing")
+    if target is not None:
+        command.extend(target.arguments())
 
     creationflags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(
         subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200
@@ -426,7 +447,7 @@ def start_daemon(
                 health = response.get("result") or {}
                 if not health.get("host_connected") or not health.get("worker_alive") or health.get("recovery_required"):
                     return _failure("HostNotReady", "Check the tray or explicitly restart the disconnected daemon", health=health)
-                conflict = _attach_conflict(health, attach_existing)
+                conflict = _attach_conflict(health, attach_existing, target)
                 if conflict:
                     return conflict
                 return {
@@ -556,8 +577,15 @@ def run(args: argparse.Namespace, *, desktop=False) -> int:
             return 1
         if not 1 <= args.port <= 65535:
             raise SystemExit("swcli daemon serve: port must be between 1 and 65535")
+        requested_pid = getattr(args, "attach_pid", None)
+        created = getattr(args, "attach_filetime", None)
         workspace = None
         try:
+            if requested_pid is not None or created is not None:
+                if args.allow_remote:
+                    raise ValueError("--attach-pid cannot be combined with --allow-remote")
+                check_options(requested_pid, attach_existing=args.attach_existing,
+                              host=args.host, platform=args.host_platform)
             security = ServerSecurity.load(getattr(args, "tls_cert", None), getattr(args, "tls_key", None),
                                            getattr(args, "auth_token_file", None))
             require_remote_bind_opt_in(args.host, allow_remote=args.allow_remote, secured=security.context is not None)
@@ -620,6 +648,14 @@ def run(args: argparse.Namespace, *, desktop=False) -> int:
                                           launch=create_manager)
                 if manager is None:
                     return 0
+            elif requested_pid is not None:
+                try:
+                    with pin(requested_pid, created) as (target, verify):
+                        manager = create_manager((target.pid, verify))
+                except (WorkerStartupError, TimeoutError):
+                    raise
+                except Exception as exc:
+                    raise WorkerStartupError("HostTargetUnavailable", str(exc)) from exc
             else:
                 manager = create_manager()
             server.manager = manager
@@ -639,7 +675,7 @@ def run(args: argparse.Namespace, *, desktop=False) -> int:
             if tray_controller is not None:
                 tray_controller.ready(manager, allow_reconnect=(
                     args.host == "127.0.0.1" and args.host_platform == "windows"
-                    and security.context is None))
+                    and security.context is None and requested_pid is None))
             server.serve_forever()
         except KeyboardInterrupt:
             pass
@@ -707,6 +743,7 @@ def run(args: argparse.Namespace, *, desktop=False) -> int:
         response = DaemonManager(
             endpoint=endpoint, host_launcher=getattr(args, "host_launcher", None),
         ).start(
+            **({"attach_pid": args.attach_pid} if getattr(args, "attach_pid", None) is not None else {}),
             visible=args.visible,
             startup_timeout_seconds=args.startup_timeout,
             attach_existing=args.attach_existing,

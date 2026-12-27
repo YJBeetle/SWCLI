@@ -116,7 +116,7 @@ def _cleanup_start_task(folder, running, *, name, log, ready, attach_existing, e
     return errors
 
 
-def start_resident_daemon(*, endpoint, startup_timeout_seconds, visible=False, attach_existing=False, tray="auto"):
+def start_resident_daemon(*, endpoint, startup_timeout_seconds, visible=False, attach_existing=False, tray="auto", target=None):
     import os
     import pythoncom
     import win32api
@@ -144,6 +144,8 @@ def start_resident_daemon(*, endpoint, startup_timeout_seconds, visible=False, a
         arguments.append("--visible")
     if attach_existing:
         arguments.append("--attach-existing")
+    if target is not None:
+        arguments.extend(target.arguments())
     token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
     try:
         sid = win32security.ConvertSidToStringSid(win32security.GetTokenInformation(token, win32security.TokenUser)[0])

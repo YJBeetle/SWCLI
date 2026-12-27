@@ -43,6 +43,8 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
             "visible": {"type": "boolean", "default": False},
             "tray": {"enum": ["auto", "on", "off"], "default": "auto", "description": "Daemon icon only: auto shows on native Windows and is off under Wine; independent of SW window visibility."},
             "attach_existing": {"type": "boolean", "default": False},
+            "attach_pid": {"type": "integer", "minimum": 1, "maximum": 4294967295,
+                           "description": "Requires attach_existing=true. Pin an existing PID in the same native Windows session on 127.0.0.1."},
             "startup_timeout_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 600, "default": 120},
         }),
         ("daemon_stop", "Global shutdown affects all clients. Save/close owned documents first. Attached SW and MCP stay open.", {
@@ -90,7 +92,10 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
     return [{
         "name": name, "description": description,
         "inputSchema": {"type": "object", "additionalProperties": False, "properties": properties,
-                        "required": required.get(name, [])},
+                        "required": required.get(name, []),
+                        **({"dependentSchemas": {"attach_pid": {
+                            "required": ["attach_existing"], "properties": {"attach_existing": {"const": True}},
+                        }}} if name == "daemon_start" else {})},
         "annotations": {"readOnlyHint": name in ("status", "capabilities", "batch_check"),
                         "destructiveHint": name in ("execute", "daemon_stop", "upload_file", "download_file"),
                         "idempotentHint": name in ("status", "capabilities", "batch_check"),

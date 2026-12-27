@@ -1202,6 +1202,7 @@ class WorkerManager:
     def _start_confirmed(self, pid, verify):
         verify()
         self.attach_existing = True
+        self._explicit_instance = True
         try:
             self._start_worker(target_pid=pid)
             if (self.host.get("process_id") != pid or self.host.get("owned_by_daemon") is not False
@@ -1535,6 +1536,9 @@ class WorkerManager:
                 self._refresh_worker_state_locked()
                 return _error_response(request["request_id"], "WorkerExited", "Check daemon status")
             if self._process is None:
+                if getattr(self, "_explicit_instance", False):
+                    # Never turn a confirmed PID into a default GetActiveObject attachment.
+                    return _error_response(request["request_id"], "HostChanged", "Confirm the instance again")
                 self._start_worker()
             assert self._request_queue is not None
             assert self._response_queue is not None
