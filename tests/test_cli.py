@@ -341,6 +341,22 @@ class CliTests(unittest.TestCase):
             ),
         )
 
+    def test_local_version_flags_and_update_target(self):
+        with mock.patch("swcli.cli.call_daemon") as remote:
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text):
+                self.assertEqual(main(["version"]), 0)
+            for flag in ("-v", "--version"):
+                with self.subTest(flag=flag), contextlib.redirect_stdout(io.StringIO()) as out:
+                    with self.assertRaises(SystemExit) as exit_:
+                        main([flag])
+                    self.assertEqual(exit_.exception.code, 0)
+                    self.assertEqual(out.getvalue(), text.getvalue())
+            with mock.patch("swcli.updater.run", return_value=0) as update:
+                self.assertEqual(main(["update", "--version", "2.0.0", "--check"]), 0)
+                self.assertEqual(update.call_args.args[0].version, "2.0.0")
+            remote.assert_not_called()
+
     def test_version_json(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

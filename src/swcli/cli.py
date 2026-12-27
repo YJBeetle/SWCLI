@@ -170,6 +170,11 @@ def build_parser() -> argparse.ArgumentParser:
         description="Cross-platform SOLIDWORKS automation client",
     )
     parser.add_argument(
+        "-v", "--version", action="version",
+        version=f"SWCLI {__version__} (protocol {PROTOCOL_VERSION})",
+        help="show the local client and protocol versions and exit",
+    )
+    parser.add_argument(
         "--endpoint",
         default=os.environ.get("SWCLI_ENDPOINT", DEFAULT_ENDPOINT),
         help="daemon HOST:PORT endpoint for all typed operations",
