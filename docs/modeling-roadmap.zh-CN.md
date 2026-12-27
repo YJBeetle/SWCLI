@@ -6,7 +6,7 @@
 
 **v0.6.0 的一份计划已能执行改参、拉伸、显式保存和独立只读核验。** [21 项验收清单](verification/modeling-progress.md)列出三组场景的实测范围与遗留问题。[审查后的专项复核](verification/review-210.md)已验证未保存零件试改和应用。[工程图退出异常](verification/drawing-shutdown-215.md)与该工作区的 WPF 触笔输入设置有关，默认设置下仍可复现。[放样自动范围](verification/loft-edit-130.md)尚未证实可写，v0.6.0 提前拒绝。圆柱扫描在求交结果矛盾时提供[接触诊断](verification/assembly-motion.md#圆柱交集矛盾时的诊断)。已安装版本以运行中的 daemon 公布的能力为准。
 
-v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[v0.6.0 清单](operations.zh-CN.md)共 233 项操作、221 个直接 CLI 命令。25 项通用、118 项限定、90 项只读。菜单支持度和实机通过数另计。
+v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[v0.6.0 清单](https://github.com/YJBeetle/SWCLI/blob/v0.6.0/docs/operations.zh-CN.md)共 233 项操作、221 个直接 CLI 命令。25 项通用、118 项限定、90 项只读。菜单支持度和实机通过数另计。
 
 ## 第三批 · 让模型按计划生成并可核验
 
@@ -44,7 +44,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 ## P2 · 工具与使用体验
 
-以下增量在 v0.6.0 之后的开发分支验证。运行中的 daemon 和客户端版本决定可用范围。
+[v0.6.0](https://github.com/YJBeetle/SWCLI/releases/tag/v0.6.0) 发布后，主线增加了以下功能，尚未发版。请核对本地帮助和运行中 daemon 的能力。
 
 - [离线更新](cli-update.md#离线更新)依赖独立取得的两个官方摘要。已在 macOS 和 Windows 的隔离 pip 环境验证开发版更新器安装和失败回滚。旧版命令仍需手工安装升级。
 - [批计划进度与取消](design/batch-progress.md)覆盖 CLI 和 SDK 的步骤边界。正在执行的原生调用会先返回，已保存的文件保持原状。单次长调用的进度和中断仍待评估。

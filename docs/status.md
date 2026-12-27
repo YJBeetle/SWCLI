@@ -2,9 +2,11 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
-## P2 工具开发
+## 主线开发版 · P2 工具与使用体验
 
-`7a1d7d5d` 基于 `9adf98f0` 独立整合。新增[离线更新](cli-update.md#离线更新)、[批计划进度与取消](design/batch-progress.md)、[托盘图标恢复](verification/tray-shell-recovery-218.md)、[制图设置对照](design/drafting-audit.md)和[原生 GLB 缺失诊断](verification/glb-shortfall.md)。这些增量未纳入 v0.6.0。
+[v0.6.0 正式包](https://github.com/YJBeetle/SWCLI/releases/tag/v0.6.0)不含以下增量。主线源码暂时沿用相同版本号，使用前请核对安装来源、命令帮助和运行中服务的能力。
+
+`7a1d7d5d` 基于 `9adf98f0` 独立整合。新增[离线更新](cli-update.md#离线更新)、[批计划进度与取消](design/batch-progress.md)、[托盘图标恢复](verification/tray-shell-recovery-218.md)、[制图设置对照](design/drafting-audit.md)和[原生 GLB 缺失诊断](verification/glb-shortfall.md)。
 
 原生专项核对了 433 个包内产品文件，候选 wheel SHA-256 为 `14b7b2dfbb0b1bca87ddccb2164062ec8213e65534aeadd5c6b5a19cf18b6f97`。四个只读零件的对照保留了单项更新戳冲突。独立 GLB 测试复现原生声明 720 字节却没有 BIN 的情况，显式合包通过。两项均使用新建的独占隐藏宿主和自建样件副本，未启用临时 WPF 配置，数值退出码均为 0。
 
@@ -12,11 +14,15 @@
 
 `0ca4a1af` 在同一桌面用两个本机端点[分别绑定两个共享 CAD 进程](verification/tray-shell-recovery-218.md#两个共享实例的独立连接)。PID 冲突、跨端点文档与租约误用均被拒绝。停掉一端不影响另一端。首轮验证脚本误认监听进程，修正后各进程正常退出。[MCP 后台首次启动](verification/tray-shell-recovery-218.md#mcp-后台首次启动)另用两个空实例验证，MCP 退出后服务仍指向指定 PID。
 
-## v0.6.0 候选范围
+随包 Skill 增加了装配打开结果判读、原位编辑、干涉扫描、离线更新和独立重开示例。[分支 CI #1410](https://github.com/YJBeetle/SWCLI/actions/runs/52155296593) 对应 `0c478a27`。示例解析和契约检查不代表每条命令都在真实 CAD 中执行过。
+
+## v0.6.0 已发布
+
+[完整 CI #1404](https://github.com/YJBeetle/SWCLI/actions/runs/52144575450) 对应 `9adf98f0`。核对了 19 组运行场景、20 个步骤和 25 份回执。[发布任务 #1411](https://github.com/YJBeetle/SWCLI/actions/runs/52160679249) 复用了该次验证。公开下载的 wheel 与源码包均与 #1404 的原始产物逐字节相同，另已核对发布说明、校验清单和来源记录。
 
 [操作清单](operations.zh-CN.md)从 v0.5.0 的 209 项增至 233 项，221 项可直接用 CLI 调用。[版本说明](releases/v0.6.0.md)汇总升级方式、范围和已知限制。[21 项验收清单](verification/modeling-progress.md)按使用场景区分已验证的输入和遗留问题。下方各阶段记录保留实测时的分支、提交与失败结果。
 
-外部宿主重挂在完整验证 [#1393](https://github.com/YJBeetle/SWCLI/actions/runs/52131816658) 遇到连接超时。`34f60c23` 改为在用户给定的时间内等待明确的拒绝连接。超时不会启动第二个实例。见 [Windows 端点对照](verification/review-210.md#Windows-端点拒绝连接与重启)。
+外部宿主重挂在完整验证 [#1393](https://github.com/YJBeetle/SWCLI/actions/runs/52131816658) 遇到连接超时。`34f60c23` 改为在用户给定的时间内等待明确的拒绝连接。超时不会启动第二个实例。#1404 已完成外部宿主重挂。见 [Windows 端点对照](verification/review-210.md#Windows-端点拒绝连接与重启)。
 
 ## 后台零件与装配重开
 
