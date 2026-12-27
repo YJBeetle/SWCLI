@@ -1,8 +1,8 @@
 # Typed Python SDK
 
-SWCLI 0.2.4 provides `swcli.sdk` in the ordinary SWCLI package,
-without the optional MCP dependencies. It supports Python 3.9+. Start swclid
-explicitly on its execution host before using the SDK, for example with
+SWCLI has included `swcli.sdk` since 0.2.4. The SDK supports Python 3.9+
+without the optional MCP dependencies. Check the installed SDK for newer
+helpers. Start swclid explicitly on its execution host, for example with
 `swcli daemon start`. Constructing `Client` and discovering its Python methods
 never connect, launch SW, select a document or change window visibility.
 
@@ -182,12 +182,47 @@ reads one complete supported mate inventory for the active readonly assembly.
 See [the assembly mate contract](assembly-mates.md) for supported mates,
 document state and snapshot identifiers.
 
+## Compare drafting settings
+
+When the installed SDK provides `audit_drafting`, choose 2–32 open documents
+in the same session. Put the reference first. Select the IDs explicitly and
+capture the current stamps. Check that the daemon offers
+`document.drafting-standard`.
+
+```python
+from swcli.sdk.drafting_audit import DraftingTarget, audit_drafting
+
+docs = client.document.list().require_result()["documents"]
+stamps = {row["document_id"]: row["update_stamp"] for row in docs}
+targets = [DraftingTarget(key, stamps[key]) for key in (reference_id, candidate_id)]
+audit = audit_drafting(client, targets)
+for receipt in audit.receipts:
+    if receipt.error is not None:
+        print(receipt.target.document_id, receipt.request_id, receipt.error)
+print(audit.to_dict())
+```
+
+Compare only successful results of the same document type. An unreadable
+reference leaves the comparison unresolved. Each read is independent.
+The helper never activates a document, writes settings or retries.
+
 ## Ordered batches
 
 Use `Client.execute_batch` to run catalog operations that support a selected
 document and its writer lease. All steps use the client's session, the same
 explicit document ID and, for writes, the same lease. The SDK validates the entire plan
 before sending its first request.
+
+If the local signature includes `progress` and `cancelled`, supply synchronous
+callbacks. The first receives a `BatchProgress` after a request. The second
+returns true to stop before the next request. Preserve completed receipts and
+check callback errors as well as the native result. See
+[batch cancellation](usage.md#run-an-ordered-batch).
+
+For a [saved material profile](usage.md#verify-a-saved-profile), supply a
+separate `Client` as `reader` to `execute_batch`. Pass `reader_pid` for a
+shared reader. The final verification receipt and the preceding save receipt
+answer different questions. Verify both before reporting success.
 
 ```python
 from swcli.sdk import BatchStep

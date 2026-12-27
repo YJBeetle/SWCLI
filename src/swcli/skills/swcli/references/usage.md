@@ -13,7 +13,10 @@ Start with the task at hand.
 - [Check an assembly open](#assess-assembly-coverage) and [measure a selected pair](#measure-a-selected-pair).
 - [Edit an existing model](#edit-an-existing-model) and [verify a drawing refresh](#verify-a-drawing-refresh).
 - [Navigate drawing sheets](#navigate-drawing-sheets) under a guarded read-only open.
-- [Run an ordered batch](#run-an-ordered-batch) on one leased document.
+- [Run or cancel a batch](#run-an-ordered-batch) on one leased document.
+- [Save a profile and check it in another process](#verify-a-saved-profile).
+- [Compare drafting settings](sdk.md#compare-drafting-settings) on open documents.
+- [Check an offline update](#check-an-offline-update) for a standalone pip installation.
 - [Model and verify](#model-and-verify) with sketches and parameterized geometry.
 - [Drive a full-circle hole pattern](#full-circle-hole-patterns) or [check a loft scope](#inspect-a-loft-scope).
 - [Read and edit file metadata](#read-and-edit-file-metadata): properties and document options.
@@ -148,6 +151,33 @@ check the actual advertised version before proposing a workflow. A voxel-style
 composition is a reasonable bounded example; do not promise organic sculpting
 or invent an unsupported operation to make a requested model seem achievable.
 
+## Check an offline update
+
+Identify the installed client with `swcli version --json`. For a bundled
+client, use the app's or container's own update process.
+For standalone pip installations check `swcli update --help` on both computers.
+Only use these steps if the listed options exist. Replace `OLD` with the
+offline client's version and `NEW` with a newer stable version, both as `X.Y.Z`.
+
+On a trusted connected machine, use a directory that does not exist yet.
+
+```bash
+swcli update --download-dir swcli-files --from-version OLD --version NEW --json
+```
+
+Transfer the directory. Obtain the two `sums_sha256` values independently
+through a trusted channel, installed version first. Never derive the expected
+digests from the transferred files. On the offline machine, replace the digest
+placeholders with those values and check both versions before installing.
+
+```bash
+swcli update --offline swcli-files --version NEW --sums-sha256 OLD_SUM NEW_SUM --check --json
+```
+
+Installation requires separate permission, saved work and a stopped local
+daemon. With that permission, replace `--check` with `--yes`. Verify the
+installed version afterwards. On failure inspect `rollback` before any retry.
+
 ## Select documents and coordinate writers
 
 ```bash
@@ -231,6 +261,14 @@ with the lease holder's session, document ID, token and observed update stamp.
 swcli --session bracket batch review.json --document d-ab12cd --lease l-ab12cd34ef56 --if-update-stamp 0 --json
 ```
 
+If `swcli batch --help` lists the options, add `--progress` and
+`--cancel-file ./stop-this-run` to the same invocation. Use a fresh local
+path. Progress events go to stderr as JSON lines. Final receipts go to stdout.
+Creating the file prevents the next dispatch. An active operation can still
+complete and save. Check `BatchCancelled`, `progress_error`, and the last
+completed receipt before deciding what remains. Never replay the entire plan
+because progress reporting failed.
+
 Pass `-` instead of the filename to read standard input. A CLI plan contains
 1–256 steps and is limited to 1 MiB. Each step names one catalog operation
 that supports a selected document. Writes must support a lease. Check its parameter
@@ -293,6 +331,44 @@ envelope, including any partial result, or `error` for a local failure.
   files before deciding whether another write is safe.
 - Exit 2 indicates invalid arguments or a rejected plan. Plan validation
   failures return an empty receipt list and send no daemon requests.
+
+### Verify a saved profile
+
+For clients supporting `batch.verify-reopen`, reserve an empty local reader
+on a different Windows SOLIDWORKS PID. Use an isolated, named, writable part
+and explicit permission for extrusion and saving. The writer needs a lease.
+In `profile.json`, replace both sketch IDs with the same registered sketch.
+Choose a point in exactly one material region in sketch-local mm, clear of
+holes and boundaries. If you first edit a linked diameter, inspect again
+and bind the extrusion to the fresh result.
+
+```json
+[
+  {"operation":"sketch.inspect","parameters":{"sketch_id":"s-ab12cd","material_profiles":true}},
+  {"operation":"feature.extrude-profile","parameters":{
+    "sketch_id":"s-ab12cd","depth_mm":6,
+    "profile_id":{"$ref":{"step":1,"field":"material_profiles","point_mm":{"x":10,"y":6}}}
+  }},
+  {"operation":"document.save"},
+  {"operation":"batch.verify-reopen"}
+]
+```
+
+Check the plan offline. Before execution replace the session, document ID,
+lease, stamp, and both endpoints. Pin a shared reader with its actual
+SOLIDWORKS PID. Reader and writer services must already be running.
+
+```bash
+swcli batch-check profile.json --include-types --json
+swcli --endpoint 127.0.0.1:19581 --session modeler batch profile.json \
+  --document d-ab12cd --lease l-ab12cd34ef56 --if-update-stamp 7 \
+  --reader-endpoint 127.0.0.1:19582 --reader-pid 5678 --json
+```
+
+The reader opens the saved file read-only and checks its measured geometry.
+Report the save and verification separately. A failed reopen or cleanup can
+follow a successful save. Inspect both hosts before further action and leave
+the writer's document open.
 
 ### Native document open modes
 
@@ -1458,6 +1534,18 @@ checks do not prove tessellation accuracy, watertightness or material fidelity.
 Native translators and tessellation settings belong to the execution host;
 STL does not encode units. Assembly STL scopes and restores single-file output
 before publishing; restoration failure preserves the old target and fails.
+
+If `ExportVerificationFailed` includes `error.glb_buffer`, report the declared
+and available byte counts. Preserve the original result and existing target.
+For a saved, clean part with an unchanged stamp and no pending rebuild, the
+host may suggest `gltf-repack`. Confirm the live `document.export` schema
+and authorization for another export. Replace the example ID, stamp and path
+with fresh values and use a new destination. This separately
+exports glTF and BIN, checks the buffers and builds the GLB.
+
+```bash
+swcli document export packed.glb --document d-ab12cd --if-update-stamp 7 --glb-mode gltf-repack --json
+```
 
 ### Recover after a failure
 

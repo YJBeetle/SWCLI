@@ -194,11 +194,17 @@ lifecycle presentation. No tray interaction starts or restarts SW implicitly.
 Pass a JSON array of 1–256 steps in the `plan` argument of `batch_check`.
 The SDK limits the normalized plan to 1 MiB. It checks text property
 add/set plans and front-plane extrusions of a centered rectangle, a
-simple polygon or a [horizontal capsule](usage.md#horizontal-capsule).
+simple polygon, a [horizontal capsule](usage.md#horizontal-capsule) or a
+[mixed contour](usage.md#mixed-loop).
 Each plan permits an optional final save. The polygon uses 3–64 ordered
 `{"x": …, "y": …}` vertices in millimeters with implicit closure. Only
 rectangle plans may also inspect the referenced boss. This tool covers
 a subset of the operations you can execute with the CLI.
+
+If `tools/list` advertises saved-profile checking, `batch_check` can also
+check a [selected profile plan](usage.md#verify-a-saved-profile) offline.
+The final `batch.verify-reopen` step runs through the SDK or CLI with a
+second local daemon. Never send it to the MCP `execute` tool.
 
 This example checks whether a front rectangle can supply a sketch ID to
 the next extrusion under the installed SDK's [batch rules](sdk.md#ordered-batches).

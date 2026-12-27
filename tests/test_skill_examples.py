@@ -27,6 +27,7 @@ VALUES = {
     "SNAPSHOT": "mc-" + "a" * 64, "MATE_ID": "am-" + "b" * 64,
     "GUIDE_ID": "am-" + "c" * 64, "DISTANCE_ID": "am-" + "d" * 64,
     "NEXT_CURSOR": "sfpg-" + "e" * 32, "FIXED": "0", "FLOATING": "1", "DIRECTION": "2",
+    "OLD": "0.4.0", "NEW": "0.5.0", "OLD_SUM": "1" * 64, "NEW_SUM": "2" * 64,
     "NEW_ABSOLUTE_HOST_PDF": r"C:\temp\sheet.pdf",
     "HOST_STANDARD_REVISION_BLOCK": r"C:\temp\table.sldrevtbt",
 }
@@ -83,7 +84,12 @@ class BundledExamples(TestCase):
                         args = parser.parse_args(argv)
                         request = _typed_operation(args)
                         if request is None:
-                            self.assertIn(args.command, {"daemon", "capabilities", "transfer", "mcp", "version", "batch"})
+                            self.assertIn(args.command, {"daemon", "capabilities", "transfer", "mcp", "version", "batch", "batch-check", "update"})
+                            if args.command == "update":
+                                self.assertFalse(args.yes)
+                                if args.offline:
+                                    self.assertTrue(args.check and args.version)
+                                    self.assertEqual(args.sums_sha256, [VALUES["OLD_SUM"], VALUES["NEW_SUM"]])
                             if args.command == "capabilities" and args.operation:
                                 self.assertIn(args.operation, OPERATION_SCHEMAS)
                             continue
