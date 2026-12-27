@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-**开发版的一份计划已能执行改参、拉伸、显式保存和独立只读核验。** [21 项验收清单](verification/modeling-progress.md)列出三组场景的实测范围与遗留问题。[审查后的专项复核](verification/review-210.md)已验证未保存零件试改和应用。[工程图退出异常](verification/drawing-sheet-reorder-159.md)仍在排查。[放样自动范围](verification/loft-edit-130.md)尚未证实可写，开发版提前拒绝。圆柱扫描在求交结果矛盾时提供[接触诊断](verification/assembly-motion.md#圆柱交集矛盾时的诊断)。已安装版本以运行中的 daemon 公布的能力为准。
+**开发版的一份计划已能执行改参、拉伸、显式保存和独立只读核验。** [21 项验收清单](verification/modeling-progress.md)列出三组场景的实测范围与遗留问题。[审查后的专项复核](verification/review-210.md)已验证未保存零件试改和应用。[工程图退出异常](verification/drawing-shutdown-215.md)与该工作区的 WPF 触笔输入设置有关，默认设置下仍可复现。[放样自动范围](verification/loft-edit-130.md)尚未证实可写，开发版提前拒绝。圆柱扫描在求交结果矛盾时提供[接触诊断](verification/assembly-motion.md#圆柱交集矛盾时的诊断)。已安装版本以运行中的 daemon 公布的能力为准。
 
 v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)共 233 项操作、221 个直接 CLI 命令。25 项通用、118 项限定、90 项只读。菜单支持度和实机通过数另计。
 
@@ -34,7 +34,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 | 改放样 | [替换截面和引导线、设置作用范围](verification/loft-edit-130.md) | 未知、关闭和显式空范围分别处理，多实体仅允许明确目标 |
 | 改特征 | [阵列、圆角、移动面、基准面、切除和生命周期](verification/modeling-progress.md#扩展现有能力) | 按特征族核对身份、重建和几何，删除前检查依赖 |
 | 先试再应用 | [原有变量预览](verification/variable-preview.md)、[活动零件的内存副本](verification/live-experiments.md) | 核对源配置、文档、更新戳和租约。应用只改内存，保存需显式调用 |
-| 工程图 | [关联尺寸](verification/drawing-dimension-130.md)、[空白图页重排](verification/drawing-sheet-reorder-159.md) | 两类测试都有 CAD 退出 1 的记录。图纸行为和进程退出单独判定 |
+| 工程图 | [关联尺寸](verification/drawing-dimension-130.md)、[空白图页重排](verification/drawing-sheet-reorder-159.md) | [临时切换 WPF 指针输入](verification/drawing-shutdown-215.md)时四轮 SDK 测试均退出 0。默认配置仍有退出 1 的记录 |
 
 ## 装配与几何核验
 

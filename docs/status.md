@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 工程图关停对照
+
+[同一空图三轮只读对照](verification/drawing-shutdown-215.md)在默认、临时启用 WPF 指针输入、恢复默认时分别退出 1、0、1。两次退出 1 都出现触笔线程释放 COM 时的异常。临时配置下，三页重排及只读重开、两张图分别创建 18 mm 标注共四轮公开 SDK 复核均退出 0。已确认临时配置移除，尺寸输入提示已恢复，未改注册表或保存标注。
+
+产品文件对应 `e1c98b79`。`0dfb1cdf` 仅为独立验收增加限长只读诊断及测试，退出判据不变。工程图相关单测 264 项通过，1 项需 Windows PowerShell，在本机跳过。
+
 ## 审查后的专项修正
 
 [完整 CI #1390](https://github.com/YJBeetle/SWCLI/actions/runs/52004175023) 在装配关闭后直接重开时访问了失效的零件代理。自建双组件装配按相同步骤在 `a029daa6` 复现 `<unknown>.GetPathName`，`d86d8045` 修正后用相同输入通过。第二次打开实际只读、已解析两个组件，文件摘要不变，CAD、工作进程及任务均退出 0。只有宿主计数、清单和活动文档均确认已空，才注销随装配卸载的其他登记。两次原件 SHA-256 分别为 `e9a9722a45e34ab22ad45241bd3fbd5eb75f1767145a73409ee1c30ecb8e6fa2`、`32c782fab589cf7c0ee567f559b33e50767b97368c249b5ce6928c55f2fecedf`。
@@ -22,7 +28,7 @@
 - [活动零件的隔离试改](verification/live-experiments.md)通过未保存件、直径 16 → 20 mm 和双配置的应用、显式保存与独立读回。双配置只验证 `ExperimentControl`。[预览超时后找回原件](verification/live-experiments.md#超时后找回未保存原件)已在原进程核对未保存零件和更新戳。保留旧的临时目录占用和测量逐位比较失败。
 - [三维曲线](verification/equation-curve-130.md)验证了双引导线中只改一条。[引导放样创建](verification/guided-loft.md)和[原位编辑](verification/loft-edit-130.md)覆盖三矩形截面、双引导和显式单目标。单实体请求自动选择后实际读回为显式单目标，按提交后不一致拒绝，未保存。尚未用自建件复现失效的显式空范围或历史错误 71。
 - [配合驱动](verification/mechanism-130.md)通过四个位置和末态重开。[增加重建前的目标复核后](verification/mechanism-130.md#配合写入后重建前的目标复核)，反向同心创建和距离配合改距都已用新件验证。[干涉面追溯](verification/tracefaces.md)与[接触区间](verification/contact-intervals.md)分别核对原生采样和离线回放。有限样本不能证明全程无干涉。
-- [水平关联尺寸](verification/drawing-dimension-130.md)和[空白图页重排](verification/drawing-sheet-reorder-159.md)取得业务回执，但关闭文档后 CAD 退出 1。只读原图对照也复现，原因未明。两组整轮保留失败。原标注跟随视图由私有观察验证，未开放既有标注移动。
+- [水平关联尺寸](verification/drawing-dimension-130.md)和[空白图页重排](verification/drawing-sheet-reorder-159.md)取得业务回执，但关闭文档后 CAD 退出 1。默认配置只读原图也复现。两组原失败保留，另见[输入设置对照](verification/drawing-shutdown-215.md)。原标注跟随视图由私有观察验证，未开放既有标注移动。
 
 普通 CI #1371 的 SDK 类型错误已在 `fa488895` 修正。#1378–1380 的 MCP 测试仍使用缺少尺寸读值的模拟回执，`7eacd1ea` 已更正模拟回执并补充拒绝测试，[普通 CI #1381](https://github.com/YJBeetle/SWCLI/actions/runs/51988211957) 已通过。`9a3cdb17` 的本地隔离安装共运行 7,266 项便携测试，39 项跳过，其余通过。[普通 CI #1382](https://github.com/YJBeetle/SWCLI/actions/runs/51990352877) 已在 `d44d3199` 通过。`4a138345` 的 330 项定向测试通过，覆盖后续的配合、干涉坐标、隔离试改超时和 MCP 等改动。合并后的完整回归另记。
 
