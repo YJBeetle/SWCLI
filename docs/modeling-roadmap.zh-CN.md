@@ -4,9 +4,9 @@
 
 ## 当前进度
 
-**开发版的一份计划已能执行改参、拉伸、显式保存和独立只读核验。** [21 项验收清单](verification/modeling-progress.md)列出三组场景的实测范围与遗留问题。[审查后的专项复核](verification/review-210.md)已验证未保存零件试改和应用。[工程图退出异常](verification/drawing-shutdown-215.md)与该工作区的 WPF 触笔输入设置有关，默认设置下仍可复现。[放样自动范围](verification/loft-edit-130.md)尚未证实可写，开发版提前拒绝。圆柱扫描在求交结果矛盾时提供[接触诊断](verification/assembly-motion.md#圆柱交集矛盾时的诊断)。已安装版本以运行中的 daemon 公布的能力为准。
+**v0.6.0 的一份计划已能执行改参、拉伸、显式保存和独立只读核验。** [21 项验收清单](verification/modeling-progress.md)列出三组场景的实测范围与遗留问题。[审查后的专项复核](verification/review-210.md)已验证未保存零件试改和应用。[工程图退出异常](verification/drawing-shutdown-215.md)与该工作区的 WPF 触笔输入设置有关，默认设置下仍可复现。[放样自动范围](verification/loft-edit-130.md)尚未证实可写，v0.6.0 提前拒绝。圆柱扫描在求交结果矛盾时提供[接触诊断](verification/assembly-motion.md#圆柱交集矛盾时的诊断)。已安装版本以运行中的 daemon 公布的能力为准。
 
-v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)共 233 项操作、221 个直接 CLI 命令。25 项通用、118 项限定、90 项只读。菜单支持度和实机通过数另计。
+v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[v0.6.0 清单](operations.zh-CN.md)共 233 项操作、221 个直接 CLI 命令。25 项通用、118 项限定、90 项只读。菜单支持度和实机通过数另计。
 
 ## 第三批 · 让模型按计划生成并可核验
 
@@ -68,4 +68,4 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 <a id="scope-040"></a>
 <a id="scope-050"></a>
 
-历史版本范围见 [v0.4.0](verification/scope-040.md) 与 [v0.5.0](verification/scope-050.md)。
+历史版本范围见 [v0.4.0](verification/scope-040.md)、[v0.5.0](verification/scope-050.md) 与 [v0.6.0](verification/modeling-progress.md)。

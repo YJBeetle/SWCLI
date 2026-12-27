@@ -1,6 +1,6 @@
-# 开发版建模验收清单
+# v0.6.0 建模验收清单
 
-[建模路线](../modeling-roadmap.zh-CN.md) · [当前进度](../status.md) · [操作入口](../operations.zh-CN.md) · [已发布的 v0.5.0](scope-050.md)
+[建模路线](../modeling-roadmap.zh-CN.md) · [当前进度](../status.md) · [操作入口](../operations.zh-CN.md) · [上版范围](scope-050.md) · [v0.6.0 版本说明](../releases/v0.6.0.md)
 
 下表对应从 `f4c1577c` 继续推进的 21 项工作。每行对应一个使用场景，可能复用多项操作。Windows 结果以链接中的提交、样件和客户端为准。SDK 实测只覆盖公开 Python 调用。CLI、MCP 的参数转发测试、直接 COM 制样和离线回放单独记录。
 

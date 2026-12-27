@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## v0.6.0 候选范围
+
+[操作清单](operations.zh-CN.md)从 v0.5.0 的 209 项增至 233 项，221 项可直接用 CLI 调用。[版本说明](releases/v0.6.0.md)汇总升级方式、范围和已知限制。[21 项验收清单](verification/modeling-progress.md)按使用场景区分已验证的输入和遗留问题。下方各阶段记录保留实测时的分支、提交与失败结果。
+
+外部宿主重挂在完整验证 [#1393](https://github.com/YJBeetle/SWCLI/actions/runs/52131816658) 遇到连接超时。`34f60c23` 改为在用户给定的时间内等待明确的拒绝连接。超时不会启动第二个实例。见 [Windows 端点对照](verification/review-210.md#Windows-端点拒绝连接与重启)。
+
 ## 后台零件与装配重开
 
 [保留其他文档的对照](verification/review-210.md#装配重开与后台文档)在 `d86d8045` 复现已卸载零件的 `GetPathName` 异常。`d3a644b8` 改为按关闭后的完整清单复核存续文档，只注销能够确认已卸载的登记。相同脚本、同源新副本在默认机器设置下直接重开装配成功，后台零件原 ID、更新戳和租约均保留。285 项定向测试通过。

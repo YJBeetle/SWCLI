@@ -1,10 +1,10 @@
-# SWCLI 开发版操作盘点
+# SWCLI v0.6.0 操作盘点
 
-以下统计当前开发版的公开操作，与已发布版本可能不同。历史统计基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
+以下统计 v0.6.0 的公开操作。历史统计基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
 
 ## 先看结论
 
-安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 233 项。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录 v0.6.0 的 233 项，保留前版全部操作名，新增 24 项。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
 
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -143,7 +143,7 @@
 | `document.units` | 只读 | 可可禁 | 读取单位设置 | CLI | — |
 | `document.units-set` | 限定 | 可可可 | 按允许组合更改单位 | CLI | — |
 | `document.use` | 通用 | 必禁禁 | 选择会话当前文档，要求精确文档 ID | — | — |
-| `document.edit-loft` | 限定 | 必必必 | 核验或替换末端放样切除的截面或引导线，单独设置显式目标。开发版 `repair-auto` 在选择访问前拒绝，不自动改用显式目标 | — | [放样编辑](verification/loft-edit-130.md) |
+| `document.edit-loft` | 限定 | 必必必 | 核验或替换末端放样切除的截面或引导线，单独设置显式目标。v0.6.0 的 `repair-auto` 在选择访问前拒绝，不自动改用显式目标 | — | [放样编辑](verification/loft-edit-130.md) |
 | `document.preview-experiment` | 限定 | 必必必 | 在独占隐藏实例中从活动零件内存生成临时副本，试改并比较几何，按需登记一次性应用凭据 | — | [隔离试改](verification/live-experiments.md) |
 | `document.apply-experiment` | 限定 | 必必必 | 核对文档、活动配置、更新戳、租约与原计划，消耗凭据后在原件内存重放，不自动保存 | — | [隔离试改](verification/live-experiments.md) |
 

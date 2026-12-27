@@ -46,11 +46,11 @@ rebuild diagnostics, deterministic BMP rendering, verified STEP/GLB/PDF/DWG
 export, and a reusable native part-modeling loop. The public typed commands are
 daemon-only; there is no direct-COM fallback mode.
 
-[v0.5.0](docs/verification/scope-050.md) supports selected feature edits,
-reference checks after reopening and assembly interference measurements.
-The [development roadmap](docs/modeling-roadmap.zh-CN.md) separates these
-from newer work on disjoint sketch loops and profile selection. Arbitrary
-feature edits, universal reference persistence and transactions remain open.
+[v0.6.0](docs/releases/v0.6.0.md) adds sketch and feature editing, selected
+profile extrusion, isolated trial edits and assembly scans with up to 2,048
+faces per source and component body. The [scenario checklist](docs/verification/modeling-progress.md)
+describes which inputs were tested and where edits can still be refused.
+See the [modeling roadmap](docs/modeling-roadmap.zh-CN.md) for open work.
 
 A stdio MCP adapter reuses the same daemon and operation schemas. The daemon now publishes the JSON Schema used to validate each supported
 operation through capability discovery. Since `v0.1.0a4`, it also advertises
@@ -108,9 +108,9 @@ For larger files, SWCLI 0.2.3 adds `swcli transfer upload|download` and
 optional MCP `upload_file` / `download_file` tools for explicitly configured
 workspaces. See [TLS authentication and file transfer](src/swcli/skills/swcli/references/remote-files.md).
 
-The development branch adds bounded read-only face/edge persistence with `entity reference-create` / `entity reference-resolve`. Saved path/configuration scope and complete native topology correspondence are required; existing short-ID expiry remains. See [scope and native calibration boundaries](docs/design/topology-references.md).
+SWCLI supports bounded read-only face/edge persistence with `entity reference-create` / `entity reference-resolve`. Saved path/configuration scope and complete native topology correspondence are required; existing short-ID expiry remains. See [scope and native calibration boundaries](docs/design/topology-references.md).
 
-The development CLI, SDK and MCP share two edits for specific models generated in the current session. Save separately to keep the changes.
+The CLI, SDK and MCP share two edits for specific models generated in the current session. Save separately to keep the changes.
 
 - [Two-line sketch](docs/design/line-constraints.md) — After `sketch line-constraints`, use `sketch line-length` to add a horizontal driving dimension and set it to 11 mm. The operation refuses to edit if the dimension input prompt is enabled. After reopening, get a fresh sketch ID with `sketch list` and check it with `sketch line-length-inspect`.
 - [Independent right view](docs/design/drawing-view-public.md) — Use the snapshot from `drawing view position` for either `drawing view move` or `drawing view scale`. Scaling changes the view from 2:1 to 1:1 and keeps the sheet at 2:1. A read-only reopen allows verification without issuing a write ticket.
@@ -119,7 +119,7 @@ Check a front rectangle or polygon extrusion plan or a text property plan offlin
 `swcli batch-check PLAN.json --json` or [Python `check_batch`](docs/design/batch-check.md).
 No document or lease is required. The check sends no requests.
 
-The development CLI adds `swcli batch PLAN.json` for ordered operations on
+Use `swcli batch PLAN.json` to run ordered operations on
 one leased document. It checks the plan before sending any request, stops at
 the first error and reports each step. Earlier changes can persist. See the
 [batch example and recovery guidance](src/swcli/skills/swcli/references/usage.md#run-an-ordered-batch).
@@ -159,16 +159,16 @@ Requirements:
 - a native SOLIDWORKS installation with working COM registration;
 - pywin32, installed automatically on Windows by the package metadata.
 
-Check that the [v0.5.0 release](https://github.com/YJBeetle/SWCLI/releases)
+Check that the [v0.6.0 release](https://github.com/YJBeetle/SWCLI/releases)
 lists the wheel before using this pinned installation command.
 
 ```powershell
-python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.5.0/swcli-0.5.0-py3-none-any.whl"
+python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.6.0/swcli-0.6.0-py3-none-any.whl"
 swcli version --json
 ```
 
-See [v0.5.0](docs/releases/v0.5.0.md) for the new operations and
-[verification scope](docs/verification/scope-050.md) for tested combinations.
+See [v0.6.0](docs/releases/v0.6.0.md) for the new operations and
+[verification scope](docs/verification/modeling-progress.md) for tested combinations.
 Keep the CLI, SDK, MCP server and daemon on matching versions. Older clients
 may reject a response containing a cone.
 

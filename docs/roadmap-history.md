@@ -11,7 +11,7 @@ This preserves earlier planning language and evidence boundaries. For current pr
 | v0.3.x | [命令行更新](cli-update.md)、[v0.3.2 能力盘点](releases/v0.3.2.md)、[零件到装配与工程图的回归](verification/assembly-batch.md) |
 | v0.4.0 | [前两批核心场景核对表](verification/scope-040.md)、[已有模型参数编辑](verification/parametric-edits.md)、[临时实体与体积差异](verification/volume-diff.md) |
 | v0.5.0 | [版本范围与跨客户端核验](verification/scope-050.md)、[装配扫描](verification/assembly-motion.md)、[切除终止面](design/cut-end.md) |
-| v0.5.0 后续开发 | [开发版交接](status.md)、[多外环草图](verification/disjoint-loops.md)、[选区拉伸](verification/profile-extrusion.md)、[分区孔径联动](verification/mixed-contours.md#自动选中与改选保护)、[三截面放样核验](verification/parametric-diagnostics.md#三截面与双实体实测) |
+| v0.6.0 | [版本说明](releases/v0.6.0.md)、[21 项验收清单](verification/modeling-progress.md)、[审查修复](verification/review-210.md)、[多外环草图](verification/disjoint-loops.md)、[选区拉伸](verification/profile-extrusion.md)、[分区孔径联动](verification/mixed-contours.md#自动选中与改选保护)、[三截面放样核验](verification/parametric-diagnostics.md#三截面与双实体实测) |
 
 如需核对早期失败、补证、实测数值和当时的计划，可查阅整理前的[建模路线全文](https://github.com/YJBeetle/SWCLI/blob/01592e5321eebc1594b730948e241bfc63e37b08/docs/modeling-roadmap.zh-CN.md)和[产品路线全文](https://github.com/YJBeetle/SWCLI/blob/01592e5321eebc1594b730948e241bfc63e37b08/docs/roadmap.md)。两份快照固定在 `01592e53`，其中的待办以当前路线为准。
 
