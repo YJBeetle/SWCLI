@@ -6,6 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
+from swcli.hosts.windows_open_modes import _observe_assembly
 from swcli.sdk import Client
 
 with mock.patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "scripts/ci"), *sys.path]):
@@ -30,6 +31,23 @@ class Linked(TestCase):
         self.names = ["p-1", "p-2"]
         self.census = dict(components=[instance(name, self.doc) for name in self.names], component_count=2,
                            assembly=dict(modified=False), needs_rebuild=0)
+
+    def test_open_mode_match_cannot_mask_missing_dependencies(self):
+        path = self.root / gate.ASSEMBLY
+        doc = dict(self.doc, type=2, path=str(path))
+        mode = dict(requested="resolved", actual_read_only=True, view_only=False, matches_request=True)
+        host = mock.Mock(GetLargeDesignReviewState=0)
+        host.GetComponents.return_value = [mock.Mock(GetSuppression2=i) for i in (2, 3)]
+        mode["actual"] = _observe_assembly(host, mode)
+        result = dict(document=doc, path=str(path), api_errors=0, api_warnings=2, open_mode=mode)
+        self.assertIs(gate.check_open(result, path, True), doc)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            gate.check_open(dict(result, api_errors=2), path, True)
+        host.GetComponents.return_value.append(mock.Mock(GetSuppression2=0))
+        mode["actual"] = _observe_assembly(host, mode)
+        self.assertEqual(mode["actual"], "resolved")
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            gate.check_open(result, path, True)
 
     def test_partial_different_or_stale_components(self):
         def check(report):
@@ -110,7 +128,7 @@ class Linked(TestCase):
                 return dict(document=assembly, api_errors=0, api_warnings=0, path=kwargs["path"],
                             open_mode=dict(requested="resolved", actual="resolved", actual_read_only=True,
                                            view_only=False, matches_request=True, resolved_count=2,
-                                           lightweight_count=0, unloaded_count=0))
+                                           lightweight_count=0, suppressed_count=0, large_design_review_state=0))
             self.assertEqual(method, project.client.assembly.scan_preflight)
             return dict(self.census, document=assembly)
 

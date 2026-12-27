@@ -16,6 +16,18 @@ from verify_projected_depth_sdk import (
 ASSEMBLY = "linked.SLDASM"
 
 
+def check_open(result, path, readonly):
+    """An open-mode match alone does not prove that both occurrences loaded."""
+    d, m = result["document"], result["open_mode"]
+    need(d["type"] == 2 and d["active"] and Path(d["path"]) == Path(result["path"]) == path
+         and result["api_errors"] == 0 and result["api_warnings"] in ((0, 2) if readonly else (0,))
+         and m["actual_read_only"] is readonly and m["requested"] == m["actual"] == "resolved"
+         and "observation_error" not in m and m["matches_request"] and not m["view_only"]
+         and m["large_design_review_state"] == 0 and m["resolved_count"] == 2
+         and m.get("suppressed_count") == m["lightweight_count"] == 0, "incomplete assembly open")
+    return d
+
+
 def check_instances(report, names, part, configuration):
     rows = report["components"]
     need(len(names) == len(set(names)) == report["component_count"] == len(rows) == 2
@@ -167,12 +179,7 @@ class Project(_Stage):
         self.unchanged()
         update = self.phase == "updated"
         result = self.call(self.docs.open, path=str(self.assembly), mode="resolved", read_only=not update)
-        d, m = result["document"], result["open_mode"]
-        need(d["type"] == 2 and Path(d["path"]) == self.assembly and d["active"] and Path(result["path"]) == self.assembly and not result["api_errors"]
-             and result["api_warnings"] in (0, 2) and m["actual_read_only"] is (not update)
-             and m["requested"] == m["actual"] == "resolved" and "observation_error" not in m and m["matches_request"] and not m["view_only"]
-             and m["resolved_count"] == 2 and m["unloaded_count"] == m["lightweight_count"] == 0,
-             "incomplete assembly open")
+        d = check_open(result, self.assembly, not update)
         self.inventory(part, d)
         lease = self.lease(d)
         if update:
