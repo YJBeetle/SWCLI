@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 装配引用与工程图关停专项
+
+从 `efb42dd9` 独立开展。先分开核对原生打开结果、实例引用与扫描范围，再复用已保存的合成图纸核对默认配置下的关停。`document open --explain-load` 可分开列出错误和警告位。`document diagnose --assembly-references` 可逐实例读回引用，按需检查组件对与同目录文件。便携测试验证了 125 个实例中 14 个压缩、指定组件对均已加载的场景。实际缺失路径及退出原因仍需分别取证。
+
 ## 主线开发版 · P2 工具与使用体验
 
 [v0.6.0 正式包](https://github.com/YJBeetle/SWCLI/releases/tag/v0.6.0)不含以下增量。主线源码暂时沿用相同版本号，使用前请核对安装来源、命令帮助和运行中服务的能力。

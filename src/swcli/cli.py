@@ -15,7 +15,7 @@ from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from . import move_face
 from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_dimension, drawing_view, drawing_sheet_edits
-from .reply_contracts import CONTRACTS
+from .reply_contracts import for_reply
 from .scan_preflight import MAX_FACES as SCAN_INPUT_FACE_LIMIT
 from .hosts import (
     RENDER_VIEWS,
@@ -276,6 +276,8 @@ def build_parser() -> argparse.ArgumentParser:
     open_parser.add_argument("path")
     open_parser.add_argument("--read-only", action="store_true")
     open_parser.add_argument("--configuration", default="")
+    open_parser.add_argument("--explain-load", action="store_true",
+                             help="decode file load error and warning bits, without checking referenced files")
     open_parser.add_argument("--mode", choices=OPEN_MODES, help="explicit native document opening mode")
     for name in ASSEMBLY_OPEN_OPTIONS:
         open_parser.add_argument(
@@ -827,8 +829,17 @@ def build_parser() -> argparse.ArgumentParser:
     diagnose_parser.add_argument("--max-features", type=int, default=500,
                                  help="stop after this many features (default %(default)s) and report "
                                       "an incomplete scan if more remain")
-    diagnose_parser.add_argument("--parametric", action="store_true",
-                                 help="include part equations, rollback state and 3D equation curves")
+    diagnose_mode = diagnose_parser.add_mutually_exclusive_group()
+    diagnose_mode.add_argument("--parametric", action="store_true",
+                               help="include part equations, rollback state and 3D equation curves")
+    diagnose_mode.add_argument("--assembly-references", action="store_true",
+                               help="inspect up to 1024 instance references in the active assembly configuration")
+    diagnose_parser.add_argument("--reference-pair", nargs=2, metavar=("FIRST", "SECOND"),
+                                 help="also report reference coverage for two exact instance names "
+                                      "(implies --assembly-references)")
+    diagnose_parser.add_argument("--check-reference-files", action="store_true",
+                                 help="check the first KiB of local same-directory part and assembly files "
+                                      "for placeholder hints (implies --assembly-references)")
     diagnose_parser.add_argument("--json", action="store_true", dest="as_json")
     for action in ("preview-experiment", "apply-experiment", "preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope", "edit-loft"):
         help_text = ("check loft cut scope with a lease, changes stamp without rebuilding or saving"
@@ -2038,7 +2049,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             elif phase not in ("configuration", "authenticate", "tls"):
                 payload["outcome_unknown"] = True
         else:
-            contract = CONTRACTS.get(operation)
+            contract = for_reply(operation, parameters, response)
             if contract is not None:
                 from .daemon.documents import DEFAULT_SESSION_ID
                 try:
@@ -3241,6 +3252,7 @@ def _typed_operation(
                     "path": args.path,
                     "read_only": args.read_only,
                     "configuration": args.configuration,
+                    **({"explain_load": True} if args.explain_load else {}),
                     **{name: getattr(args, name) for name in ("mode", *ASSEMBLY_OPEN_OPTIONS)
                        if getattr(args, name) is not None},
                 },
@@ -3528,7 +3540,11 @@ def _typed_operation(
         if command == "diagnose":
             return (
                 "document.diagnose",
-                {"max_features": args.max_features, **({"parametric": True} if args.parametric else {})},
+                {"max_features": args.max_features, **({"parametric": True} if args.parametric else {}),
+                 **({"assembly_references": True} if args.assembly_references or args.reference_pair
+                    or args.check_reference_files else {}),
+                 **({"reference_pair": args.reference_pair} if args.reference_pair else {}),
+                 **({"check_reference_files": True} if args.check_reference_files else {})},
                 args.as_json,
                 args.document_id,
                 args.expected_update_stamp,
@@ -3766,6 +3782,15 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         for issue in diagnostics["issues"]:
             print(issue["severity"], issue["index"], json.dumps(issue["name"], ensure_ascii=False),
                   issue["type"], issue["code"], issue.get("code_name", ""))
+    if payload["ok"] and payload["action"] == "document.diagnose" and "assembly_references" in payload:
+        info = payload["assembly_references"]
+        print("Reference coverage", info["coverage"], "instances", info["count"],
+              "selected", info["selection_count"], "read-only", info["read_only"])
+        if info["pair"] is not None:
+            print("Reference pair", json.dumps(info["pair"], ensure_ascii=False))
+        for row in info["components"]:
+            print(json.dumps(row["name"], ensure_ascii=False), row["status"], row["file_observation"],
+                  json.dumps(row["reported_path"], ensure_ascii=False))
     if payload["ok"] and payload["action"] == "document.diagnose" and "parametric" in payload:
         frame = payload["parametric"]
         print("Configuration", frame["configuration"], "scope", frame["scope"],
@@ -3805,6 +3830,12 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
                 print(("* " if name == payload["current_sheet"] else "  ") + name)
         else:
             print("Current sheet: " + payload["current_sheet"])
+    if payload.get("action") == "document.open" and "load_diagnostics" in payload:
+        from .document_load import format_masks
+        for line in format_masks(payload["api_errors"], payload["api_warnings"]):
+            print(line)
+        if (payload.get("document") or {}).get("type") == 2:
+            print("References were not checked. Use 'document diagnose --assembly-references' on the active assembly.")
     if payload.get("open_mode"):
         mode = payload["open_mode"]
         print(f"Open mode: {mode['actual']} (requested: {mode['requested']})")

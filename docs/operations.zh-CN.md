@@ -87,7 +87,7 @@
 | `document.detailing-options` | 只读 | 可可禁 | 枚举支持的出详图字段 | — | — |
 | `document.detailing-part-slot-option-set` | 限定 | 必必必 | 空白第一角 GB A4 背景图，校验八项旧值 | — | — |
 | `document.detailing-part-slot-options` | 只读 | 可可禁 | 读取零件槽选项 | — | — |
-| `document.diagnose` | 只读 | 可可禁 | 诊断文档状态，不自动修复模型 | CLI、协议 | — |
+| `document.diagnose` | 只读 | 可可禁 | 诊断文档状态，可用 `--assembly-references` 查活动装配各实例和指定组件对的加载情况，不检查干涉 | CLI、协议 | — |
 | `document.diameter-precision` | 只读 | 必可禁 | Windows 33.5.0 零件直径主精度 | — | — |
 | `document.diameter-precision-profile` | 只读 | 必可禁 | 读取直径精度配置及相关字段 | — | — |
 | `document.diameter-precision-set` | 限定 | 必必必 | 后台零件直径主精度 3→7，另有同值检查 | — | — |
@@ -116,7 +116,7 @@
 | `document.line-font-set` | 限定 | 可可可 | 修改指定线型字段 | — | — |
 | `document.list` | 只读 | 禁禁禁 | 列举当前宿主文档及活动状态 | CLI、协议 | — |
 | `document.measure` | 只读 | 可可禁 | 读取几何测量，精度依赖模型和原生接口 | CLI、协议 | — |
-| `document.open` | 通用 | 禁禁禁 | 打开支持的文件，核查实际只读及解析模式 | CLI、协议 | — |
+| `document.open` | 通用 | 禁禁禁 | 打开文件并核查实际只读及解析模式，`--explain-load` 分开解码原生错误和警告，引用另查 | CLI、协议 | — |
 | `document.properties` | 只读 | 可可禁 | 读取文档或配置自定义属性 | CLI | — |
 | `document.property-add` | 通用 | 可可可 | 新增指定类型的自定义属性 | CLI | — |
 | `document.property-delete` | 通用 | 可可可 | 删除已存在的指定属性 | CLI | — |

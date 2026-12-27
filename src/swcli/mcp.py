@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional
 from jsonschema import Draft202012Validator
 
 from . import __version__, reference_planes
-from .reply_contracts import CONTRACTS
+from .reply_contracts import for_reply
 from .daemon.client import (
     DEFAULT_ENDPOINT, InvalidActionReply, call_checked_daemon as call_daemon,
     check_action_status, parse_endpoint, validate_selectors,
@@ -188,7 +188,7 @@ class DaemonBridge:
                     session_id=arguments.get("session_id", self.session_id) if name == "execute" else self.session_id,
                     **{key: arguments[key] for key in ("document_id", "expected_update_stamp", "lease_id") if key in arguments},
                 )
-                contract = CONTRACTS.get(operation)
+                contract = for_reply(operation, parameters, result)
                 if contract is not None:
                     contract.validate_reply(operation, result, dict(
                         arguments, request_id=request_id, parameters=parameters,

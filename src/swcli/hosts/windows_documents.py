@@ -1386,7 +1386,8 @@ def close_active_windows_document(
 
 
 def diagnose_active_windows_document(
-    *, parametric: bool = False, max_features: int = 500, app: Any = None, document: Any = None
+    *, parametric: bool = False, max_features: int = 500, app: Any = None, document: Any = None,
+    assembly_references: bool = False, reference_pair=None, check_reference_files: bool = False,
 ) -> Dict[str, Any]:
     """Report rebuild state and per-feature errors without modifying the model."""
 
@@ -1424,7 +1425,16 @@ def diagnose_active_windows_document(
         extension = _com_value(document, "Extension")
         result["document"] = _describe_document(document)
         result["needs_rebuild"] = int(_com_value(extension, "NeedsRebuild2"))
-        if parametric:
+        if assembly_references:
+            from .windows_assembly_diagnostics import begin
+            if parametric:
+                raise ValueError("assembly and parametric diagnostics are mutually exclusive")
+            finish = begin(app, document, result["document"], result["needs_rebuild"],
+                           reference_pair, check_reference_files)
+            diagnostics = _diagnose_features(document, max_features)
+            result["assembly_references"] = finish()
+            result["diagnostics"] = diagnostics
+        elif parametric:
             from .windows_parametric import state, snapshot
             if _com_value(document, "GetType") != 1:
                 raise ValueError("parametric diagnostics require a part")

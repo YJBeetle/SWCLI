@@ -29,6 +29,7 @@ from typing import Any, Dict
 
 from .artifact_content import MAX_ARTIFACT_BYTES, MAX_BASE64_CHARS
 from .protocol import load_schema
+from . import assembly_diagnostics, document_load
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES
 from .document_tolerances import TOLERANCE_FIELDS
 from .document_font_scopes import (
@@ -781,6 +782,7 @@ _RESULT_FIELDS = {
             "configuration": NULLABLE_STRING,
             "api_errors": INTEGER,
             "api_warnings": INTEGER,
+            "load_diagnostics": document_load.LOAD_DIAGNOSTICS,
             "preference_restore_errors": {"type": "array", "items": ERROR},
             "open_mode": _object({
                 "requested": {"type": "string", "enum": list(OPEN_MODES)},
@@ -1068,7 +1070,8 @@ _RESULT_FIELDS = {
         ),
     ),
     "document.diagnose": (
-        {"needs_rebuild": INTEGER, "diagnostics": DIAGNOSTICS, "parametric": _PARAMETRIC},
+        {"needs_rebuild": INTEGER, "diagnostics": DIAGNOSTICS, "parametric": _PARAMETRIC,
+         "assembly_references": assembly_diagnostics.SCHEMA},
         ("document", "needs_rebuild", "diagnostics"),
     ),
     **{op: (
@@ -4519,6 +4522,18 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name == "document.diagnose" and "assembly_references" in result:
+        try:
+            assembly_diagnostics.validate(result)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
+    if name == "document.open" and "load_diagnostics" in result:
+        try:
+            expected = document_load.explain(result["api_errors"], result["api_warnings"])
+        except (KeyError, ValueError) as exc:
+            raise OperationResultInvalid("missing or invalid file load masks") from exc
+        if result["load_diagnostics"] != expected:
+            raise OperationResultInvalid("inconsistent file load diagnostics")
     if name == "feature.extrude-profile":
         from .profile_extrusion_replies import validate_result
 

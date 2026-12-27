@@ -657,7 +657,7 @@ class DocumentOperations:
         return cast("Response[models.DocumentCreateResult]", self._client._execute('document.create', parameters, request_id=request_id))
 
 
-    def open(self, *, path: str, read_only: Union[bool, Unset] = UNSET, configuration: Union[str, Unset] = UNSET, mode: Union[Literal['resolved', 'lightweight', 'large-design-review', 'detailing', 'quick-view'], Unset] = UNSET, load_hidden_components: Union[bool, Unset] = UNSET, use_speedpak: Union[bool, Unset] = UNSET, use_large_assembly_settings: Union[bool, Unset] = UNSET, request_id: Optional[str] = None) -> Response[models.DocumentOpenResult]:
+    def open(self, *, path: str, read_only: Union[bool, Unset] = UNSET, configuration: Union[str, Unset] = UNSET, mode: Union[Literal['resolved', 'lightweight', 'large-design-review', 'detailing', 'quick-view'], Unset] = UNSET, explain_load: Union[bool, Unset] = UNSET, load_hidden_components: Union[bool, Unset] = UNSET, use_speedpak: Union[bool, Unset] = UNSET, use_large_assembly_settings: Union[bool, Unset] = UNSET, request_id: Optional[str] = None) -> Response[models.DocumentOpenResult]:
         """document.open; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['path'] = path
@@ -667,6 +667,8 @@ class DocumentOperations:
             parameters['configuration'] = configuration
         if mode is not UNSET:
             parameters['mode'] = mode
+        if explain_load is not UNSET:
+            parameters['explain_load'] = explain_load
         if load_hidden_components is not UNSET:
             parameters['load_hidden_components'] = load_hidden_components
         if use_speedpak is not UNSET:
@@ -1043,13 +1045,19 @@ class DocumentOperations:
         return cast("Response[models.DocumentSaveAsResult]", self._client._execute('document.save-as', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def diagnose(self, *, max_features: Union[int, Unset] = UNSET, parametric: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentDiagnoseResult]:
+    def diagnose(self, *, max_features: Union[int, Unset] = UNSET, parametric: Union[bool, Unset] = UNSET, assembly_references: Union[bool, Unset] = UNSET, reference_pair: Union[List[str], Unset] = UNSET, check_reference_files: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentDiagnoseResult]:
         """document.diagnose; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         if max_features is not UNSET:
             parameters['max_features'] = max_features
         if parametric is not UNSET:
             parameters['parametric'] = parametric
+        if assembly_references is not UNSET:
+            parameters['assembly_references'] = assembly_references
+        if reference_pair is not UNSET:
+            parameters['reference_pair'] = reference_pair
+        if check_reference_files is not UNSET:
+            parameters['check_reference_files'] = check_reference_files
         return cast("Response[models.DocumentDiagnoseResult]", self._client._execute('document.diagnose', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 

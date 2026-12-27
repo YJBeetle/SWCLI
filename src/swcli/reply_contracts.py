@@ -53,3 +53,14 @@ for _contract in (assembly_mechanism, assembly_motion_contract, assembly_pose, b
         if _operation in CONTRACTS:
             raise ValueError(f"Duplicate reply contract for {_operation}")
         CONTRACTS[_operation] = _contract
+
+
+def for_reply(operation, parameters, response):
+    """Apply the extra diagnostics contract only to requests or results using it."""
+    if operation in ("document.open", "document.diagnose"):
+        from . import document_diagnostic_replies
+        key, field = document_diagnostic_replies.OPTIONS[operation]
+        payload = response.get("result") if isinstance(response, dict) else None
+        if parameters.get(key) or (isinstance(payload, dict) and field in payload):
+            return document_diagnostic_replies
+    return CONTRACTS.get(operation)

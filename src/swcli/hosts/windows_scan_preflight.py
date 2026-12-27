@@ -68,10 +68,10 @@ def _component(component, sources, inventory):
     return dict(row, source_face_count=count, status="over_limit" if count > MAX_FACES else "within_limit")
 
 
-def _snapshot(app, document):
-    require_active_assembly(app, document, stage=OP)
+def _snapshot(app, document, *, stage=OP):
+    require_active_assembly(app, document, stage=stage)
     selection = value(document, "SelectionManager")
-    selected = native_call(OP, "GetSelectedObjectCount2", lambda: selection.GetSelectedObjectCount2(-1))
+    selected = native_call(stage, "GetSelectedObjectCount2", lambda: selection.GetSelectedObjectCount2(-1))
     return dict(assembly=_state(document), selection_count=integer(selected, "selection count"),
                 needs_rebuild=integer(value(value(document, "Extension"), "NeedsRebuild2"), "needs rebuild"))
 

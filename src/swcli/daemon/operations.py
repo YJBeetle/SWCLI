@@ -569,6 +569,9 @@ def document_open(context: OperationContext, values: Dict[str, Any]) -> Dict[str
         app=context.app,
         **{name: values[name] for name in ("mode", *ASSEMBLY_OPEN_OPTIONS) if name in values},
     )
+    if values.get("explain_load") and "api_errors" in result and "api_warnings" in result:
+        from ..document_load import explain
+        result["load_diagnostics"] = explain(result["api_errors"], result["api_warnings"])
     if context.documents is not None and result.get("ok"):
         if opened_document is None:
             raise RuntimeError(
@@ -1354,6 +1357,7 @@ def document_diagnose(
 ) -> Dict[str, Any]:
     result = diagnose_active_windows_document(
         **({"parametric": True} if values.get("parametric") else {}),
+        **{k: values[k] for k in ("assembly_references", "reference_pair", "check_reference_files") if k in values},
         max_features=int(values.get("max_features", 500)),
         app=context.app,
         document=context.entry.document if context.entry is not None else None,

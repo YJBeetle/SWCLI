@@ -15,7 +15,7 @@ from re import fullmatch
 from jsonschema import Draft202012Validator, ValidationError
 
 from .. import PROTOCOL_VERSION
-from ..reply_contracts import CONTRACTS
+from ..reply_contracts import for_reply
 from ..daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
 from ..daemon.timeouts import validate_timeout
 from ..file_transfer import FileTransferClient
@@ -453,7 +453,7 @@ class Client(GeneratedAPI):
 
         received: Response[JSONValue] = Response(cast(Dict[str, JSONValue], response))
         try:
-            contract = CONTRACTS.get(operation)
+            contract = for_reply(operation, cast(Dict[str, object], envelope["parameters"]), response)
             if contract is not None:
                 contract.validate_reply(operation, response, envelope)
             elif response["success"]:

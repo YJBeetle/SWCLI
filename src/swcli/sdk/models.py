@@ -1197,9 +1197,18 @@ class DocumentOpenParameters(_DocumentOpenParametersRequired, total=False):
     read_only: bool
     configuration: str
     mode: Literal['resolved', 'lightweight', 'large-design-review', 'detailing', 'quick-view']
+    explain_load: bool
     load_hidden_components: bool
     use_speedpak: bool
     use_large_assembly_settings: bool
+
+
+class DocumentOpenResultLoadDiagnostics(TypedDict):
+    errors: List[Literal['swGenericError', 'swFileNotFoundError', 'swIdMatchError', 'swReadOnlyWarn', 'swSharingViolationWarn', 'swDrawingANSIUpdateWarn', 'swSheetScaleUpdateWarn', 'swNeedsRegenWarn', 'swBasePartNotLoadedWarn', 'swFileAlreadyOpenWarn', 'swInvalidFileTypeError', 'swDrawingsOnlyRapidDraftWarn', 'swViewOnlyRestrictions', 'swFutureVersion', 'swViewMissingReferencedConfig', 'swDrawingSFSymbolConvertWarn', 'swFileWithSameTitleAlreadyOpen', 'swLiquidMachineDoc', 'swLowResourcesError', 'swNoDisplayData', 'swAddinInteruptError', 'swFileRequiresRepairError', 'swFileCriticalDataRepairError', 'swApplicationBusy', 'swConnectedIsOffline']]
+    warnings: List[Literal['swFileLoadWarning_IdMismatch', 'swFileLoadWarning_ReadOnly', 'swFileLoadWarning_SharingViolation', 'swFileLoadWarning_DrawingANSIUpdate', 'swFileLoadWarning_SheetScaleUpdate', 'swFileLoadWarning_NeedsRegen', 'swFileLoadWarning_BasePartNotLoaded', 'swFileLoadWarning_AlreadyOpen', 'swFileLoadWarning_DrawingsOnlyRapidDraft', 'swFileLoadWarning_ViewOnlyRestrictions', 'swFileLoadWarning_ViewMissingReferencedConfig', 'swFileLoadWarning_DrawingSFSymbolConvert', 'swFileLoadWarning_RevolveDimTolerance', 'swFileLoadWarning_ModelOutOfDate', 'swFileLoadWarning_DimensionsReferencedIncorrectlyToModels', 'swFileLoadWarning_ComponentMissingReferencedConfig', 'swFileLoadWarning_InvisibleDoc_LinkedDesignTableUpdateFail', 'swFileLoadWarning_MissingDesignTable', 'swFileLoadWarning_AutomaticRepair', 'swFileLoadWarning_CriticalDataRepair', 'swFileLoadWarning_MissingExternalReferences']]
+    unknown_error_bits: int
+    unknown_warning_bits: int
+    references_checked: Literal[False]
 
 
 class DocumentOpenResultOpenModeOptions(TypedDict, total=False):
@@ -1255,6 +1264,7 @@ class DocumentOpenResult(_DocumentOpenResultRequired, total=False):
     configuration: Union[str, None]
     api_errors: int
     api_warnings: int
+    load_diagnostics: DocumentOpenResultLoadDiagnostics
     preference_restore_errors: List[DocumentCreateResultError]
     open_mode: DocumentOpenResultOpenMode
 
@@ -2537,6 +2547,9 @@ class DocumentSaveAsResult(_DocumentSaveAsResultRequired, total=False):
 class DocumentDiagnoseParameters(TypedDict, total=False):
     max_features: int
     parametric: bool
+    assembly_references: bool
+    reference_pair: List[str]
+    check_reference_files: bool
 
 
 class DocumentDiagnoseResultParametricEquationsItem(TypedDict):
@@ -2583,6 +2596,57 @@ class DocumentDiagnoseResultParametric(TypedDict):
     scope: Literal['truncated', 'rolled_back', 'tree_end']
 
 
+class DocumentDiagnoseResultAssemblyReferencesComponentsItem(TypedDict):
+    name: str
+    suppression: Union[int, None]
+    referenced_configuration: Union[str, None]
+    reported_path: Union[str, None]
+    loaded_path: Union[str, None]
+    loaded_configuration: Union[str, None]
+    virtual: Union[bool, None]
+    model_observation: Literal['not_requested', 'unavailable', 'null', 'loaded']
+    source_stamp: Union[int, None]
+    source_modified: Union[bool, None]
+    file_observation: Literal['not_checked', 'out_of_scope', 'missing', 'unreadable', 'lfs_pointer', 'empty', 'present', 'conflict_marker']
+    status: Literal['loaded', 'suppressed', 'lightweight', 'unloaded', 'id_mismatch', 'virtual', 'configuration_difference', 'path_difference', 'unknown']
+
+
+class DocumentDiagnoseResultAssemblyReferencesCounts(TypedDict):
+    loaded: int
+    suppressed: int
+    lightweight: int
+    unloaded: int
+    id_mismatch: int
+    virtual: int
+    configuration_difference: int
+    path_difference: int
+    unknown: int
+
+
+class DocumentDiagnoseResultAssemblyReferencesPairVariant2(TypedDict):
+    names: List[str]
+    coverage: Literal['loaded', 'incomplete', 'unknown']
+    not_found: List[str]
+
+
+class DocumentDiagnoseResultAssemblyReferences(TypedDict):
+    configuration: str
+    update_stamp: int
+    modified: bool
+    needs_rebuild: int
+    selection_count: int
+    read_only: bool
+    has_unloaded_components: Union[bool, None]
+    scope: Literal['active_configuration_occurrences']
+    files_requested: bool
+    interference_checked: Literal[False]
+    count: int
+    components: List[DocumentDiagnoseResultAssemblyReferencesComponentsItem]
+    counts: DocumentDiagnoseResultAssemblyReferencesCounts
+    coverage: Literal['loaded', 'incomplete', 'unknown']
+    pair: Union[None, DocumentDiagnoseResultAssemblyReferencesPairVariant2]
+
+
 class _DocumentDiagnoseResultRequired(TypedDict):
     ok: bool
     action: Literal['document.diagnose']
@@ -2596,6 +2660,7 @@ class DocumentDiagnoseResult(_DocumentDiagnoseResultRequired, total=False):
     needs_rebuild: int
     diagnostics: DocumentCreateResultDiagnostics
     parametric: DocumentDiagnoseResultParametric
+    assembly_references: DocumentDiagnoseResultAssemblyReferences
 
 
 class _DocumentSetVariablesParametersChangesItemRequired(TypedDict):

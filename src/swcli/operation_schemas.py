@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from itertools import combinations
-from . import move_face, parametric_edits, segment_edit
+from . import assembly_diagnostics, move_face, parametric_edits, segment_edit
 from dataclasses import dataclass, replace
 from math import isfinite
 from re import fullmatch, search
@@ -404,10 +404,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "read_only": _boolean(),
             "configuration": _string(),
             "mode": _string(enum=list(OPEN_MODES)),
+            "explain_load": _boolean(),
             **{name: _boolean() for name in ASSEMBLY_OPEN_OPTIONS},
         },
         required=("path",),
         parameter_conditions=open_mode_conditions(),
+        description="Open a document. Mode and path matching do not verify its dependencies. "
+                    "Use explain_load for separate native error and warning flags including unknown bits.",
     ),
     "document.list": _operation("document.list"),
     "document.use": _operation(
@@ -686,10 +689,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "document.diagnose": _operation(
         "document.diagnose",
-        {"max_features": _integer(minimum=1), "parametric": _boolean()},
+        {"max_features": _integer(minimum=1), "parametric": _boolean(), **assembly_diagnostics.PARAMETERS},
+        parameter_conditions=assembly_diagnostics.CONDITIONS,
         description="Report rebuild state and feature issues. diagnostics.healthy means the scanned "
                     "features had no errors or warnings. Check diagnostics.truncated and needs_rebuild "
-                    "separately. This operation does not check assembly interference.",
+                    "separately. This operation does not check assembly interference. "
+                    "Use assembly_references on the active assembly to inspect instance loading, "
+                    "optionally with two exact reference_pair names and local sibling file checks.",
         **_DOCUMENT_READ_CONTEXT,
     ),
     **{op: _operation(op, fields, required=tuple(k for k in fields if k not in (
@@ -2098,6 +2104,8 @@ def validate_operation_request(
         face_circle.validate_request(parameters, document_id, expected_update_stamp, lease_id)
     if operation in reference_planes.OPERATIONS:
         reference_planes.validate_request(operation, parameters, document_id, expected_update_stamp, lease_id)
+    if operation == "document.diagnose":
+        assembly_diagnostics.check_request(parameters)
     if operation == "document.open":
         validate_open_mode(
             parameters["path"], parameters.get("mode"),
