@@ -151,6 +151,44 @@ class Linked(TestCase):
         self.assertEqual([m for m, _ in calls], [project.docs.open, project.client.assembly.scan_preflight])
         project.export.assert_not_called()
 
+    def test_rebuild_checks_the_readonly_part_before_saving(self):
+        project = object.__new__(gate.Project)
+        project.client = Client()
+        project.docs = project.client.document
+        project.record = mock.Mock()
+        project.unchanged = mock.Mock()
+        project.save = mock.Mock()
+        asm = dict(self.doc, type=2, document_id="asm", path=str(self.root / gate.ASSEMBLY))
+        rebuilt = dict(asm, modified=True, update_stamp=11)
+        background = dict(self.doc, active=False)
+        listing = dict(documents=[rebuilt, background], count=2)
+
+        def checked(method, **kwargs):
+            inspect.signature(method).bind(request_id="test", **kwargs)
+            if method == project.docs.list:
+                return listing
+            self.assertEqual(method, project.docs.rebuild)
+            self.assertTrue(kwargs["force"] and kwargs["top_only"])
+            self.assertEqual(kwargs["document_id"], "asm")
+            return dict(document=rebuilt, force=True, top_only=True, rebuilt=True, needs_rebuild_before=1,
+                        needs_rebuild_after=0, diagnostics=dict(healthy=True, truncated=False, issues=[], issue_count=0))
+
+        project.call = checked
+        for drift in (dict(modified=True), dict(update_stamp=11), dict(modified=True, update_stamp=11)):
+            listing["documents"][1] = dict(background, **drift)
+            with self.assertRaisesRegex(ValueError, "document state changed"):
+                project.refresh_assembly(asm, self.doc, "lease-a", 32)
+            project.save.assert_not_called()
+        listing["documents"][1] = background
+        saved = dict(rebuilt, modified=False)
+
+        def save(doc, lease):
+            listing["documents"][0] = saved
+            return saved
+        project.save.side_effect = save
+        self.assertIs(project.refresh_assembly(asm, self.doc, "lease-a", 32), saved)
+        project.save.assert_called_once_with(rebuilt, "lease-a")
+
     def test_same_session_reader_rejected_before_file_access(self):
         client = Client()
         with self.assertRaisesRegex(ValueError, "independent reader"):

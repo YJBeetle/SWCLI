@@ -168,6 +168,24 @@ class Project(_Stage):
         self.close(saved, lease, part)
         return names
 
+    def refresh_assembly(self, d, part, lease, warnings):
+        # Rebuilding through the whole tree can dirty even the read-only part.
+        # A top-level request is still followed by a full inventory check.
+        self.record(assembly_before_refresh=dict(warnings=warnings, stamp=d["update_stamp"]))
+        self.unchanged()
+        result = self.call(self.docs.rebuild, force=True, top_only=True, lease_id=lease, **_target(d))
+        check = result["diagnostics"]
+        need(result["rebuilt"] is result["force"] is result["top_only"] is True
+             and result["needs_rebuild_after"] == 0 and check["healthy"] and not check["truncated"]
+             and not check["issue_count"] and not check["issues"], "assembly rebuild failed")
+        self.record(assembly_rebuilt=dict(before=result["needs_rebuild_before"], after=result["needs_rebuild_after"]))
+        _identity(result["document"], d)
+        current = result["document"]
+        self.inventory(part, current)
+        saved = self.save(current, lease)
+        self.inventory(part, saved)
+        return saved
+
     def verify_assembly(self, depth, source, names):
         part = self.open(self.model)
         feature, config = self.geometry(part, depth)
@@ -186,19 +204,7 @@ class Project(_Stage):
         self.inventory(part, d)
         lease = self.lease(d)
         if update:
-            self.record(assembly_before_refresh=dict(warnings=result["api_warnings"], stamp=d["update_stamp"]))
-            self.unchanged()
-            refreshed = self.call(self.docs.rebuild, force=True, top_only=False, lease_id=lease, **_target(d))
-            check = refreshed["diagnostics"]
-            need(refreshed["rebuilt"] and refreshed["force"] and not refreshed["top_only"]
-                 and refreshed["needs_rebuild_after"] == 0 and check["healthy"] and not check["truncated"]
-                 and not check["issue_count"] and not check["issues"], "assembly rebuild failed")
-            self.record(assembly_rebuilt=dict(before=refreshed["needs_rebuild_before"],
-                                              after=refreshed["needs_rebuild_after"]))
-            _identity(refreshed["document"], d)
-            d = refreshed["document"]
-            self.inventory(part, d)
-            d = self.save(d, lease)
+            d = self.refresh_assembly(d, part, lease, result["api_warnings"])
         need(d["modified"] is False, "unsaved assembly")
         preflight = self.call(self.client.assembly.scan_preflight, **_target(d))
         _same(preflight["document"], d)
