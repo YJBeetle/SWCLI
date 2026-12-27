@@ -148,7 +148,8 @@ def _observe(app, doc, data, originals, target, expected, registry, row):
     row["accessed"] = raw
     scope = row["scope"] = loft_edit.classify(raw)
     profiles, guides, wanted = expected
-    require(scope == wanted, "unexpected accessed loft scope")
+    require(scope == wanted, f"unexpected accessed loft scope: expected {wanted}, got {scope} "
+            f"(FeatureScope={raw['explicit']}, AutoSelect={raw['auto_select']}, count={raw['body_count']})")
     live = objects(doc.GetBodies2(0, False), "rollback solids", len(originals))
     require(not _sequence(doc.GetBodies2(1, False), "rollback sheets"), "unexpected rollback sheets")
     # AccessSelections rolls back the cut. Compare only with handles bound
@@ -185,10 +186,8 @@ def _stage(app, doc, data, plan, registry, body, guard, proof):
         changes = [("Profiles" if intent == "replace-profiles" else "GuideCurves",
                     _array([registry[n] for n in names]))]
     else:
-        auto = intent == "repair-auto"
-        changes = [("FeatureScope", True), ("AutoSelect", auto)]
-        if not auto:
-            changes.append(("FeatureScopeBodies", _array([body])))
+        require(intent == "repair-explicit", "only explicit scope repair is enabled")
+        changes = [("FeatureScope", True), ("AutoSelect", False), ("FeatureScopeBodies", _array([body]))]
     for key, value in changes:
         guard()
         proof["setter_attempted"] = True
