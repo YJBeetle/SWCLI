@@ -13,7 +13,9 @@ from jsonschema import Draft202012Validator
 import test_assembly_mate_operations as fixtures
 from swcli import PROTOCOL_VERSION, assembly_diagnostics as contract, cli, document_load, mcp
 from swcli.daemon.operations import DocumentUpdateConflict, execute_operation
-from swcli.hosts import windows_documents, windows_reference_files
+# Import before the COM fixture restores sys.modules. Python 3.9 string
+# patching can otherwise resolve a stale submodule attribute on the package.
+from swcli.hosts import windows_assembly_diagnostics, windows_documents, windows_reference_files
 from swcli.operation_schemas import OPERATION_SCHEMAS, validate_operation_request
 from swcli.result_schemas import OperationResultInvalid, validate_operation_result
 from swcli.sdk import Client, ProtocolError
@@ -137,7 +139,7 @@ class ReferenceDiagnosticsTests(TestCase):
         self.assertEqual((info["coverage"], info["pair"]["coverage"]), ("incomplete", "loaded"))
 
     def test_absent_default_and_file_check_opt_in(self):
-        with mock.patch("swcli.hosts.windows_assembly_diagnostics.observe_file") as read:
+        with mock.patch.object(windows_assembly_diagnostics, "observe_file") as read:
             self.assertNotIn("assembly_references", self.read({}))
             self.asm.GetComponents.assert_not_called()
             info = self.info({"assembly_references": True})
@@ -175,8 +177,8 @@ class ReferenceDiagnosticsTests(TestCase):
         self.asm.HasUnloadedComponents = mock.Mock(spec=(), side_effect=(False, True))
         self.assertIn("observations changed", self.read(ok=False)["error"]["message"])
         self.asm.HasUnloadedComponents = False
-        with mock.patch("swcli.hosts.windows_assembly_diagnostics.observe_file",
-                        side_effect=(("present", 2), ("present", 3))):
+        with mock.patch.object(windows_assembly_diagnostics, "observe_file",
+                               side_effect=(("present", 2), ("present", 3))):
             self.assertIn("observations changed", self.read(ok=False)["error"]["message"])
 
     def test_sibling_file_hints_are_independent_of_loaded_object(self):
@@ -197,15 +199,17 @@ class ReferenceDiagnosticsTests(TestCase):
         self.parts[0].GetPathName = old
         self.parts[0].GetSuppression2 = 0
         self.file.write_bytes(LFS)
-        with mock.patch("swcli.hosts.windows_assembly_diagnostics.observe_file",
-                        wraps=windows_reference_files.observe_file) as checks:
+        with mock.patch.object(windows_assembly_diagnostics, "observe_file",
+                               wraps=windows_reference_files.observe_file) as checks:
             info = self.info()
             row = info["components"][0]
             self.assertEqual((row["reported_path"], row["file_observation"]), (old, "out_of_scope"))
             self.assertEqual(row["sibling_candidate"], dict(path=str(self.file), observation="lfs_pointer"))
             self.assertEqual(row["status"], "suppressed")
             self.assertEqual(info["coverage"], "incomplete")
-            self.assertEqual(checks.call_count, 4)
+            self.assertEqual(checks.call_args_list, [
+                mock.call(self.asm.GetPathName, old), mock.call(self.asm.GetPathName, str(self.file)),
+            ] * 2)
         self.assertIsNone(self.info(dict(assembly_references=True))["components"][0]["sibling_candidate"])
         self.file.unlink()
         result = self.read()
