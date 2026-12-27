@@ -11,7 +11,7 @@ from unittest import mock
 
 from tests.save_as_fixture import save_as_fixture
 from swcli.hosts import windows_documents as documents
-from swcli.result_schemas import ARTIFACT
+from swcli.result_schemas import ARTIFACT, validate_operation_result
 from test_gltf_repack import triangle
 from test_export_validation import amf, archive, binary_stl, glb, three_mf_members
 
@@ -44,7 +44,8 @@ class WindowsMeshExportTests(unittest.TestCase):
                save_warning=0, false_with_zero_errors=False,
                unavailable=False, enable_rejected=False, plain_staging=False, preserve_rejected=False, diagnostic_existing=False,
                glb_mode=None, bin_payload=None, source_path="fixture.SLDPRT", source_change=False,
-               overwrite=True, existing=True, concurrent=False, nested=False):
+               overwrite=True, existing=True, concurrent=False, nested=False,
+               modified=False, needs_rebuild=0, stamp=27):
         self.preference = preference
         self.saved = []
         self.preference_writes = []
@@ -83,12 +84,12 @@ class WindowsMeshExportTests(unittest.TestCase):
             warnings.value = save_warning
             return save_error == 0 and not false_with_zero_errors
 
-        document = SimpleNamespace(Extension=SimpleNamespace(NeedsRebuild2=0),
+        document = SimpleNamespace(Extension=SimpleNamespace(NeedsRebuild2=needs_rebuild),
                                    ClearSelection2=mock.Mock(), SaveAs3=save)
         app = SimpleNamespace(ActiveDoc=document, GetUserPreferenceToggle=get_preference,
                               SetUserPreferenceToggle=set_preference)
         description = {"title": "fixture", "path": source_path,
-                       "type": document_type, "modified": False}
+                       "type": document_type, "modified": modified, "update_stamp": stamp}
         win32com = ModuleType("win32com")
         win32com.client = ModuleType("win32com.client")
         with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
@@ -224,6 +225,70 @@ class WindowsMeshExportTests(unittest.TestCase):
             result = self.export(format, b"", glb_mode="gltf-repack", **options)
             self.assertEqual(result["error"]["type"], failure)
             self.assertEqual(self.saved, [])
+
+    @staticmethod
+    def short_glb(length):
+        original = glb()
+        data = bytearray(original[:20 + struct.unpack_from("<I", original, 12)[0]])
+        if length is not None:
+            data += struct.pack("<I4s", length, b"BIN\0") + bytes(length)
+        struct.pack_into("<I", data, 8, len(data))
+        return bytes(data)
+
+    def test_native_glb_shortfall_explains_manual_repack_without_retrying(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder).resolve() / "零件.sldprt"
+            source.write_bytes(b"part")
+            for length in (None, 0, 32):
+                with self.subTest(length=length):
+                    r = self.export("GLB", self.short_glb(length), strict=True, source_path=str(source))
+                    validate_operation_result("document.export", r)
+                    self.assertFalse(r["ok"])
+                    self.assertTrue(r["api_saved"])
+                    self.assertEqual(r["save_errors"], 0)
+                    self.assertEqual(r["error"]["type"], "ExportVerificationFailed")
+                    self.assertEqual(r["error"]["glb_buffer"],
+                                     {"declared_bytes": 36, "available_bytes": length or 0})
+                    self.assertIn("--glb-mode gltf-repack", r["error"]["message"])
+                    self.assertEqual(len(self.saved), 1)
+                    self.assertEqual(self.saved[0].suffix, ".GLB")
+                    self.assertNotIn("artifact", r)
+                    self.assertEqual(self.output, b"previous valid artifact")
+
+    def test_native_glb_hint_requires_known_clean_saved_part_and_measured_shortfall(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder).resolve() / "fixture.SLDPRT"
+            source.write_bytes(b"part")
+            for options in ({"source_path": ""}, {"source_path": str(source.with_name("missing.SLDPRT"))},
+                            {"document_type": 2}, {"modified": True}, {"needs_rebuild": 1},
+                            {"source_change": True}, {"stamp": None}):
+                with self.subTest(options=options):
+                    args = {"source_path": str(source), **options}
+                    r = self.export("GLB", self.short_glb(0), **args)
+                    self.assertIn("glb_buffer", r["error"])
+                    self.assertNotIn("gltf-repack", r["error"]["message"])
+                    self.assertEqual(len(self.saved), 1)
+            for payload in (self.short_glb(40), glb()[:-1], b"bad header"):
+                r = self.export("GLB", payload, source_path=str(source))
+                self.assertNotIn("glb_buffer", r["error"])
+                self.assertNotIn("gltf-repack", r["error"]["message"])
+
+    def test_native_glb_readback_error_or_stamp_change_keeps_original_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder).resolve() / "fixture.SLDPRT"
+            source.write_bytes(b"part")
+            before = {"document": {"type": 1, "modified": False, "path": str(source),
+                                   "update_stamp": 17}, "needs_rebuild": 0}
+            for after in (RuntimeError("readback failed"),
+                          dict(before, document=dict(before["document"], update_stamp=18))):
+                with mock.patch.object(documents, "_export_source_state", side_effect=[before, after]):
+                    r = self.export("GLB", self.short_glb(0), existing=False, overwrite=False)
+                self.assertEqual(r["error"]["type"], "ExportVerificationFailed")
+                self.assertNotIn("gltf-repack", r["error"]["message"])
+                if isinstance(after, Exception):
+                    self.assertEqual(r["error"]["source_check_error"]["message"], "readback failed")
+                self.assertEqual(len(self.saved), 1)
+                self.assertIsNone(self.output)
 
     def test_plain_staging_is_internal_glb_only_single_save_and_keeps_rejected_bytes(self):
         for format,payload in (("GLB",glb()),("GLB",b"invalid native bytes"),("STL",binary_stl())):
