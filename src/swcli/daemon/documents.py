@@ -695,6 +695,27 @@ class DocumentRegistry:
         if entry is not None:
             entry.circle_positions.pop(sketch_id, None)
 
+    def forget_closed(self, document_id: str) -> None:
+        """CloseDoc can also unload hidden parts referenced by the last assembly."""
+        self.forget(document_id)
+        if not self._entries:
+            return
+        # Do not read names from possibly invalidated proxies. If the host
+        # cannot confirm an empty inventory, retain all other registrations.
+        try:
+            count = _com_value(self.app, "GetDocumentCount")
+            if type(count) is not int or count != 0:
+                return
+            docs = _com_value(self.app, "GetDocuments")
+            if docs is not None and (not isinstance(docs, (tuple, list)) or docs):
+                return
+            if _com_value(self.app, "ActiveDoc") is not None:
+                return
+        except Exception:
+            return
+        for key in tuple(self._entries):
+            self.forget(key)
+
     def forget(self, document_id: str) -> None:
         if self.experiment is not None and self.experiment.document_id == document_id:
             self.experiment = None

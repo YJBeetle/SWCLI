@@ -110,3 +110,43 @@ class RebindingTests(unittest.TestCase):
         self.assertTrue(result["document"]["current"])
         self.assertTrue(result["document"]["active"])
         self.assert_owner()
+
+    def test_closing_last_assembly_retires_implicitly_closed_part(self):
+        assembly = part("assembly")
+        assembly.document_type = 2
+        self.app.documents.append(assembly)
+        self.app.ActiveDoc = assembly
+        target = self.registry.register(assembly)
+
+        def cascade(**kwargs):
+            self.app.documents.clear()
+            self.app.ActiveDoc = None
+            self.a.GetPathName = Mock(spec=[], side_effect=AttributeError("<unknown>.GetPathName"))
+            return dict(ok=True, action="document.close", closed=True)
+
+        with patch("swcli.daemon.operations.close_active_windows_document", side_effect=cascade):
+            result = operations.execute_operation(
+                self.app, "document.close", {}, documents=self.registry,
+                document_id=target.document_id, session_id="editor",
+            )
+        self.assertTrue(result["closed"])
+        reopened = part("assembly")
+        reopened.document_type = 2
+        self.app.documents = [part("A"), reopened]
+        self.app.ActiveDoc = reopened
+        self.assertNotEqual(self.registry.register(reopened).document_id, target.document_id)
+        self.a.GetPathName.assert_not_called()
+        self.assertIsNone(self.registry.active_lease(self.entry))
+
+    def test_close_never_expires_other_lease_on_uncertain_inventory(self):
+        for count, docs, active in ((1, [], None), (0, [self.a], None), (0, [], self.a),
+                                    (False, [], None), (0, False, None), (0, [], None)):
+            with self.subTest(count=count, docs=docs, active=active):
+                target = self.registry.register(part("assembly"))
+                self.app.GetDocumentCount = lambda: count
+                self.app.GetDocuments = (Mock(spec=[], side_effect=AttributeError("busy"))
+                                         if type(count) is int and count == 0 and docs == [] and active is None
+                                         else lambda: docs)
+                self.app.ActiveDoc = active
+                self.registry.forget_closed(target.document_id)
+                self.assertEqual(self.registry.active_lease(self.entry)["lease_id"], self.lease)

@@ -1330,7 +1330,7 @@ def document_close(context: OperationContext, values: Dict[str, Any]) -> Dict[st
             descriptor=descriptor,
         )
         if confirmed:
-            context.documents.forget(context.entry.document_id)
+            context.documents.forget_closed(context.entry.document_id)
     return result
 
 
