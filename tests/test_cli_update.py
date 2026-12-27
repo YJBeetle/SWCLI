@@ -196,7 +196,8 @@ class UpdateTests(unittest.TestCase):
 
     def test_metadata_errors_report_stage_without_echoing_network_details(self):
         private = "https://example.invalid/?key=private /private/path"
-        failure = HTTPError(private, 503, private, Message(), None)
+        # Python 3.9 only initializes the response closer when fp is supplied.
+        failure = HTTPError(private, 503, private, Message(), io.BytesIO())
         self.addCleanup(failure.close)
         for exc, reason in ((socket.timeout(private), "timed out"),
                             (URLError(TimeoutError(private)), "timed out"),
