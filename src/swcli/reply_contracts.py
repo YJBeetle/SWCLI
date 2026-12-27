@@ -1,5 +1,8 @@
 """Request-bound reply checks shared by CLI, SDK and MCP transports."""
 
+from types import ModuleType
+from typing import Mapping, Optional
+
 from . import (
     assembly_mechanism,
     assembly_motion_contract,
@@ -55,7 +58,7 @@ for _contract in (assembly_mechanism, assembly_motion_contract, assembly_pose, b
         CONTRACTS[_operation] = _contract
 
 
-def for_reply(operation, parameters, response):
+def for_reply(operation: str, parameters: Mapping[str, object], response: object) -> Optional[ModuleType]:
     """Apply the extra diagnostics contract only to requests or results using it."""
     if operation in ("document.open", "document.diagnose"):
         from . import document_diagnostic_replies
