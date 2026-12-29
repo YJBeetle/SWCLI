@@ -189,7 +189,7 @@ def verify_relation_rejection(function):
     raise RuntimeError("boundary witness unexpectedly produced a relation")
 
 
-def calibrate_case(app, output, constants, plane, reverse, original_call, case, report, live, *, profile_kind):
+def calibrate_case(app, output, constants, plane, reverse, original_call, case, report, live, *, profile_kind, trace_faces=None):
     def call(name, function):
         # A hung native call leaves the flushed original harness report/trace.
         # This process exits once; no retry or replacement host is started.
@@ -316,6 +316,8 @@ def calibrate_case(app, output, constants, plane, reverse, original_call, case, 
         relation["boundary_witness_xz_mm"] = boundary
         relation["split_boundary_rejection"] = verify_relation_rejection(
             lambda: prove_face_rebind(original, descendants, boundary, removed_bounds=back.bounds))
+        if trace_faces:
+            trace_faces("split", document, (original,), descendants)
     mutated = [operation("entity.reference-create", {"kind": "face", "entity_id": face["entity_id"]})
                for face in candidates]
     saved = call("save-mutated-content", lambda: save_owned_document(app, document))
@@ -373,6 +375,8 @@ def calibrate_case(app, output, constants, plane, reverse, original_call, case, 
         relation["merge"] = prove_face_merge(descendants, merged, witness, restored_bounds=back.bounds)
         relation["merge_boundary_rejection"] = verify_relation_rejection(
             lambda: prove_face_merge(descendants, merged, boundary, restored_bounds=back.bounds))
+        if trace_faces:
+            trace_faces("merge", document, descendants, (merged,))
     saved = call("save-deleted-content", lambda: save_owned_document(app, document))
     checked(saved["ok"], "deleted native content save failed")
     title = _com_value(document, "GetTitle")
@@ -386,6 +390,14 @@ def calibrate_case(app, output, constants, plane, reverse, original_call, case, 
     registry = DocumentRegistry(app); entry = registry.register(document)
     for ref in mutated:
         operation("entity.reference-resolve", {"reference": ref["reference"]}, good=False)
+    if profile_kind == "notch" and trace_faces:
+        checked(_com_value(document, "IsOpenedReadOnly") is True, "reopen must be read-only")
+        listed = operation("entity.list", {"kind": "face"})
+        reopened, relation["reopened"], _ = call("observe-reopened-trim", lambda:
+            read_trim(listed, positive_y_faces(listed["entities"], 15, 1)[0], body_ref))
+        checked(reopened.bounds == merged.bounds and reopened.plane == merged.plane
+                and reopened.scope == merged.scope, "merged face changed after reopen")
+        trace_faces("reopen", document, (*descendants, merged), (reopened,))
     measured = call("measure-reopened-merged-file", lambda: measure_part_windows(document=document))
     case["reopened_metrics"] = measured
     checked(measured["ok"] and abs(measured["metrics"]["volume_mm3"] - 12000) < 1e-5,
