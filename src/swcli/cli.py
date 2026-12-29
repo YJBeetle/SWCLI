@@ -2547,7 +2547,7 @@ def _reference_argument(args):
     if args.reference_file:
         from .topology_references import MAX_TOKEN_CHARS
         from .multibody_reference_contracts import LARGE_TOKEN_CHARS
-        limit = LARGE_TOKEN_CHARS * 4 if getattr(args, "large_topology", False) else MAX_TOKEN_CHARS * 2
+        limit = LARGE_TOKEN_CHARS * 2 if getattr(args, "large_topology", False) else MAX_TOKEN_CHARS * 2
         with open(args.reference_file, "rb") as stream:
             raw = stream.read(limit + 1)
         if len(raw) > limit:

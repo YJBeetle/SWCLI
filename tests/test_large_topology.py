@@ -82,6 +82,21 @@ class LargeTopologyTests(MultibodyFixture):
         with mock.patch.object(b.edges[0], "GetTwoAdjacentFaces2", lambda: []):
             self.assertFalse(self.read()["ok"])
 
+    def test_large_token_budget_is_separate_from_legacy_and_transport(self):
+        from swcli.multibody_reference_contracts import LARGE_TOKEN_CHARS, encode_snapshot
+        from swcli.topology_references import _b64
+        payload = decode_snapshot(self.read()["reference"], large=True)
+        body, = payload["bodies"]
+        body["edges"] = [_b64(i.to_bytes(4, "big") + bytes(500)) for i in range(1536)]
+        token = encode_snapshot(payload, large=True)
+        self.assertTrue(2**20 < len(token) <= LARGE_TOKEN_CHARS)
+        validate_operation_request(COMPARE, dict(reference=token, large_topology=True), **self.ctx)
+        with self.assertRaises(ValueError):
+            decode_snapshot("swref3." + "A"*LARGE_TOKEN_CHARS, large=True)
+        body["edges"].append(_b64(b"extra edge"))
+        with self.assertRaises(ValueError):
+            encode_snapshot(payload, large=True)
+
     def test_scope_and_cli(self):
         for op, params in ((SNAPSHOT, {}), (COMPARE, {"reference": self.read()["reference"]})):
             args = ["entity", op.split(".")[1], "--large-topology", "--document", self.entry.document_id,
