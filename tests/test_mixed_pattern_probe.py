@@ -67,7 +67,7 @@ class MixedProbe(unittest.TestCase):
         self.assertEqual(t.data.ReleaseSelectionAccess.call_count, 2)
         self.assertEqual(t.selection, [])
 
-    def test_public_write_does_not_accept_mixed_seeds(self):
+    def test_public_write_requires_explicit_mixed_seed(self):
         t = self.host
         t.values.pop("stationary_ids")
         t.values["seed_ids"] = [*t.values["seed_ids"], "f-000005"]
@@ -109,19 +109,23 @@ class MixedProbe(unittest.TestCase):
                 self.exercise()
         self.host.manager.CreateFeature.assert_not_called()
 
-    def public_reader(self):
+    def public_reader(self, *, create=False):
         from types import SimpleNamespace
         from unittest.mock import Mock
         from swcli.radial_pattern import VERIFY
 
         t = self.host
-        self.exercise()
-        t.doc.IsOpenedReadOnly = True
-        t.doc.GetSaveFlag = False
-        t.ctx.expected_update_stamp = t.doc.GetUpdateStamp
-        t.ctx.operation = VERIFY
+        if create:
+            t.values.update(simple_hole_id="f-000005")
+        else:
+            self.exercise()
+            t.doc.IsOpenedReadOnly = True
+            t.doc.GetSaveFlag = False
+            t.ctx.expected_update_stamp = t.doc.GetUpdateStamp
+            t.ctx.operation = VERIFY
+            t.values.update(feature_id="f-000004")
         t.values.pop("stationary_ids")
-        t.values.update(feature_id="f-000004", seed_ids=[*t.values["seed_ids"], "f-000005"])
+        t.values["seed_ids"] = [*t.values["seed_ids"], "f-000005"]
         d = SimpleNamespace(Diameter=.006, Type=1, ReverseDirection=False, DraftWhileExtruding=False,
                             DraftAngle=0., FeatureScope=True, AutoSelect=False,
                             GetFeatureScopeBodiesCount=-1, FeatureScopeBodies=[t.body])
@@ -144,6 +148,103 @@ class MixedProbe(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         return t, d
+
+    def test_creation_checks_scope_before_and_after_one_call(self):
+        t, d = self.public_reader(create=True)
+        t.values["seed_ids"].reverse()
+        d.Diameter = .004
+        t.p["seeds"][2]["radius_mm"] = 2.
+        result = t.invoke()
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertEqual(result["simple_hole_id"], "f-000005")
+        self.assertEqual(result["verification"]["simple_hole"]["diameter_mm"], 4.)
+        self.assertEqual(result["verification"]["seeds"][0]["radius_mm"], 2.)
+        self.assertEqual(len(result["verification"]["holes"]), 21)
+        self.assertEqual(d.AccessSelections.call_count, 2)
+        self.assertEqual(d.ReleaseSelectionAccess.call_count, 2)
+        t.manager.CreateFeature.assert_called_once()
+        t.doc.ForceRebuild3.assert_called_once()
+        t.ctx.entry.entities.retire_scope.assert_called_once()
+
+    def test_explicit_role_and_clean_state_required_before_access(self):
+        t, d = self.public_reader(create=True)
+        with patch.dict(t.values, simple_hole_id="f-000002"):
+            self.assertFalse(any(t.invoke()["mutation"].values()))
+        for target, attr, value in ((t.doc, "GetSaveFlag", True), (t.doc, "IsOpenedReadOnly", True),
+                                    (t.doc, "GetPathName", ""), (t.ctx.app, "Visible", True)):
+            with patch.object(target, attr, value):
+                result = t.invoke()
+                self.assertFalse(result["ok"])
+                self.assertFalse(any(result["mutation"].values()))
+        d.AccessSelections.assert_not_called()
+        t.manager.CreateFeature.assert_not_called()
+
+    def test_foreign_body_in_preflight_never_creates(self):
+        t, d = self.public_reader(create=True)
+        d.FeatureScopeBodies = [object()]
+        result = t.invoke()
+        self.assertIn("scope differs", result["error"]["message"])
+        self.assertEqual(result["mutation"], dict(attempted=False, creation_returned=False,
+                                                 may_have_changed=True, selection_access_attempted=True))
+        d.ReleaseSelectionAccess.assert_called_once()
+        t.manager.CreateFeature.assert_not_called()
+        t.ctx.entry.entities.retire_scope.assert_called_once()
+
+    def test_wrong_rebound_outer_face_after_scope_stops(self):
+        t, d = self.public_reader(create=True)
+        with patch.object(probe.radial, "resolve_verified_reference", side_effect=[t.axis, object()]):
+            result = t.invoke()
+        self.assertIn("outer face", result["error"]["message"])
+        d.ReleaseSelectionAccess.assert_called_once()
+        t.manager.CreateFeature.assert_not_called()
+
+    def test_stamp_drift_after_preflight_before_selection_stops(self):
+        t, d = self.public_reader(create=True)
+        def resolve(*_):
+            if d.ReleaseSelectionAccess.called:
+                t.doc.GetUpdateStamp += 1
+            return t.axis
+        with patch.object(probe.radial, "resolve_verified_reference", side_effect=resolve):
+            result = t.invoke()
+        self.assertIn("part changed", result["error"]["message"])
+        t.manager.CreateFeature.assert_not_called()
+
+    def test_scope_stamp_advance_is_not_creation_evidence(self):
+        t, d = self.public_reader(create=True)
+        def unchanged_stamp(data):
+            new = t.create(data)
+            t.doc.GetUpdateStamp -= 1
+            return new
+        t.manager.CreateFeature.side_effect = unchanged_stamp
+        result = t.invoke()
+        self.assertIn("did not advance", result["error"]["message"])
+        d.ReleaseSelectionAccess.assert_called_once()
+        t.data.AccessSelections.assert_not_called()
+        t.manager.CreateFeature.assert_called_once()
+
+    def test_changed_hole_direction_fails_after_creation(self):
+        t, d = self.public_reader(create=True)
+        def flip(data):
+            d.ReverseDirection = True
+            return t.create(data)
+        t.manager.CreateFeature.side_effect = flip
+        result = t.invoke()
+        self.assertIn("definition changed", result["error"]["message"])
+        self.assertEqual(d.ReleaseSelectionAccess.call_count, 2)
+        t.manager.CreateFeature.assert_called_once()
+
+    def test_failed_second_scope_does_not_repeat_creation(self):
+        t, d = self.public_reader(create=True)
+        def change(data):
+            d.FeatureScopeBodies = [object()]
+            return t.create(data)
+        t.manager.CreateFeature.side_effect = change
+        result = t.invoke()
+        self.assertIn("scope differs", result["error"]["message"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertEqual(d.ReleaseSelectionAccess.call_count, 2)
+        t.manager.CreateFeature.assert_called_once()
 
     def test_public_read_exact_definition_and_seed(self):
         t, d = self.public_reader()
@@ -299,7 +400,7 @@ class SimpleHoleFamily(unittest.TestCase):
                 wire.assert_called_once()
                 self.assertEqual(wire.call_args.args, ("feature.list", params))
 
-    def test_reply_binds_hole_to_seed_diameter_and_only_verify(self):
+    def test_reply_binds_hole_to_seed_diameter_and_disallows_implicit_create(self):
         from swcli.radial_pattern import CREATE, VERIFY, validate_reply
         from swcli.result_schemas import OperationResultInvalid
         for op in (VERIFY, CREATE):
@@ -315,3 +416,58 @@ class SimpleHoleFamily(unittest.TestCase):
                 hole["feature_id"] = "f-000003"
             with self.assertRaises(OperationResultInvalid):
                 validate_reply(op, response, request)
+
+    def test_create_routes_and_invalid_combinations(self):
+        from contextlib import redirect_stdout
+        import io
+        from swcli import cli
+        from swcli.operation_schemas import validate_operation_request
+        from swcli.radial_pattern import CREATE, VERIFY
+        from swcli.sdk import Client
+        from swcli.mcp import DaemonBridge
+        from test_full_circle_routes import CONTEXT, REQUEST_ID, stale_reply
+
+        params = dict(test_radial_pattern.BASE, axis_id="e-000001", simple_hole_id="f-000002")
+        for change in (dict(axis_id="f-000001"), dict(simple_hole_id="f-000008"),
+                       dict(stationary_ids=["f-000007"]), dict(geometry_pattern=False),
+                       dict(seed_ids=["f-000002"])):
+            with self.assertRaises(ValueError):
+                validate_operation_request(CREATE, dict(params, **change), **CONTEXT)
+        with self.assertRaises(ValueError):
+            validate_operation_request(VERIFY, dict(params, feature_id="f-000004"), **CONTEXT)
+        for route in ("cli", "sdk.client", "mcp"):
+            with patch("swcli."+route+".call_daemon", side_effect=stale_reply) as wire:
+                if route == "cli":
+                    with redirect_stdout(io.StringIO()):
+                        self.assertEqual(cli.main(["--request-id", REQUEST_ID, "feature", "radial-pattern",
+                            "--axis-id", "e-000001", "--seed-id", "f-000002", "--seed-id", "f-000003",
+                            "--simple-hole-id", "f-000002", "--geometry-pattern", "on", "--total-instances", "7",
+                            "--document", CONTEXT["document_id"], "--if-update-stamp", "12",
+                            "--lease", CONTEXT["lease_id"], "--json"]), 1)
+                elif route == "mcp":
+                    DaemonBridge().call("execute", dict(operation=CREATE, parameters=params,
+                                                       request_id=REQUEST_ID, **CONTEXT))
+                else:
+                    Client().execute(CREATE, params, request_id=REQUEST_ID, **CONTEXT)
+                wire.assert_called_once()
+                self.assertEqual(wire.call_args.args, (CREATE, params))
+
+    def test_create_reply_binds_explicit_identity(self):
+        from swcli.radial_pattern import CREATE, validate_reply
+        from swcli.result_schemas import OperationResultInvalid
+        request, response = test_radial_pattern.example(CREATE)
+        result = response["result"]
+        proof = result["verification"]
+        result["axis_id"] = proof["axis_id"] = request["parameters"]["axis_id"] = "e-000001"
+        result["document"].update(path="model.SLDPRT")
+        result["simple_hole_id"] = request["parameters"]["simple_hole_id"] = "f-000002"
+        with self.assertRaises(OperationResultInvalid):
+            validate_reply(CREATE, response, request)
+        proof["simple_hole"] = dict(feature_id="f-000002", diameter_mm=2., scope_body_count=1, released=True)
+        validate_reply(CREATE, response, request)
+        with patch.dict(proof["simple_hole"], feature_id="f-000003", diameter_mm=3.):
+            with self.assertRaises(OperationResultInvalid):
+                validate_reply(CREATE, response, request)
+        del request["parameters"]["simple_hole_id"]
+        with self.assertRaises(ValueError):
+            validate_reply(CREATE, response, request)

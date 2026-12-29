@@ -18,7 +18,11 @@ DESCRIPTION = ("Full turn on one cylindrical disk. Axis is a registered RefAxis 
                "to keep their holes fixed. Account for every Cut; maximum 60 holes including fixed holes. "
                "Explicit geometry pattern switch. ")
 DESCRIPTIONS = {
-    CREATE: DESCRIPTION + "Create once on the active writable part. Save separately.",
+    CREATE: DESCRIPTION + "Create once on the active writable part. Save separately. To include one "
+                          "explicit-scope through SketchHole alongside 1–7 Cuts, supply its ID both in "
+                          "seed_ids and as simple_hole_id. Requires a saved clean part alone in a hidden "
+                          "session, outer cylinder, geometry pattern on and no stationary cuts. "
+                          "Scope access can advance the stamp even before creation.",
     VERIFY: DESCRIPTION + "Verify the supplied existing pattern and expected options. Selection access "
                           "can change the stamp; refresh entity IDs afterwards. A saved clean read-only "
                           "part alone in a hidden session also permits one explicit-scope SketchHole "
@@ -69,6 +73,10 @@ def check_request(values):
         keys.append(values["feature_id"])
     require(all(type(k) is str for k in keys) and len(set(keys)) == len(keys) and type(values["geometry_pattern"]) is bool,
             "distinct axis, seeds, stationary cuts and pattern and boolean geometry_pattern required")
+    if "simple_hole_id" in values:
+        require(values["simple_hole_id"] in seeds and len(seeds) > 1 and not fixed
+                and values["axis_id"].startswith("e-") and values["geometry_pattern"],
+                "name one SketchHole seed with other cuts, outer cylinder, geometry on and no stationary cuts")
 
 
 def dot(a, b):
@@ -165,10 +173,14 @@ def validate_result(name, result):
             and (not creating or result["document"]["modified"])
             and result["diagnostics"]["healthy"] and not result["diagnostics"]["truncated"]
             and result["diagnostics"]["issue_count"] == 0 and not result["diagnostics"]["issues"], "inconsistent pattern evidence")
+    if creating:
+        require(("simple_hole_id" in result) == ("simple_hole" in proof)
+                and ("simple_hole" not in proof or proof["simple_hole"]["feature_id"] == result["simple_hole_id"]),
+                "simple hole creation proof differs from explicit seed")
     if "simple_hole" in proof:
         hole = proof["simple_hole"]
-        require(not creating and not fixed and result["axis_id"].startswith("e-")
-                and result["geometry_pattern"] is True and not result["document"]["modified"]
+        require(not fixed and result["axis_id"].startswith("e-")
+                and result["geometry_pattern"] is True and result["document"]["modified"] is creating
                 and result["document"]["path"] and len(result["seed_ids"]) > 1
                 and hole["feature_id"] in result["seed_ids"], "unsupported simple hole evidence")
         seed = proof["seeds"][result["seed_ids"].index(hole["feature_id"])]
@@ -193,6 +205,7 @@ def validate_reply(name, response, request):
     validate_operation_result(name, result)
     require(result["ok"] is response["success"] and result["session_id"] == request["session_id"]
             and ("stationary_ids" in result) == ("stationary_ids" in request["parameters"])
+            and ("simple_hole_id" in result) == ("simple_hole_id" in request["parameters"])
             and all(result[k] == v for k, v in request["parameters"].items()), "wrong pattern reply")
     if result["ok"] or "document" in result:
         require(result["document"]["document_id"] == request["document_id"], "wrong pattern document")

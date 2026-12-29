@@ -1304,7 +1304,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     radial_pattern.CREATE: _operation(
-        radial_pattern.CREATE, {**radial_pattern.PARAMETERS, **radial_pattern.OPTIONS},
+        radial_pattern.CREATE, {**radial_pattern.PARAMETERS, **radial_pattern.OPTIONS, "simple_hole_id": radial_pattern.FEATURE},
         required=tuple(radial_pattern.PARAMETERS),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=radial_pattern.DESCRIPTIONS[radial_pattern.CREATE],

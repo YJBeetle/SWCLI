@@ -107,7 +107,7 @@ def _disk(app, doc, values, seeds, stationary, axis, binding, volume, *, complet
     return proof
 
 
-def _unchanged(before, after):
+def _unchanged(before, after, *, complete=True):
     for key in ("normal", "axis_mm", "disk_mm"):
         require(math.dist(before[key], after[key]) <= 1e-6, "disk or axis moved")
     for key in ("depth_mm", "radius_mm"):
@@ -117,7 +117,7 @@ def _unchanged(before, after):
         require(len(old) == len(new), "cut membership changed")
         for previous, current in zip(old, new):
             compare([current], [previous])
-    compare(after["holes"], plan(before))
+    compare(after["holes"], plan(before) if complete else before["holes"])
 
 
 def _sources(app, doc, sources, axis_feature, pattern, *, hole=None):
@@ -148,12 +148,13 @@ def _sources(app, doc, sources, axis_feature, pattern, *, hole=None):
 
 
 def _hole_scope(app, doc, hole, diameter, guard, current, result):
-    # Pattern selection access has already marked the operation as stateful.
+    # Scope rollback can advance the stamp even before CreateFeature.
     receipt = dict(native_evidence={}, cleanup_errors=result["cleanup_errors"], mutation={})
 
     def checkpoint(state):
         require(guard(False) == current and state["update_stamp"] == current["update_stamp"],
                 "part changed before hole scope access")
+        result["mutation"].update(selection_access_attempted=True, may_have_changed=True)
 
     state = simple._access_scope(app, doc, hole, simple.single_body(doc), receipt, checkpoint=checkpoint)
     require(state is not None, "expected explicit single-body scope access")
@@ -164,7 +165,7 @@ def _hole_scope(app, doc, hole, diameter, guard, current, result):
             and receipt["native_evidence"]["scope_access"]["released"] is True
             and simple._guard(app, doc, write=False) == state
             and restored["update_stamp"] == state["update_stamp"], "simple hole scope check expired")
-    return restored, dict(diameter_mm=data["diameter_mm"], scope_body_count=1, released=True)
+    return restored, data
 
 
 @contextmanager
@@ -285,6 +286,7 @@ def _run(ctx, values, result):
     require(type(read_only) is bool and not (create and read_only), "creation requires writable part")
 
     mixed_path = None
+    stable = initial
 
     def guard(strict):
         require(registry.resolve(ctx.document_id, session_id=ctx.session_id) is entry
@@ -299,7 +301,7 @@ def _run(ctx, values, result):
         if mixed_path is not None:
             require(get(doc, "GetPathName") == mixed_path and get(app, "Visible") is False
                     and _integer(get(app, "GetDocumentCount"), "documents") == 1, "mixed document changed")
-        require(not strict or initial == current, "part changed before operation")
+        require(not strict or stable == current, "part changed before operation")
         require(create or current["modified"] == initial["modified"], "verification changed modified state")
         return current
 
@@ -323,12 +325,15 @@ def _run(ctx, values, result):
         reference = capture_verified_reference(app, extension, axis)
     axis_feature = axis if binding is None else None
     hole = None
-    if not create:
+    if not create or "simple_hole_id" in values:
         indices = [i for i, seed in enumerate(seeds) if _types(seed)[1] == "SketchHole"]
+        if create:
+            require(len(indices) == 1 and values["seed_ids"][indices[0]] == values["simple_hole_id"],
+                    "explicit simple hole must match the sole SketchHole seed")
         if indices:
             mixed_path = get(doc, "GetPathName")
             require(len(indices) == 1 and len(seeds) >= 2 and not stationary and binding is not None
-                    and values["geometry_pattern"] is True and read_only and not initial["modified"]
+                    and values["geometry_pattern"] is True and read_only is (not create) and not initial["modified"]
                     and type(mixed_path) is str and mixed_path.strip(), "unsupported mixed pattern context")
             index = indices[0]
             hole = sources.pop(index)
@@ -339,6 +344,18 @@ def _run(ctx, values, result):
     result["before_volume_mm3"] = _volume(doc, ctx.operation)
     before = _disk(app, doc, values, seeds, stationary, axis, binding, result["before_volume_mm3"],
                    complete=not create, original=True)
+    if create and hole is not None:
+        stable, previous = _hole_scope(app, doc, hole, 2*before["seeds"][index]["radius_mm"],
+                                       guard, initial, result)
+        require(dict(stable, update_stamp=initial["update_stamp"]) == initial, "hole scope changed input")
+        # Selection rollback invalidates the public face ID. Resolve its verified
+        # persistent reference again and prove the entire disk before selecting.
+        axis = resolve_verified_reference(extension, reference)
+        _healthy(doc)
+        _sources(app, doc, sources, None, None, hole=hole)
+        refreshed = _disk(app, doc, values, seeds, [], axis, binding, _volume(doc, ctx.operation),
+                          complete=False, original=True)
+        _unchanged(before, refreshed, complete=False)
     settings = dict(_settings(False, 360, values["total_instances"]), EqualSpacing=True,
                     GeometryPattern=values["geometry_pattern"])
     guard(True)
@@ -348,16 +365,20 @@ def _run(ctx, values, result):
         result["feature_id"] = registry.register_feature(entry, feature)
     else:
         result["rebuilt"] = False
-    guard(not create)
+    written = guard(not create)
+    if create and hole is not None:
+        require(written["modified"] and written["update_stamp"] != stable["update_stamp"],
+                "mixed pattern did not advance after scope preflight")
     require(_count(selection) == 0, "selection changed before access")
     _definition(app, doc, feature, reference, seeds, settings, result, binding is not None)
     current = guard(False)
     require(_count(selection) == 0, "selection not restored")
-    require(not create or current["modified"] and current["update_stamp"] != initial["update_stamp"],
+    require(not create or current["modified"] and current["update_stamp"] != stable["update_stamp"],
             "pattern creation did not dirty and advance the model")
     if hole is not None:
         current, evidence = _hole_scope(app, doc, hole, 2*before["seeds"][index]["radius_mm"],
                                         guard, current, result)
+        require(not create or evidence == previous, "simple hole definition changed during creation")
     result["diagnostics"] = _healthy(doc)
     _sources(app, doc, sources, axis_feature, feature, hole=hole)
     resolved = resolve_verified_reference(extension, reference)
@@ -369,7 +390,9 @@ def _run(ctx, values, result):
     require(guard(False) == current and _count(selection) == 0, "state changed during readback")
     result["verification"] = dict(after, released=True, equal_spacing=True)
     if hole is not None:
-        result["verification"]["simple_hole"] = dict(evidence, feature_id=values["seed_ids"][index])
+        result["verification"]["simple_hole"] = dict(
+            feature_id=values["seed_ids"][index], diameter_mm=evidence["diameter_mm"],
+            scope_body_count=evidence["scope_body_count"], released=True)
     return current
 
 
