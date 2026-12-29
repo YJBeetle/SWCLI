@@ -264,6 +264,14 @@ def _access(app, doc, cut, plan, expected, originals, registry, stamp, guard, re
                     raise
 
 
+def _check_new_sources(plan, frame, registry, entry):
+    for name in plan.get("replacement", ()):
+        if name not in plan["profiles"] + plan["guides"]:
+            require(read(registry[name], "GetOwnerFeature") is None, "replacement already consumed")
+            source, = [f for f in frame["features"] if f["name"] == name]
+            require(source["index"] < entry["index"], "replacement must precede the loft")
+
+
 def execute(app, doc, prior, plan, guard, inspect, result):
     if "all_configurations" in plan:
         from .windows_loft_configurations import edit_all
@@ -334,11 +342,7 @@ def _active(app, doc, prior, plan, guard, inspect, result, *, binding_pair=None)
     resize = len(expected[1]) != len(desired[1])
     if resize:
         loft_edit.verify_retained(expected[1], desired[1], proof["intersections_before_mm"], hits)
-    for name in plan.get("replacement", ()):
-        if name not in plan["profiles"] + plan["guides"]:
-            require(read(registry[name], "GetOwnerFeature") is None, "replacement already consumed")
-            source, = [f for f in frame["features"] if f["name"] == name]
-            require(source["index"] < entry["index"], "replacement must precede the loft")
+    _check_new_sources(plan, frame, registry, entry)
     require(state(doc) == (config, stamp, dirty), "state changed during preflight")
     current = _access(app, doc, cut, plan, expected, originals, registry, stamp, bound, result,
                       commit=write, phase="before")

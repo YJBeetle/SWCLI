@@ -78,6 +78,62 @@ class Configurations(test_loft_edit.LoftEditFixture):
         self.cut.ModifyDefinition.assert_called_once()
 
     def test_both_configs(self):
+        self.check_clients()
+
+    def test_insert_in_both(self):
+        self.prepare_resize("GK", "GHK")
+        self.check_clients()
+
+    def test_added_guide_owned_by_peer(self):
+        self.prepare_resize("GK", "GHK")
+        manager = self.doc.ConfigurationManager
+        self.guides[1].GetOwnerFeature = lambda: self.cut if manager.ActiveConfiguration.Name == "Peer" else None
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("already consumed", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_added_guide_reference_changed_on_peer_rebuild(self):
+        self.prepare_resize("GK", "GHK")
+
+        def rebuild(top):
+            if self.doc.ConfigurationManager.ActiveConfiguration.Name == "Peer":
+                self.objects[self.guides[1].reference] = self.guides[0]
+            return True
+
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("sketch identity", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_added_guide_intersection_drift_on_peer(self):
+        self.prepare_resize("GK", "GHK")
+        original = self.pierce.side_effect
+
+        def drift(app, feature, equation, sections):
+            points = original(app, feature, equation, sections)
+            if (feature.Name == "H" and self.cut.ModifyDefinition.called
+                    and self.doc.ConfigurationManager.ActiveConfiguration.Name == "Peer"):
+                points[0][0] += .01
+            return points
+
+        self.pierce.side_effect = drift
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("intersections changed", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_insert_rejects_reordered_or_lost_guides(self):
+        self.prepare_resize("GK", "GHK")
+        for replacement in ("KHG", "GHL"):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.plan, replacement=list(replacement)), **self.ctx)
+
+    def check_clients(self):
         validate_operation_request(OP, self.plan, **self.ctx)
         result = self.edit_owned()
         self.assertTrue(result["ok"], result.get("error"))
@@ -86,7 +142,8 @@ class Configurations(test_loft_edit.LoftEditFixture):
         self.assertEqual(self.data.ReleaseSelectionAccess.call_count, 4)
         proof = result["loft_edit"]
         self.assertTrue(proof["configuration_restored"])
-        self.assertEqual([c["guides"] for c in proof["configuration_checks"]], [list("GHK"), list("GK"), list("GK")])
+        self.assertEqual([c["guides"] for c in proof["configuration_checks"]],
+                         [self.plan["guides"], self.plan["replacement"], self.plan["replacement"]])
         command = ["document", "edit-loft", "--document", self.ctx["document_id"], "--if-update-stamp", "12",
                    "--lease", self.ctx["lease_id"], "--plan", json.dumps(self.plan)]
         self.assertEqual(_typed_operation(build_parser().parse_args(command)),
@@ -94,7 +151,7 @@ class Configurations(test_loft_edit.LoftEditFixture):
         reply = dict(api_version="swcli/v1", success=True, request_id="id", duration_ms=1, result=result)
         with patch("swcli.sdk.client.call_daemon", return_value=reply):
             client = Client(session_id="writer")
-            client.execute(OP, self.plan, **self.ctx, request_id="id").require_result()
+            client.document.edit_loft(**self.plan, **self.ctx, request_id="id").require_result()
             with self.assertRaises(ProtocolError):
                 client.execute(OP, dict(self.plan, all_configurations=["Default", "Other"]), **self.ctx, request_id="id")
         with patch("swcli.mcp.call_daemon", return_value=reply):

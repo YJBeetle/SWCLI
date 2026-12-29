@@ -13,6 +13,16 @@ from .windows_multibody_references import capture_census
 from .windows_parametric import state
 
 
+def _all_hits(app, doc, frame, plan, registry, entry, edited):
+    # A resize is ordered pure insertion or removal. The longer sequence
+    # includes every new or detached sketch as well as the retained ones.
+    names = max(plan["guides"], plan["replacement"], key=len)
+    hits = loft._bind(app, doc, frame, plan["profiles"], names, registry)
+    if not edited:
+        loft._check_new_sources(plan, frame, registry, entry)
+    return names, hits
+
+
 def _initial(app, doc, frame, plan):
     """The existing explicit cut defines the target, never enumeration order."""
     cut, entry = loft._resolve(app, doc, frame, plan["feature_name"], "BlendCut")
@@ -31,7 +41,7 @@ def _initial(app, doc, frame, plan):
     snapshot = dict(bodies=capture_census(app, read(doc, "Extension"), ordered))
     originals = [row.body for row in ordered]
     registry = {}
-    hits = loft._bind(app, doc, frame, plan["profiles"], plan["guides"], registry)
+    _, hits = _all_hits(app, doc, frame, plan, registry, entry, False)
     masses = loft._inventory(app, doc, originals, 0, snapshot)
     # Capture while this configuration is active. A different configuration's
     # rebuild may invalidate even the feature wrappers retained by this one.
@@ -59,8 +69,8 @@ def _rebind(app, doc, frame, plan, baseline, edited):
     for a, b in zip(masses[int(edited):], live[int(edited):]):
         require(len(a) == len(b) and all(math.isclose(x, y, abs_tol=1e-12, rel_tol=1e-9)
                                          for x, y in zip(a, b)), "configuration control mass changed")
-    actual = loft._bind(app, doc, frame, plan["profiles"], plan["guides"], registry)
-    loft_edit.verify_retained(plan["guides"], plan["guides"], hits, actual)
+    names, actual = _all_hits(app, doc, frame, plan, registry, entry, edited)
+    loft_edit.verify_retained(names, names, hits, actual)
     return snapshot, bodies
 
 

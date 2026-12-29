@@ -64,11 +64,11 @@ def validate(plan, snapshot):
         raise ValueError("verify an explicit target before replacing loft sources")
     if "all_configurations" in plan:
         names = plan["all_configurations"]
-        if (intent != "replace-guides" or len(plan["replacement"]) >= len(guides)
+        if (intent != "replace-guides" or len(plan["replacement"]) == len(guides)
                 or snapshot is not None or len(names) != 2 or names[0] != plan["configuration"]
                 or names[0].casefold() == names[1].casefold()
                 or any(n.strip() != n or "\x00" in n for n in names)):
-            raise ValueError("all_configurations requires active then peer, ordered guide removal and no snapshot")
+            raise ValueError("all_configurations requires active then peer, ordered guide insertion or removal and no snapshot")
     old = profiles if intent == "replace-profiles" else guides
     if replacing:
         new = plan["replacement"]
@@ -184,7 +184,7 @@ def check_result(result):
         peer = checks[0]["configuration"] if checks else active
         if (n != 2 or evidence["intent"] != "replace-guides" or evidence["target_body_index"] != 0
                 or not evidence["configuration_restored"] or active.casefold() == peer.casefold()
-                or len(first["guides"]) <= len(last["guides"]) or len(checks) != 3
+                or len(first["guides"]) == len(last["guides"]) or len(checks) != 3
                 # SOLIDWORKS maintains a separate update stamp per configuration.
                 or evidence["configuration_stamp_before"] != first["stamp_before"]
                 or checks[0]["stamp_after"] >= checks[1]["stamp_after"]

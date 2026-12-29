@@ -220,7 +220,7 @@ SOLIDWORKS 2025 SP5，公开 SDK `457387fe`。在三截面、双实体、显式�
 
 ## 显式编辑两个配置
 
-开发候选允许从已有放样切除中按原顺序移除部分引导线。以实际名称替换示例字段，CLI 的 `--plan`、SDK 及 MCP 的 `parameters` 接受相同计划。省略 `all_configurations` 仍要求单配置。
+开发候选允许从已有放样切除中保持已有相对顺序增补或移除引导线。以实际名称替换示例字段，CLI 的 `--plan`、SDK 及 MCP 的 `parameters` 接受相同计划。省略 `all_configurations` 仍要求单配置。
 
 ```python
 plan = dict(configuration="默认", all_configurations=["默认", "对照"],
@@ -246,3 +246,7 @@ plan = dict(configuration="默认", all_configurations=["默认", "对照"],
 | 首次失败 vdconfig23601 | `42ce1d27511e6f07e1abd99f7f5ad32739b0c2fc7a8d00f43bf0f7c5069472d6` |
 | 编辑 vdconfig23602 | `eefc42dc38c3080ea6ec155a8ab016a4fc8af6987a82e6dce7692babc211f6ff` |
 | 重开 vdconfig23612 | `47a2f26a6cad6164b8c78bce157996d4b9790a108846dfdd6c8b628c4e077ae8` |
+
+### 双配置按序增补
+
+例如在上一轮保存件的独立副本上，先重新读取活动配置、切除索引、有序来源和更新戳。将示例中的 `guides` 改为 `["导线A", "导线C"]`，将 `replacement` 改为 `["导线A", "导线B", "导线C", "导线D"]`。两个配置均要求新增的草图未被消费、先于切除，且与各截面存在按序的唯一交点。不能同时删除或交换原有来源。提交前分别绑定两侧完整引导线集合，重建后逐条解析持久引用并复查交点。第二配置若仍保留旧定义，则报告提交后的失败，不重复写入。本次增补先以模拟宿主、CLI、SDK 和 MCP 契约测试覆盖。
