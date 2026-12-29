@@ -1609,7 +1609,7 @@ class FeatureOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
 
-    def list(self, *, max_features: Union[int, Unset] = UNSET, revolves: Union[bool, Unset] = UNSET, chamfers: Union[bool, Unset] = UNSET, fillets: Union[bool, Unset] = UNSET, circular_patterns: Union[bool, Unset] = UNSET, reference_axes: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.FeatureListResult]:
+    def list(self, *, max_features: Union[int, Unset] = UNSET, revolves: Union[bool, Unset] = UNSET, chamfers: Union[bool, Unset] = UNSET, fillets: Union[bool, Unset] = UNSET, circular_patterns: Union[bool, Unset] = UNSET, reference_axes: Union[bool, Unset] = UNSET, simple_holes: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.FeatureListResult]:
         """feature.list; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         if max_features is not UNSET:
@@ -1624,6 +1624,8 @@ class FeatureOperations:
             parameters['circular_patterns'] = circular_patterns
         if reference_axes is not UNSET:
             parameters['reference_axes'] = reference_axes
+        if simple_holes is not UNSET:
+            parameters['simple_holes'] = simple_holes
         return cast("Response[models.FeatureListResult]", self._client._execute('feature.list', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 

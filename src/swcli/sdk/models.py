@@ -3314,14 +3314,15 @@ class FeatureListParameters(TypedDict, total=False):
     fillets: bool
     circular_patterns: bool
     reference_axes: bool
+    simple_holes: bool
 
 
 class FeatureListResultFeaturesItem(TypedDict):
     feature_id: str
     name: str
     type: str
-    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet', 'CirPattern', 'RefAxis']
-    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer', 'fillet', 'circular-pattern', 'reference-axis']
+    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet', 'CirPattern', 'RefAxis', 'SketchHole']
+    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer', 'fillet', 'circular-pattern', 'reference-axis', 'simple-hole']
 
 
 class FeatureListResultObservationBefore(TypedDict):
@@ -3351,7 +3352,7 @@ class FeatureListResult(_FeatureListResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers', 'part-fillets', 'part-circular-patterns', 'part-reference-axes']
+    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers', 'part-fillets', 'part-circular-patterns', 'part-reference-axes', 'part-simple-holes']
     features: List[FeatureListResultFeaturesItem]
     count: int
     observation: FeatureListResultObservation
@@ -6406,6 +6407,35 @@ class FeatureVerifyRadialPatternParameters(_FeatureVerifyRadialPatternParameters
     stationary_ids: List[str]
 
 
+class FeatureVerifyRadialPatternResultVerificationSimpleHole(TypedDict):
+    feature_id: str
+    diameter_mm: float
+    scope_body_count: Literal[1]
+    released: Literal[True]
+
+
+class _FeatureVerifyRadialPatternResultVerificationRequired(TypedDict):
+    axis_mm: List[float]
+    normal: List[float]
+    disk_mm: List[float]
+    depth_mm: float
+    radius_mm: float
+    seeds: List[FeatureRadialPatternResultVerificationSeedsItem]
+    holes: List[FeatureRadialPatternResultVerificationSeedsItem]
+    geometry_pattern: bool
+    total_instances: int
+    seed_ids: List[str]
+    axis_id: str
+    released: Literal[True]
+    equal_spacing: Literal[True]
+
+
+class FeatureVerifyRadialPatternResultVerification(_FeatureVerifyRadialPatternResultVerificationRequired, total=False):
+    stationary_ids: List[str]
+    stationary_holes: List[FeatureRadialPatternResultVerificationSeedsItem]
+    simple_hole: FeatureVerifyRadialPatternResultVerificationSimpleHole
+
+
 class _FeatureVerifyRadialPatternResultRequired(TypedDict):
     ok: bool
     action: Literal['feature.verify-radial-pattern']
@@ -6423,7 +6453,7 @@ class FeatureVerifyRadialPatternResult(_FeatureVerifyRadialPatternResultRequired
     document: DocumentState
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    verification: FeatureRadialPatternResultVerification
+    verification: FeatureVerifyRadialPatternResultVerification
     before_volume_mm3: float
     after_volume_mm3: float
     rebuilt: bool
