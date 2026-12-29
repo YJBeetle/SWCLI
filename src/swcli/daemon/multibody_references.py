@@ -6,7 +6,7 @@ from ..hosts.windows_multibody_references import (
     capture_census, compare_census, confirm_census, describe_census, observe_census, scoped_path,
 )
 from ..hosts.windows_topology_references import PersistentReferenceScopeMismatch
-from ..multibody_reference_contracts import COMPARE, POLICY, decode_snapshot, encode_snapshot
+from ..multibody_reference_contracts import ADDITIONS, COMPARE, POLICY, decode_snapshot, encode_snapshot
 
 
 def multibody_reference_operation(context, values, *, with_document):
@@ -25,9 +25,12 @@ def multibody_reference_operation(context, values, *, with_document):
         if payload and any(payload[key] != value for key, value in scope.items()):
             raise PersistentReferenceScopeMismatch("saved path or exact configuration differs from snapshot")
         extension = _com_value(document, "Extension")
+        additions = values.get("allow_added_members", False)
+        if additions and (not large or payload is None):
+            raise ValueError("additions require large topology comparison")
         if large:
             from ..hosts.windows_large_topology import confirm_large, observe_large
-            current, members = observe_large(app, document, extension, payload)
+            current, members = observe_large(app, document, extension, payload, allow_added_members=additions)
             staged["large_topology"] = True
         else:
             current = observe_census(app, document)
@@ -42,7 +45,16 @@ def multibody_reference_operation(context, values, *, with_document):
             staged["correspondence"] = members if large else compare_census(
                 app, extension, payload["bodies"], current, bidirectional=True)
             staged["native_status"] = 0
-        staged.update(reference_scope=scope, topology_policy=POLICY,
+            if additions:
+                staged["added_members"] = []
+                for row in members:
+                    body = current[row["body"]]
+                    extra = {"body": row["body"]}
+                    for kind in ("faces", "edges"):
+                        mapped = set(row[kind])
+                        extra[kind] = [i for i in range(len(getattr(body, kind))) if i not in mapped]
+                    staged["added_members"].append(extra)
+        staged.update(reference_scope=scope, topology_policy=ADDITIONS if additions else POLICY,
                       captured_update_stamp=stamp, bodies=describe_census(current))
         if large:
             confirm_large(app, document, current)

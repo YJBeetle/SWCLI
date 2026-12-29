@@ -55,8 +55,8 @@ class _Index:
         _same(self.app, self.members[i], member, "indexed member")
         return i
 
-    def match(self, stored):
-        if len(stored) != len(self.members):
+    def match(self, stored, *, allow_added=False):
+        if len(stored) > len(self.members) or (not allow_added and len(stored) != len(self.members)):
             raise Changed("complete topology counts changed")
         matches = [self.find(_resolve(self.extension, ref)) for ref in stored]
         if len(set(matches)) != len(matches):
@@ -94,7 +94,7 @@ def _check_edges(app, faces, edges):
         previous.append(edge)
 
 
-def observe_large(app, document, extension, payload):
+def observe_large(app, document, extension, payload, *, allow_added_members=False):
     rows = _arrays(document, app)
     bodies = _Index(app, extension, [row.body for row in rows])
     captured, indices = [], []
@@ -112,7 +112,9 @@ def observe_large(app, document, extension, payload):
     mapping = []
     for old, index in zip(stored, order):
         faces, edges = indices[index]
-        mapping.append(dict(body=index, faces=faces.match(old["faces"]), edges=edges.match(old["edges"])))
+        mapping.append(dict(body=index,
+                            faces=faces.match(old["faces"], allow_added=allow_added_members),
+                            edges=edges.match(old["edges"], allow_added=allow_added_members)))
     return rows, mapping
 
 

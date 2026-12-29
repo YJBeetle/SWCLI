@@ -1658,9 +1658,10 @@ OPERATION_CATALOG.update({
 OPERATION_CATALOG.update({
     SNAPSHOT: _operation(SNAPSHOT, {"large_topology": _boolean()}, **_DOCUMENT_READ_CONTEXT,
                          description="Capture all body, face and edge references of a saved single-configuration solid part."),
-    COMPARE: _operation(COMPARE, {"reference": SNAPSHOT_TOKEN, "large_topology": _boolean()},
+    COMPARE: _operation(COMPARE, {"reference": SNAPSHOT_TOKEN, "large_topology": _boolean(),
+                                  "allow_added_members": _boolean()},
                         required=("reference",), **_DOCUMENT_READ_CONTEXT,
-                        description="Compare a saved part with a complete native multibody reference snapshot."),
+                        description="Compare a saved part against native references. With large_topology, allow_added_members reports extra faces and edges only if all original members still resolve uniquely on the same bodies."),
 })
 
 OPERATION_CATALOG.update({
@@ -2386,6 +2387,8 @@ def validate_operation_request(
                 or type(expected_update_stamp) is not int or expected_update_stamp < 0):
             raise ValueError("large topology requires explicit document and current stamp")
     if operation == COMPARE:
+        if parameters.get("allow_added_members") and not parameters.get("large_topology"):
+            raise ValueError("allow_added_members requires large_topology")
         decode_snapshot(parameters["reference"], large=parameters.get("large_topology", False))
     if operation == "dimension.discover-rectangle" and (
         "target_width_mm" in parameters or "target_height_mm" in parameters

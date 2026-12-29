@@ -28,7 +28,7 @@ def check_reopen(snapshot, comparison, *, submitted_reference):
         if (not result["ok"] or not result.get("large_topology")
                 or result["document"]["modified"] or not result["observation"]["unchanged"]):
             raise ValueError("expected clean large topology observation")
-    if (snapshot["reference"] != submitted_reference
+    if ("added_members" in comparison or snapshot["reference"] != submitted_reference
             or snapshot["session_id"] != comparison["session_id"]
             or snapshot["document"]["document_id"] == comparison["document"]["document_id"]
             or snapshot["reference_scope"] != comparison["reference_scope"]

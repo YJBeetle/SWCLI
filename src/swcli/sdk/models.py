@@ -8839,6 +8839,13 @@ class _EntityReferenceCompareParametersRequired(TypedDict):
 
 class EntityReferenceCompareParameters(_EntityReferenceCompareParametersRequired, total=False):
     large_topology: bool
+    allow_added_members: bool
+
+
+class EntityReferenceCompareResultAddedMembersItem(TypedDict):
+    body: int
+    faces: List[int]
+    edges: List[int]
 
 
 class EntityReferenceCompareResultCorrespondenceItem(TypedDict):
@@ -8859,11 +8866,12 @@ class EntityReferenceCompareResult(_EntityReferenceCompareResultRequired, total=
     error: DocumentCreateResultError
     large_topology: Literal[True]
     reference_scope: EntityReferenceCreateResultReferenceScope
-    topology_policy: Literal['complete-body-face-edge-bijection']
+    topology_policy: Literal['complete-body-face-edge-bijection', 'original-members-plus-additions']
     captured_update_stamp: int
     bodies: List[EntityReferenceSnapshotResultBodiesItem]
     observation: FeatureListResultObservation
     native_status: int
+    added_members: List[EntityReferenceCompareResultAddedMembersItem]
     correspondence: List[EntityReferenceCompareResultCorrespondenceItem]
 
 

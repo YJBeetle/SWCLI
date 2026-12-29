@@ -1498,12 +1498,14 @@ class EntityOperations:
         return cast("Response[models.EntityReferenceSnapshotResult]", self._client._execute('entity.reference-snapshot', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def reference_compare(self, *, reference: str, large_topology: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.EntityReferenceCompareResult]:
+    def reference_compare(self, *, reference: str, large_topology: Union[bool, Unset] = UNSET, allow_added_members: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.EntityReferenceCompareResult]:
         """entity.reference-compare; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['reference'] = reference
         if large_topology is not UNSET:
             parameters['large_topology'] = large_topology
+        if allow_added_members is not UNSET:
+            parameters['allow_added_members'] = allow_added_members
         return cast("Response[models.EntityReferenceCompareResult]", self._client._execute('entity.reference-compare', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 

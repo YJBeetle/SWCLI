@@ -28,8 +28,8 @@ class LargeTopologyTests(MultibodyFixture):
             edge.GetTwoAdjacentFaces2 = lambda i=i: (b.faces[i % 66], b.faces[i % 66 + 1])
         self.ctx = dict(document_id=self.entry.document_id, expected_update_stamp=12)
 
-    def read(self, token=None):
-        params = dict(large_topology=True)
+    def read(self, token=None, **options):
+        params = dict(large_topology=True, **options)
         if token:
             params["reference"] = token
         op = COMPARE if token else SNAPSHOT
@@ -68,6 +68,57 @@ class LargeTopologyTests(MultibodyFixture):
         self.assertEqual(row["edges"], list(reversed(range(132))))
         self.assertEqual(row["faces"], list(reversed(range(67))))
         self.assertLess(self.app.IsSame.call_count, 10000)
+
+    def test_added_members_keep_every_original_identity(self):
+        from copy import deepcopy
+        from swcli.result_schemas import OperationResultInvalid
+
+        ref = self.read()["reference"]
+        b = self.body1
+        b.faces.insert(1, self.native_object("new-face", GetBody=lambda: b, GetNextFace=lambda: b.faces[2]))
+        b.edges.append(self.native_object("new-edge", GetBody=lambda: b,
+                                         GetTwoAdjacentFaces2=lambda: b.faces[:2]))
+        self.assertFalse(self.read(ref)["ok"])
+        out = self.read(ref, allow_added_members=True)
+        self.assertTrue(out["ok"], out.get("error"))
+        self.assertEqual(out["added_members"], [dict(body=0, faces=[1], edges=[132])])
+        self.assertEqual(out["correspondence"][0]["faces"], [0, *range(2, 68)])
+        params = dict(reference=ref, large_topology=True, allow_added_members=True)
+        req = dict(request_id="test", session_id="reader", parameters=params, **self.ctx)
+        reply = dict(api_version="swcli/v1", request_id="test", success=True, duration_ms=0, result=out)
+        with self.assertRaisesRegex(ValueError, "policy"):
+            validate_reply(COMPARE, reply, dict(req, parameters=dict(reference=ref, large_topology=True)))
+        for field, bad in (("faces", []), ("faces", [0]), ("edges", [132, 132]), ("body", 1)):
+            altered = deepcopy(reply)
+            altered["result"]["added_members"][0][field] = bad
+            with self.assertRaises(OperationResultInvalid):
+                validate_reply(COMPARE, altered, req)
+        # No substitution: removing one old member restores the old count but not its identity.
+        b.edges.pop(0)
+        failed = self.read(ref, allow_added_members=True)
+        self.assertFalse(failed["ok"])
+        self.assertNotIn("added_members", failed)
+        self.assertNotIn("correspondence", failed)
+
+    def test_additions_are_explicit_and_body_count_is_strict(self):
+        ref = self.read()["reference"]
+        args = ["entity", "reference-compare", "--large-topology", "--reference", ref,
+                "--allow-added-members", "--document", self.entry.document_id, "--if-update-stamp", "12"]
+        self.assertEqual(_typed_operation(build_parser().parse_args(args))[:2],
+                         (COMPARE, dict(reference=ref, large_topology=True, allow_added_members=True)))
+        with self.assertRaisesRegex(ValueError, "requires large_topology"):
+            validate_operation_request(COMPARE, dict(reference=ref, allow_added_members=True), **self.ctx)
+        unchanged = self.read(ref, allow_added_members=True)
+        self.assertEqual(unchanged["added_members"], [dict(body=0, faces=[], edges=[])])
+        other = self.body("another")
+        other.GetFirstFace = lambda: other.faces[0]
+        other.faces[0].GetNextFace = lambda: other.faces[1]
+        other.faces[1].GetNextFace = lambda: None
+        for edge in other.edges:
+            edge.GetTwoAdjacentFaces2 = lambda: other.faces
+        self.bodies.append(other)
+        failed = self.read(ref, allow_added_members=True)
+        self.assertIn("counts changed", failed["error"]["message"])
 
     def test_oversized_and_missing_census(self):
         b = self.body1

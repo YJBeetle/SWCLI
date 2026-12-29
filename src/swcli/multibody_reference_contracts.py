@@ -10,6 +10,7 @@ SNAPSHOT = "entity.reference-snapshot"
 COMPARE = "entity.reference-compare"
 OPERATIONS = (SNAPSHOT, COMPARE)
 POLICY = "complete-body-face-edge-bijection"
+ADDITIONS = "original-members-plus-additions"
 MAX_BODIES = 4
 MAX_MEMBERS = 64
 TOKEN_SCHEMA = {"type": "string", "minLength": 8, "maxLength": MAX_TOKEN_CHARS,
@@ -171,6 +172,9 @@ def result_fields():
         "faces": _array({**index, "maximum": LARGE_LIMITS["faces"] - 1}, 1, LARGE_LIMITS["faces"]),
         "edges": _array({**index, "maximum": LARGE_LIMITS["edges"] - 1}, 1, LARGE_LIMITS["edges"]),
     })
+    added = deepcopy(mapping)
+    for kind in ("faces", "edges"):
+        added["properties"][kind]["minItems"] = 0
     common = {
         "large_topology": {"const": True},
         "reference_scope": SCOPE_SCHEMA,
@@ -184,7 +188,9 @@ def result_fields():
                 "captured_update_stamp", "bodies", "observation")
     return {
         SNAPSHOT: ({**common, "reference": READ_TOKEN}, (*required, "reference")),
-        COMPARE: ({**common, "correspondence": _array(mapping, 1, MAX_BODIES)},
+        COMPARE: ({**common, "topology_policy": {"type": "string", "enum": [POLICY, ADDITIONS]},
+                   "added_members": _array(added, 1, MAX_BODIES),
+                   "correspondence": _array(mapping, 1, MAX_BODIES)},
                   (*required, "correspondence", "native_status")),
     }
 
@@ -229,9 +235,16 @@ def validate_result(name, result):
         mapping = result["correspondence"]
         if result["native_status"] != 0 or sorted(row["body"] for row in mapping) != list(range(len(bodies))):
             raise ValueError("body correspondence is not a complete bijection")
-        for row in mapping:
+        added = result.get("added_members")
+        if result["topology_policy"] == ADDITIONS:
+            if not large or not added or [r["body"] for r in added] != [r["body"] for r in mapping]:
+                raise ValueError("missing or mismatched additions")
+        elif added is not None:
+            raise ValueError("unexpected additions in strict comparison")
+        for i, row in enumerate(mapping):
             for kind in ("faces", "edges"):
-                if sorted(row[kind]) != list(range(len(bodies[row["body"]][kind]))):
+                extra = added[i][kind] if added else []
+                if extra != sorted(extra) or sorted(row[kind] + extra) != list(range(len(bodies[row["body"]][kind]))):
                     raise ValueError("member correspondence is not a complete bijection")
 
 
@@ -352,6 +365,9 @@ def validate_reply(name, response, request):
             or doc["update_stamp"] != request["expected_update_stamp"]):
         raise ValueError("large topology scope mismatch")
     if name == COMPARE:
+        expected = ADDITIONS if params.get("allow_added_members") else POLICY
+        if result["topology_policy"] != expected:
+            raise ValueError("unexpected topology comparison policy")
         stored = decode_snapshot(params["reference"], large=True)
         if (any(stored[k] != result["reference_scope"][k] for k in ("document_path", "configuration"))
                 or stored["captured_update_stamp"] != result["captured_update_stamp"]

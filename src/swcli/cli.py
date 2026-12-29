@@ -1319,6 +1319,9 @@ def build_parser() -> argparse.ArgumentParser:
                              help="return all live edge IDs in capture order (requires document and stamp)")
     entity_reference_compare = entity_commands.add_parser(
         "reference-compare", help="compare a complete multi-solid part reference snapshot")
+    entity_reference_compare.add_argument(
+        "--allow-added-members", action="store_true",
+        help="report extra faces and edges while requiring every old identity (requires --large-topology)")
     entity_reference_snapshot = entity_commands.add_parser(
         "reference-snapshot", help="capture a complete multi-solid part reference snapshot")
     for command in (entity_reference_resolve, entity_reference_compare):
@@ -2775,6 +2778,8 @@ def _typed_operation(
             parameters = {"reference": reference}
             if args.entity_command == "reference-compare" and args.large_topology:
                 parameters["large_topology"] = True
+            if args.entity_command == "reference-compare" and args.allow_added_members:
+                parameters["allow_added_members"] = True
             if args.entity_command == "reference-resolve" and args.include_face_map:
                 parameters["include_face_map"] = True
             if args.entity_command == "reference-resolve" and args.include_edge_map:
