@@ -11,12 +11,15 @@ PARAMETERS = {
     "geometry_pattern": {"type": "boolean"},
     "total_instances": {"type": "integer", "minimum": 2, "maximum": 60},
 }
-OPTIONS = {"stationary_ids": PARAMETERS["seed_ids"]}
+OPTIONS = {"stationary_ids": PARAMETERS["seed_ids"], "chamfer_id": FEATURE}
 DESCRIPTION = ("Full turn on one cylindrical disk. Axis is a registered RefAxis parallel to the holes "
                "or the outer cylindrical face. Supply 1–8 distinct through-all Cut seeds, 2–60 "
                "instances including seeds. Explicitly list up to 8 other through-all Cuts in stationary_ids "
                "to keep their holes fixed. Account for every Cut; maximum 60 holes including fixed holes. "
-               "Explicit geometry pattern switch. ")
+               "Explicit geometry pattern switch. To repeat one Cut with its upper rim chamfer, supply "
+               "the Cut in seed_ids and a separate chamfer_id. Requires a saved clean Z disk alone "
+               "in a hidden session, outer cylinder, geometry pattern on and at most 64 faces. "
+               "Open writable for creation or read-only for verification. ")
 DESCRIPTIONS = {
     CREATE: DESCRIPTION + "Create once on the active writable part. Save separately. To include one "
                           "explicit-scope through SketchHole alongside 1–7 Cuts, supply its ID both in "
@@ -44,13 +47,22 @@ PROOF = {
     "released": {"const": True}, "equal_spacing": {"const": True},
 }
 PROOF_OPTIONS = {
-    **OPTIONS, "stationary_holes": {"type": "array", "minItems": 1, "maxItems": 8, "items": _HOLE},
+    "stationary_ids": OPTIONS["stationary_ids"], "stationary_holes": {"type": "array", "minItems": 1, "maxItems": 8, "items": _HOLE},
 }
 SIMPLE_HOLE = {
     "type": "object", "additionalProperties": False,
     "required": ["feature_id", "diameter_mm", "scope_body_count", "released"],
     "properties": {"feature_id": FEATURE, "diameter_mm": _POS, "scope_body_count": {"const": 1},
                    "released": {"const": True}},
+}
+_CONE = {"type": "object", "additionalProperties": False, "required": ["center_mm", "area_mm2"],
+         "properties": {"center_mm": _VECTOR, "area_mm2": _POS}}
+CHAMFER = {
+    "type": "object", "additionalProperties": False,
+    "required": ["feature_id", "cut_id", "distance_mm", "released", "cones"],
+    "properties": {"feature_id": FEATURE, "cut_id": FEATURE, "distance_mm": _POS,
+                   "released": {"const": True},
+                   "cones": {"type": "array", "items": _CONE, "minItems": 2, "maxItems": 30}},
 }
 FLAGS = ("attempted", "creation_returned", "selection_access_attempted", "may_have_changed")
 
@@ -71,6 +83,12 @@ def check_request(values):
     keys = [values["axis_id"], *seeds, *fixed]
     if "feature_id" in values:
         keys.append(values["feature_id"])
+    if "chamfer_id" in values:
+        keys.append(values["chamfer_id"])
+        require(len(seeds) == 1 and "simple_hole_id" not in values
+                and type(values["axis_id"]) is str and values["axis_id"].startswith("e-")
+                and values["geometry_pattern"] is True and 3+2*n+len(fixed) <= 64,
+                "chamfer requires one Cut, outer cylinder, geometry on and at most 64 faces")
     require(all(type(k) is str for k in keys) and len(set(keys)) == len(keys) and type(values["geometry_pattern"]) is bool,
             "distinct axis, seeds, stationary cuts and pattern and boolean geometry_pattern required")
     if "simple_hole_id" in values:
@@ -148,6 +166,28 @@ def compare(actual, expected):
     require(not rest, "unexpected holes")
 
 
+def cone_plan(proof, distance):
+    """Check full-size mouths against each other, retained holes and the rim."""
+    seed, = proof["seeds"]
+    require(math.isfinite(distance) and 1e-5 < distance < proof["depth_mm"]-1e-5
+            and math.dist(proof["normal"], [0, 0, 1]) < 1e-8
+            and math.dist(proof["disk_mm"], proof["axis_mm"]) < 1e-6, "invalid chamfer disk")
+    radius = seed["radius_mm"]
+    mouth = dict(seed, radius_mm=radius+distance)
+    surface = math.pi*(2*radius+distance)*math.sqrt(2)*distance
+    return [dict(center_mm=[*hole["center_mm"][:2], hole["center_mm"][2]+proof["depth_mm"]],
+                 area_mm2=surface) for hole in plan(dict(proof, seeds=[mouth]))]
+
+
+def volume(proof, holes):
+    value = area(proof, holes)*proof["depth_mm"]
+    if "chamfer" in proof:
+        d = proof["chamfer"]["distance_mm"]
+        # Difference between the outer frustum and its through cylinder.
+        value -= math.pi*d*d*(proof["seeds"][0]["radius_mm"]+d/3)*len(holes)
+    return value
+
+
 def validate_result(name, result):
     check_request(result)
     mutation = result["mutation"]
@@ -185,10 +225,20 @@ def validate_result(name, result):
                 and hole["feature_id"] in result["seed_ids"], "unsupported simple hole evidence")
         seed = proof["seeds"][result["seed_ids"].index(hole["feature_id"])]
         require(abs(hole["diameter_mm"]-2*seed["radius_mm"]) <= 1e-5, "wrong simple hole diameter")
+    require(("chamfer" in proof) == ("chamfer_id" in result), "missing or unsolicited chamfer proof")
+    if "chamfer" in proof:
+        bevel = proof["chamfer"]
+        require(bevel["feature_id"] == result["chamfer_id"] and bevel["cut_id"] == result["seed_ids"][0]
+                and result["document"]["path"] and result["document"]["modified"] is creating,
+                "chamfer does not bind the explicit seed pair")
+        expected = cone_plan(proof, bevel["distance_mm"])
+        require(len(expected) == len(bevel["cones"]) and all(
+            math.dist(a["center_mm"], b["center_mm"]) <= 1e-5 and abs(a["area_mm2"]-b["area_mm2"]) <= 1e-4
+            for a, b in zip(expected, bevel["cones"])), "wrong chamfer cone geometry")
     compare(proof["holes"], plan(proof))
     before = proof["seeds"] if creating else proof["holes"]
     for key, holes in (("before_volume_mm3", before), ("after_volume_mm3", proof["holes"])):
-        require(abs(result[key]-area(proof, holes)*proof["depth_mm"]) <= 1e-4, "disk volume differs")
+        require(abs(result[key]-volume(proof, holes)) <= 1e-4, "disk volume differs")
 
 
 def validate_reply(name, response, request):
@@ -205,6 +255,7 @@ def validate_reply(name, response, request):
     validate_operation_result(name, result)
     require(result["ok"] is response["success"] and result["session_id"] == request["session_id"]
             and ("stationary_ids" in result) == ("stationary_ids" in request["parameters"])
+            and ("chamfer_id" in result) == ("chamfer_id" in request["parameters"])
             and ("simple_hole_id" in result) == ("simple_hole_id" in request["parameters"])
             and all(result[k] == v for k, v in request["parameters"].items()), "wrong pattern reply")
     if result["ok"] or "document" in result:

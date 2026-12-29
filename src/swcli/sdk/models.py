@@ -6335,6 +6335,7 @@ class _FeatureRadialPatternParametersRequired(TypedDict):
 
 class FeatureRadialPatternParameters(_FeatureRadialPatternParametersRequired, total=False):
     stationary_ids: List[str]
+    chamfer_id: str
     simple_hole_id: str
 
 
@@ -6357,6 +6358,19 @@ class FeatureRadialPatternResultVerificationSimpleHole(TypedDict):
     released: Literal[True]
 
 
+class FeatureRadialPatternResultVerificationChamferConesItem(TypedDict):
+    center_mm: List[float]
+    area_mm2: float
+
+
+class FeatureRadialPatternResultVerificationChamfer(TypedDict):
+    feature_id: str
+    cut_id: str
+    distance_mm: float
+    released: Literal[True]
+    cones: List[FeatureRadialPatternResultVerificationChamferConesItem]
+
+
 class _FeatureRadialPatternResultVerificationRequired(TypedDict):
     axis_mm: List[float]
     normal: List[float]
@@ -6377,6 +6391,7 @@ class FeatureRadialPatternResultVerification(_FeatureRadialPatternResultVerifica
     stationary_ids: List[str]
     stationary_holes: List[FeatureRadialPatternResultVerificationSeedsItem]
     simple_hole: FeatureRadialPatternResultVerificationSimpleHole
+    chamfer: FeatureRadialPatternResultVerificationChamfer
 
 
 class _FeatureRadialPatternResultRequired(TypedDict):
@@ -6402,6 +6417,7 @@ class FeatureRadialPatternResult(_FeatureRadialPatternResultRequired, total=Fals
     rebuilt: bool
     diagnostics: DocumentCreateResultDiagnostics
     stationary_ids: List[str]
+    chamfer_id: str
     simple_hole_id: str
 
 
@@ -6415,6 +6431,7 @@ class _FeatureVerifyRadialPatternParametersRequired(TypedDict):
 
 class FeatureVerifyRadialPatternParameters(_FeatureVerifyRadialPatternParametersRequired, total=False):
     stationary_ids: List[str]
+    chamfer_id: str
 
 
 class _FeatureVerifyRadialPatternResultRequired(TypedDict):
@@ -6440,6 +6457,7 @@ class FeatureVerifyRadialPatternResult(_FeatureVerifyRadialPatternResultRequired
     rebuilt: bool
     diagnostics: DocumentCreateResultDiagnostics
     stationary_ids: List[str]
+    chamfer_id: str
 
 
 class _FeatureFullCirclePatternParametersRequired(TypedDict):

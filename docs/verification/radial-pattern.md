@@ -149,9 +149,26 @@ SOLIDWORKS 2025 SP5。首次制样在创建简单孔后的选择校验停止，�
 | 私有重开 vdmix23315 | `e3366004baefef8e88ad79a2143c40a7357dcf15ff534f807593d78182b21b86` |
 | SDK 核验 vdverify23322 | `92563ecdf0bc08ada3eb8c1c63f912f0f768309e3cbb5979213662abc143447a` |
 
+## 显式指定贯穿孔及其孔口倒角（开发版）
+
+创建和核验均用 `feature list` 取得唯一要重复的贯穿 Cut，用 `feature list --chamfers` 取得该孔的倒角。分别以 `--seed-id` 和 `--chamfer-id` 指定这两个特征。其余贯穿 Cut 必须逐个列为保留孔。
+
+```sh
+swcli feature radial-pattern --axis-id "$outer" --seed-id "$cut" --chamfer-id "$bevel" \
+  --stationary-id "$fixed" --total-instances 7 --geometry-pattern on \
+  --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
+```
+
+SDK 和 MCP 分别通过上述创建与核验入口传入 `seed_ids=[cut]`、`chamfer_id=bevel`、`axis_id=outer`、`geometry_pattern=True`、`total_instances`。保留孔按需传 `stationary_ids`，核验已有阵列另传 `feature_id`。倒角不计作第二个孔，不能与简单孔混用。不得将倒角 ID 放到 `seed_ids` 中。
+
+- 限一个隐藏实例内的单个已保存、干净、单配置圆盘零件，创建要求可写，核验要求只读。圆盘轴平行全局 Z，选择外圆柱面。孔口位于 Z 较高的一端。阵列含种子共 N 个位置，保留孔数 S 不超过 8，完整面数 3 + 2N + S 不超过 64。
+- 创建前倒角必须是末项，核验时唯一圆周阵列必须是末项。原生倒角须为距离–距离模式，`EqualDistance=false`，无切线传播，恰有一条目标边，无面或环目标。临时访问定义，逐侧核实实际距离相等，且原边双向匹配该 Cut 的上端完整圆边。释放后用原持久引用重新核对轴并刷新写前几何。选择访问即使发生在创建前也可能推进更新戳。
+- 按扩大的孔口半径检查间距，拒绝与外壁、其他孔口或保留孔相交、相切的方案。验证全部孔壁、锥面、端面及其完整圆边归属。若原孔半径为 r、单侧倒角距离为 d，每个位置比普通圆柱孔多去除 πd²(r + d/3) mm³。
+- 回执的 `verification.chamfer` 包含倒角和原孔 ID、距离、释放结果及各位置的锥面面积和上端圆心。普通 `holes` 仍给出下端圆心与原始孔半径。创建不自动保存，独立重开需重新登记所有对象。当前公开路径已做离线测试，私有实测单列。
+
 ## 贯穿孔与依赖该孔的倒角（私有试验）
 
-`scripts/ci/probe_rim_pattern_235.py` 仅用于受监督的 Windows 33.5.0 隐藏实例。调用方在每个阶段核验来源和摘要，独占新进程，传入合成件独立副本。入口为 `run(app, mode, path, record)`。公开创建和核验均未增加 Chamfer 种子。
+`scripts/ci/probe_rim_pattern_235.py` 仅用于受监督的 Windows 33.5.0 隐藏实例。调用方在每个阶段核验来源和摘要，独占新进程，传入合成件独立副本。入口为 `run(app, mode, path, record)`。该轮验证仅使用私有脚本。
 
 1. `seed` 使用 stock1513 原双孔盘（SHA-256 `36256457c40a8c031258b757e92f3f51a548fbaa35085092b22dff1f4ebb0e9d`），在 (−2, 21, 6) mm、半径 1.5 mm 的孔口单次尝试 0.5 mm 双等距倒角。要求关闭切线传播，唯一目标边与原孔壁在选择访问时的边双向匹配。核对锥面归属和上下完整圆边后保存。
 2. `write` 重新核对倒角和贯穿切除的关系，选择圆盘外圆柱面、该切除及该倒角，开启几何体阵列，尝试一次 7 位置整周阵列。只在重建、原生定义访问、释放和几何检查全部通过后保存。原生返回空、丢失依赖或少一项种子均拒绝，不切换模式重试。

@@ -118,6 +118,9 @@ def _unchanged(before, after, *, complete=True):
         for previous, current in zip(old, new):
             compare([current], [previous])
     compare(after["holes"], plan(before) if complete else before["holes"])
+    if "chamfer" in before:
+        require(abs(before["chamfer"]["distance_mm"]-after["chamfer"]["distance_mm"]) < 1e-6,
+                "chamfer size changed")
 
 
 def _sources(app, doc, sources, axis_feature, pattern, *, hole=None):
@@ -324,8 +327,19 @@ def _run(ctx, values, result):
         axis = registry.resolve_feature(entry, key)
         reference = capture_verified_reference(app, extension, axis)
     axis_feature = axis if binding is None else None
-    hole = None
-    if not create or "simple_hole_id" in values:
+    hole = bevel = None
+    if "chamfer_id" in values:
+        from . import windows_radial_chamfer as rim
+
+        mixed_path = get(doc, "GetPathName")
+        require(len(seeds) == 1 and binding is not None and values["geometry_pattern"] is True
+                and "simple_hole_id" not in values and read_only is (not create) and not initial["modified"]
+                and type(mixed_path) is str and mixed_path.strip(), "unsupported rim pattern context")
+        bevel = registry.resolve_feature(entry, values["chamfer_id"])
+        require(bevel is not None, "missing chamfer")
+        guard(True)
+        simple._guard(app, doc, write=False)
+    elif not create or "simple_hole_id" in values:
         indices = [i for i, seed in enumerate(seeds) if _types(seed)[1] == "SketchHole"]
         if create:
             require(len(indices) == 1 and values["seed_ids"][indices[0]] == values["simple_hole_id"],
@@ -340,37 +354,47 @@ def _run(ctx, values, result):
             require(_types(hole)[0] == "SketchHole", "expected genuine simple hole")
             guard(True)
             simple._guard(app, doc, write=False)
+
+    def observe(face, measured, *, complete, original=False):
+        if bevel is not None:
+            return rim.disk(app, doc, values, seeds[0], stationary, bevel, face, binding, measured,
+                            complete=complete, original=original)
+        return _disk(app, doc, values, seeds, stationary, face, binding, measured,
+                     complete=complete, original=original)
+
+    native_seeds = seeds if bevel is None else [*seeds, bevel]
     _sources(app, doc, sources, axis_feature, feature, hole=hole)
     result["before_volume_mm3"] = _volume(doc, ctx.operation)
-    before = _disk(app, doc, values, seeds, stationary, axis, binding, result["before_volume_mm3"],
-                   complete=not create, original=True)
-    if create and hole is not None:
-        stable, previous = _hole_scope(app, doc, hole, 2*before["seeds"][index]["radius_mm"],
-                                       guard, initial, result)
-        require(dict(stable, update_stamp=initial["update_stamp"]) == initial, "hole scope changed input")
+    before = observe(axis, result["before_volume_mm3"], complete=not create, original=True)
+    if create and mixed_path is not None:
+        if bevel is not None:
+            stable = rim.definition(app, doc, bevel, seeds[0], before, result, guard, initial)
+        else:
+            stable, previous = _hole_scope(app, doc, hole, 2*before["seeds"][index]["radius_mm"],
+                                           guard, initial, result)
+        require(dict(stable, update_stamp=initial["update_stamp"]) == initial, "seed access changed input")
         # Selection rollback invalidates the public face ID. Resolve its verified
         # persistent reference again and prove the entire disk before selecting.
         axis = resolve_verified_reference(extension, reference)
         _healthy(doc)
         _sources(app, doc, sources, None, None, hole=hole)
-        refreshed = _disk(app, doc, values, seeds, [], axis, binding, _volume(doc, ctx.operation),
-                          complete=False, original=True)
+        refreshed = observe(axis, _volume(doc, ctx.operation), complete=False, original=True)
         _unchanged(before, refreshed, complete=False)
     settings = dict(_settings(False, 360, values["total_instances"]), EqualSpacing=True,
                     GeometryPattern=values["geometry_pattern"])
     guard(True)
     require(_count(selection) == 0, "selection changed")
     if create:
-        feature = _create(app, doc, selection, axis, binding is not None, seeds, settings, result, guard)
+        feature = _create(app, doc, selection, axis, binding is not None, native_seeds, settings, result, guard)
         result["feature_id"] = registry.register_feature(entry, feature)
     else:
         result["rebuilt"] = False
     written = guard(not create)
-    if create and hole is not None:
+    if create and mixed_path is not None:
         require(written["modified"] and written["update_stamp"] != stable["update_stamp"],
                 "mixed pattern did not advance after scope preflight")
     require(_count(selection) == 0, "selection changed before access")
-    _definition(app, doc, feature, reference, seeds, settings, result, binding is not None)
+    _definition(app, doc, feature, reference, native_seeds, settings, result, binding is not None)
     current = guard(False)
     require(_count(selection) == 0, "selection not restored")
     require(not create or current["modified"] and current["update_stamp"] != stable["update_stamp"],
@@ -379,13 +403,17 @@ def _run(ctx, values, result):
         current, evidence = _hole_scope(app, doc, hole, 2*before["seeds"][index]["radius_mm"],
                                         guard, current, result)
         require(not create or evidence == previous, "simple hole definition changed during creation")
+    elif bevel is not None and not create:
+        current = rim.definition(app, doc, bevel, seeds[0], before, result, guard, current)
     result["diagnostics"] = _healthy(doc)
     _sources(app, doc, sources, axis_feature, feature, hole=hole)
     resolved = resolve_verified_reference(extension, reference)
     if axis_feature is not None:
         _match(app, axis_feature, resolved, "reference axis")
     result["after_volume_mm3"] = _volume(doc, ctx.operation)
-    after = _disk(app, doc, values, seeds, stationary, resolved, binding, result["after_volume_mm3"], complete=True)
+    after = observe(resolved, result["after_volume_mm3"], complete=True)
+    if bevel is not None:
+        after["chamfer"]["released"] = True
     _unchanged(before, after)
     require(guard(False) == current and _count(selection) == 0, "state changed during readback")
     result["verification"] = dict(after, released=True, equal_spacing=True)

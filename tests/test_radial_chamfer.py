@@ -1,0 +1,235 @@
+"""Public radial Cut + rim checks using the independent private disk fixture."""
+from contextlib import redirect_stdout
+from copy import deepcopy
+import io
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, patch
+
+from swcli import cli, radial_pattern as radial
+from swcli.hosts import windows_radial_chamfer as rim
+from swcli.hosts import windows_radial_pattern as host
+from swcli.mcp import DaemonBridge
+from swcli.operation_schemas import validate_operation_request
+from swcli.result_schemas import OperationResultInvalid
+from swcli.sdk import Client
+from test_full_circle_routes import CONTEXT, REQUEST_ID, stale_reply
+import test_radial_pattern
+import test_rim_pattern_probe
+
+
+PARAMS = dict(axis_id="e-000001", seed_ids=["f-000002"], stationary_ids=["f-000003"],
+              chamfer_id="f-000005", geometry_pattern=True, total_instances=7)
+
+
+class PublicRim(unittest.TestCase):
+    def setUp(self):
+        self.t = t = test_radial_pattern.HostLifecycle()
+        t.setUp()
+        self.addCleanup(t.doCleanups)
+        self.disks = {}
+        for count in (0, 1, 7):
+            g = test_rim_pattern_probe.Geometry()
+            g.setUp()
+            self.addCleanup(g.doCleanups)
+            g.build(count or 1, count != 0)
+            g.handles[0].face.Select4 = lambda append, mark: t.choose(mark.Mark, t.axis)
+            for h in g.handles:
+                h.body = t.body
+            self.disks[count] = g
+        t.axis = self.disks[1].handles[0].face
+        t.data.Axis = t.axis
+        self.disks[7].handles[0].face = t.axis
+        for cap, edge in zip(self.disks[7].handles[-2:], t.axis.GetEdges):
+            cap.face.GetEdges[0] = edge
+        t.ctx.entry.entities.resolve.return_value.binding.face = t.axis
+        t.doc.IsOpenedReadOnly = False
+        t.doc.GetPathName = "chamfer.SLDPRT"
+        t.ctx.app.Visible = False
+        t.ctx.app.GetDocumentCount = 1
+        self.distance = .0005
+        self.preflight = False
+        self.settings = NS(Type=2, EqualDistance=False, TangentPropagation=False, GetEdgeCount=1,
+                           GetFaceCount=0, LoopCount=0, GetEdgeChamferDistance=lambda _: self.distance,
+                           AccessSelections=Mock(side_effect=self.access),
+                           ReleaseSelectionAccess=Mock(spec=self.release, side_effect=self.release),
+                           Edges=[self.disks[0].cuts[0].GetFaces[0].GetEdges[1]])
+        self.bevel = bevel = NS(GetTypeName2="Chamfer", GetDefinition=self.settings,
+                                Select2=lambda append, mark: t.choose(mark, bevel))
+        t.registry[PARAMS["chamfer_id"]] = bevel
+        t.tree.append(bevel)
+        t.data.PatternFeatureArray = [bevel, t.seeds[0]]
+        t.values = deepcopy(PARAMS)
+        self.bind()
+        for p in (patch.multiple(rim, _null_dispatch=lambda: None,
+                                 observe_part_faces_with_handles=self.observe,
+                                 observe_edge_geometry=test_rim_pattern_probe.probe.observe_edge_geometry,
+                                 _list_features=host._list_features, _controls=host._controls),
+                  patch.object(host.simple, "_guard", return_value={}),
+                  patch.object(host, "_volume", lambda *_: self.disk().volume)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def disk(self):
+        return self.disks[0 if self.preflight else 7 if self.t.manager.CreateFeature.called else 1]
+
+    def bind(self):
+        disk = self.disk()
+        for cut, real in zip(self.t.seeds, disk.cuts):
+            cut.GetFaces = real.GetFaces
+        if disk.bevel:
+            self.bevel.GetFaceCount = 1
+            self.bevel.GetFaces = disk.bevel.GetFaces
+
+    def observe(self, *_):
+        self.bind()
+        return dict(ok=True, faces=self.disk().rows), self.disk().handles
+
+    def access(self, doc, component):
+        self.preflight = True
+        self.bind()
+        doc.GetUpdateStamp += 1
+        return True
+
+    def release(self):
+        self.preflight = False
+        self.bind()
+        self.t.doc.GetUpdateStamp += 1
+
+    def test_create_and_read_contract(self):
+        t = self.t
+        for operation in radial.OPERATIONS:
+            if operation == radial.VERIFY:
+                t.doc.IsOpenedReadOnly = True
+                t.doc.GetSaveFlag = False
+                t.values["feature_id"] = "f-000004"
+                t.ctx.operation = operation
+                t.ctx.expected_update_stamp = t.doc.GetUpdateStamp
+            result = t.invoke()
+            self.assertTrue(result["ok"], result.get("error"))
+            self.assertEqual(result["verification"]["chamfer"]["distance_mm"], .5)
+            self.assertEqual(len(result["verification"]["chamfer"]["cones"]), 7)
+            self.assertEqual(len(result["verification"]["holes"]), 7)
+            request, reply = test_radial_pattern.example(operation)
+            request["parameters"] = t.values
+            original = reply["result"]
+            original.update({k: deepcopy(v) for k, v in result.items() if k != "document"})
+            original["document"].update(path=t.doc.GetPathName, modified=t.doc.GetSaveFlag,
+                                        update_stamp=t.doc.GetUpdateStamp)
+            radial.validate_reply(operation, reply, request)
+            for field, bad in (("cut_id", "f-000003"), ("distance_mm", .4), ("cones", [])):
+                with patch.dict(original["verification"]["chamfer"], {field: bad}):
+                    with self.assertRaises(OperationResultInvalid):
+                        radial.validate_reply(operation, reply, request)
+            original["verification"]["chamfer"]["cones"][3]["center_mm"][1] += .01
+            with self.assertRaises(OperationResultInvalid):
+                radial.validate_reply(operation, reply, request)
+        t.manager.CreateFeature.assert_called_once()
+        self.assertEqual(self.settings.ReleaseSelectionAccess.call_count, 2)
+        self.assertEqual(t.ctx.entry.entities.retire_scope.call_count, 2)
+
+    def test_wrong_chamfer_edge_releases_without_creation(self):
+        self.settings.Edges = [deepcopy(self.settings.Edges[0])]
+        result = self.t.invoke()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["mutation"]["selection_access_attempted"])
+        self.settings.ReleaseSelectionAccess.assert_called_once()
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def test_mouth_collision_before_access(self):
+        # A 0.5 mm setback keeps 30 positions clear at R20.4. A larger one does not.
+        proof = dict(axis_mm=[2, 1, 0], disk_mm=[2, 1, 0], normal=[0, 0, 1], radius_mm=30, depth_mm=6,
+                     seeds=[dict(center_mm=[-2, 21, 0], radius_mm=1.5)], total_instances=30)
+        self.assertEqual(len(radial.plan(proof)), 30)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            radial.cone_plan(proof, .7)
+
+    def test_unverified_equal_distance_mode_releases_without_creating(self):
+        self.settings.EqualDistance = True
+        self.assertIn("equal distance", self.t.invoke()["error"]["message"])
+        self.settings.ReleaseSelectionAccess.assert_called_once()
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def test_release_error_does_not_mask_first_failure(self):
+        self.distance = .0006
+        self.settings.ReleaseSelectionAccess.side_effect = RuntimeError("release refused")
+        result = self.t.invoke()
+        self.assertIn("distance", result["error"]["message"])
+        self.assertEqual(result["cleanup_errors"], [dict(stage="release-chamfer", error="release refused")])
+        self.t.manager.CreateFeature.assert_not_called()
+        self.t.ctx.entry.entities.retire_scope.assert_called_once()
+
+    def test_wrong_distance_stops(self):
+        self.distance = .0006
+        self.assertIn("distance", self.t.invoke()["error"]["message"])
+        self.settings.ReleaseSelectionAccess.assert_called_once()
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def test_omitted_or_reversed_roles_reject(self):
+        with patch.dict(self.t.values):
+            del self.t.values["chamfer_id"]
+            self.assertFalse(self.t.invoke()["ok"])
+        self.t.values["seed_ids"], self.t.values["stationary_ids"] = (
+            self.t.values["stationary_ids"], self.t.values["seed_ids"])
+        self.assertFalse(self.t.invoke()["ok"])
+        self.settings.AccessSelections.assert_not_called()
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def test_reject_foreign_cone_after_create(self):
+        self.disks[7].bevel.GetFaces = [self.disks[7].handles[5].face]
+        result = self.t.invoke()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["mutation"]["creation_returned"])
+        self.t.manager.CreateFeature.assert_called_once()
+
+    def test_refresh_rejects_foreign_face_before_creation(self):
+        with patch.object(host, 'resolve_verified_reference', side_effect=[self.t.axis, object()]):
+            result = self.t.invoke()
+        self.assertIn("outer cylinder", result["error"]["message"])
+        self.settings.ReleaseSelectionAccess.assert_called_once()
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def test_partial_cone_rejected_before_selection(self):
+        self.disks[1].rows[3]["area_mm2"] -= .1
+        self.assertIn("cone", self.t.invoke()["error"]["message"])
+        self.settings.AccessSelections.assert_not_called()
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def test_wrong_input_mode(self):
+        for target, attr, value in ((self.t.ctx.app, "Visible", True), (self.t.doc, "IsOpenedReadOnly", True),
+                                     (self.t.doc, "GetSaveFlag", True), (self.t.doc, "GetPathName", "")):
+            with patch.object(target, attr, value):
+                self.assertFalse(self.t.invoke()["ok"])
+        self.settings.AccessSelections.assert_not_called()
+        self.t.manager.CreateFeature.assert_not_called()
+
+
+class Routes(unittest.TestCase):
+    def test_contracts(self):
+        for operation in radial.OPERATIONS:
+            args = ["--request-id", REQUEST_ID, "feature", operation.split(".")[1]]
+            params = deepcopy(PARAMS)
+            if operation == radial.VERIFY:
+                params["feature_id"] = "f-000004"
+                args.append(params["feature_id"])
+            for bad in (dict(geometry_pattern=False), dict(seed_ids=["f-000001", "f-000002"]),
+                        dict(simple_hole_id="f-000002"), dict(chamfer_id="f-000003"),
+                        dict(axis_id="f-000007"), dict(total_instances=31)):
+                with self.assertRaises(ValueError):
+                    validate_operation_request(operation, dict(params, **bad), **CONTEXT)
+            args += ["--axis-id", params["axis_id"], "--seed-id", "f-000002", "--stationary-id", "f-000003",
+                     "--chamfer-id", params["chamfer_id"], "--geometry-pattern", "on", "--total-instances", "7",
+                     "--document", CONTEXT["document_id"], "--if-update-stamp", "12",
+                     "--lease", CONTEXT["lease_id"], "--json"]
+            for route in ("cli", "sdk.client", "mcp"):
+                with patch("swcli."+route+".call_daemon", side_effect=stale_reply) as wire:
+                    if route == "cli":
+                        with redirect_stdout(io.StringIO()):
+                            self.assertEqual(cli.main(args), 1)
+                    elif route == "mcp":
+                        DaemonBridge().call("execute", dict(operation=operation, parameters=params,
+                                                           request_id=REQUEST_ID, **CONTEXT))
+                    else:
+                        Client().execute(operation, params, request_id=REQUEST_ID, **CONTEXT)
+                    wire.assert_called_once()
+                    self.assertEqual(wire.call_args.args, (operation, params))
