@@ -2,6 +2,16 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 新增面边重定位与两项原生试验
+
+基于 `d46cfa98`，尚未发版。Windows SOLIDWORKS 2025 SP5 均使用合成件副本。
+
+- `ede9cdcc` 公开 SDK [局部新增面边后重定位](verification/entity-counts.md#局部新增面边后的引用重定位)保留原 6 面和 8 边，另列新增 18 面和 36 边。默认严格比较拒绝。整合时增加失败回执拒绝部分映射的离线测试，CLI 和 MCP 仅作离线验证。
+- `ea3f1308` 私有[双配置放样试验](verification/loft-edit-130.md#双配置影响范围试验)确认原配置修改会影响另一配置。第二配置先强制重建后完成核验并保存，独立只读重开通过。首次实体匹配失败保留，公开编辑仍限单配置。
+- `db46c749` 私有[切除与倒角种子](verification/radial-pattern.md#切除与倒角的组合实测)完成 7 位置整周阵列、保存及独立重开，未开放倒角种子。
+
+Python 3.9 和 3.14 各通过 472 项定向测试。
+
 ## 混合种子创建、放样下游和四实体重排
 
 基于 `7a64b670` 的开发版，尚未发版。Windows SOLIDWORKS 2025 SP5 使用合成件验证。
