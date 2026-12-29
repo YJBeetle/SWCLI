@@ -1873,7 +1873,7 @@ class FeatureOperations:
         return cast("Response[models.FeatureLinearPatternResult]", self._client._execute('feature.linear-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def radial_pattern(self, *, axis_id: str, seed_ids: List[str], geometry_pattern: bool, total_instances: int, stationary_ids: Union[List[str], Unset] = UNSET, chamfer_id: Union[str, Unset] = UNSET, chamfer_cut_id: Union[str, Unset] = UNSET, simple_hole_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureRadialPatternResult]:
+    def radial_pattern(self, *, axis_id: str, seed_ids: List[str], geometry_pattern: bool, total_instances: int, stationary_ids: Union[List[str], Unset] = UNSET, chamfer_id: Union[str, Unset] = UNSET, chamfer_cut_id: Union[str, Unset] = UNSET, fillet_id: Union[str, Unset] = UNSET, simple_hole_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureRadialPatternResult]:
         """feature.radial-pattern; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['axis_id'] = axis_id
@@ -1886,12 +1886,14 @@ class FeatureOperations:
             parameters['chamfer_id'] = chamfer_id
         if chamfer_cut_id is not UNSET:
             parameters['chamfer_cut_id'] = chamfer_cut_id
+        if fillet_id is not UNSET:
+            parameters['fillet_id'] = fillet_id
         if simple_hole_id is not UNSET:
             parameters['simple_hole_id'] = simple_hole_id
         return cast("Response[models.FeatureRadialPatternResult]", self._client._execute('feature.radial-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def verify_radial_pattern(self, *, axis_id: str, seed_ids: List[str], geometry_pattern: bool, total_instances: int, feature_id: str, stationary_ids: Union[List[str], Unset] = UNSET, chamfer_id: Union[str, Unset] = UNSET, chamfer_cut_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureVerifyRadialPatternResult]:
+    def verify_radial_pattern(self, *, axis_id: str, seed_ids: List[str], geometry_pattern: bool, total_instances: int, feature_id: str, stationary_ids: Union[List[str], Unset] = UNSET, chamfer_id: Union[str, Unset] = UNSET, chamfer_cut_id: Union[str, Unset] = UNSET, fillet_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureVerifyRadialPatternResult]:
         """feature.verify-radial-pattern; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['axis_id'] = axis_id
@@ -1905,6 +1907,8 @@ class FeatureOperations:
             parameters['chamfer_id'] = chamfer_id
         if chamfer_cut_id is not UNSET:
             parameters['chamfer_cut_id'] = chamfer_cut_id
+        if fillet_id is not UNSET:
+            parameters['fillet_id'] = fillet_id
         return cast("Response[models.FeatureVerifyRadialPatternResult]", self._client._execute('feature.verify-radial-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

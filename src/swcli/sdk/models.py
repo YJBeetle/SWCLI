@@ -6355,6 +6355,7 @@ class FeatureRadialPatternParameters(_FeatureRadialPatternParametersRequired, to
     stationary_ids: List[str]
     chamfer_id: str
     chamfer_cut_id: str
+    fillet_id: str
     simple_hole_id: str
 
 
@@ -6390,6 +6391,14 @@ class FeatureRadialPatternResultVerificationChamfer(TypedDict):
     cones: List[FeatureRadialPatternResultVerificationChamferConesItem]
 
 
+class FeatureRadialPatternResultVerificationFillet(TypedDict):
+    feature_id: str
+    cut_id: str
+    radius_mm: float
+    released: Literal[True]
+    rounds: List[FeatureRadialPatternResultVerificationChamferConesItem]
+
+
 class _FeatureRadialPatternResultVerificationRequired(TypedDict):
     axis_mm: List[float]
     normal: List[float]
@@ -6411,6 +6420,7 @@ class FeatureRadialPatternResultVerification(_FeatureRadialPatternResultVerifica
     stationary_holes: List[FeatureRadialPatternResultVerificationSeedsItem]
     simple_hole: FeatureRadialPatternResultVerificationSimpleHole
     chamfer: FeatureRadialPatternResultVerificationChamfer
+    fillet: FeatureRadialPatternResultVerificationFillet
 
 
 class _FeatureRadialPatternResultRequired(TypedDict):
@@ -6438,6 +6448,7 @@ class FeatureRadialPatternResult(_FeatureRadialPatternResultRequired, total=Fals
     stationary_ids: List[str]
     chamfer_id: str
     chamfer_cut_id: str
+    fillet_id: str
     simple_hole_id: str
 
 
@@ -6453,6 +6464,7 @@ class FeatureVerifyRadialPatternParameters(_FeatureVerifyRadialPatternParameters
     stationary_ids: List[str]
     chamfer_id: str
     chamfer_cut_id: str
+    fillet_id: str
 
 
 class _FeatureVerifyRadialPatternResultRequired(TypedDict):
@@ -6480,6 +6492,7 @@ class FeatureVerifyRadialPatternResult(_FeatureVerifyRadialPatternResultRequired
     stationary_ids: List[str]
     chamfer_id: str
     chamfer_cut_id: str
+    fillet_id: str
 
 
 class _FeatureFullCirclePatternParametersRequired(TypedDict):
