@@ -144,6 +144,30 @@ class LargeTopologyTests(MultibodyFixture):
         self.assertFalse(outcome["ok"])
         self.assertNotIn("correspondence", outcome)
 
+    def test_reopen_audit_rejects_equal_count_misbinding(self):
+        from copy import deepcopy
+        from scripts.ci.check_topology_reopen import check_reopen
+
+        captured = self.read()
+        ref = captured["reference"]
+        self.body1.faces.reverse()
+        compared = deepcopy(self.read(ref))
+        with self.assertRaisesRegex(ValueError, "bound"):
+            check_reopen(captured, compared, submitted_reference=ref)
+        compared["document"]["document_id"] = "d-reopen"
+        # Distinguish two otherwise identical synthetic faces by their areas.
+        captured = deepcopy(captured)
+        captured["bodies"][0]["faces"][0] = dict(captured["bodies"][0]["faces"][0], area_mm2=987.0)
+        compared["bodies"][0]["faces"][-1] = dict(compared["bodies"][0]["faces"][-1], area_mm2=987.0)
+        with self.assertRaisesRegex(ValueError, "bound"):
+            check_reopen(captured, compared, submitted_reference=ref + "x")
+        report = check_reopen(captured, compared, submitted_reference=ref)
+        self.assertEqual(report["faces_reordered"], 66)
+        order = compared["correspondence"][0]["faces"]
+        order[0], order[1] = order[1], order[0]
+        with self.assertRaisesRegex(ValueError, "differs at body"):
+            check_reopen(captured, compared, submitted_reference=ref)
+
     def test_group_budget_and_ambiguous_owner(self):
         body = self.body1
         for edge in body.edges:
