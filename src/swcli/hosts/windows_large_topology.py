@@ -4,12 +4,16 @@ from ..multibody_reference_contracts import LARGE_LIMITS
 from ..topology_references import _b64
 from .native_trace import native_call
 from .windows import _com_value
-from .windows_entity_observation import _identical, _sequence, confirm_face_chain
+from .windows_entity_observation import _identical, _sequence, confirm_face_chain, solid_face_member
 from .windows_entity_references import _reference_bytes, capture_and_resolve
 from .windows_multibody_references import (
-    BodyCensus, _counts, _resolve, _solid_bodies, _volume_member,
+    BodyCensus, _counts, _resolve, _solid_bodies,
 )
 from .windows_topology_references import PersistentReferenceTopologyChanged as Changed
+
+
+def _chain_member(obj, name):
+    return solid_face_member(obj, name, "large-topology", Changed)
 
 
 def _same(app, first, second, label):
@@ -95,7 +99,7 @@ def observe_large(app, document, extension, payload):
     bodies = _Index(app, extension, [row.body for row in rows])
     captured, indices = [], []
     for i, row in enumerate(rows):
-        confirm_face_chain(app, row.body, row.faces, "snapshot", _volume_member, Changed)
+        confirm_face_chain(app, row.body, row.faces, "snapshot", _chain_member, Changed)
         faces = _Index(app, extension, row.faces, row.body)
         _check_edges(app, faces, row.edges)
         edges = _Index(app, extension, row.edges, row.body)

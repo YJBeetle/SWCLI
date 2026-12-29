@@ -4,13 +4,15 @@ from unittest import mock
 from swcli.cli import build_parser, _typed_operation
 from swcli.multibody_reference_contracts import COMPARE, SNAPSHOT, decode_snapshot, validate_reply
 from swcli.operation_schemas import validate_operation_request
+from swcli.mcp import DaemonBridge
+from swcli.sdk import Client
 from test_multibody_references import MultibodyFixture
 
 
 class LargeTopologyTests(MultibodyFixture):
     def setUp(self):
         super().setUp()
-        self.reader = mock.patch("swcli.hosts.windows_large_topology._volume_member",
+        self.reader = mock.patch("swcli.hosts.windows_large_topology._chain_member",
                                  side_effect=lambda obj, name: getattr(obj, name)())
         self.reader.start()
         self.addCleanup(self.reader.stop)
@@ -36,6 +38,14 @@ class LargeTopologyTests(MultibodyFixture):
             req = dict(request_id="test", session_id="reader", parameters=params, **self.ctx)
             reply = dict(api_version="swcli/v1", request_id="test", success=True, duration_ms=0, result=out)
             validate_reply(op, reply, req)
+            with mock.patch("swcli.sdk.client.call_daemon", return_value=reply) as sdk:
+                method = getattr(Client(session_id="reader").entity, op.split(".")[1].replace("-", "_"))
+                method(**params, **self.ctx, request_id="test")
+                self.assertEqual(sdk.call_args.args[:2], (op, params))
+            with mock.patch("swcli.mcp.call_daemon", return_value=reply) as mcp:
+                DaemonBridge(session_id="reader").call("execute", dict(operation=op, parameters=params,
+                                                                      request_id="test", **self.ctx))
+                self.assertEqual(mcp.call_args.args[:2], (op, params))
             with self.assertRaises(ValueError):
                 validate_reply(op, reply, dict(req, expected_update_stamp=13))
         return out
@@ -96,6 +106,23 @@ class LargeTopologyTests(MultibodyFixture):
         body["edges"].append(_b64(b"extra edge"))
         with self.assertRaises(ValueError):
             encode_snapshot(payload, large=True)
+
+    def test_stored_aliases_require_unique_native_matches(self):
+        payload = decode_snapshot(self.read()["reference"], large=True)
+        row, = payload["bodies"]
+        from swcli.topology_references import _b64
+        from swcli.multibody_reference_contracts import encode_snapshot
+        alias = b"prior-reference"
+        row["edges"][0] = _b64(alias)
+        ref = encode_snapshot(payload, large=True)
+        # Old bytes need not equal current bytes if the native lookup succeeds.
+        self.objects[alias] = self.body1.edges[0]
+        self.assertTrue(self.read(ref)["ok"])
+        self.objects[alias] = self.body1.edges[1]
+        self.assertIn("multiple stored", self.read(ref)["error"]["message"])
+        # A current byte key alone cannot identify an unrelated object.
+        self.objects[alias] = type(self.body1)(reference=self.body1.edges[0].reference)
+        self.assertIn("unverified", self.read(ref)["error"]["message"])
 
     def test_scope_and_cli(self):
         for op, params in ((SNAPSHOT, {}), (COMPARE, {"reference": self.read()["reference"]})):
