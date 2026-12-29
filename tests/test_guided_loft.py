@@ -39,6 +39,24 @@ class Profiles(TestCase):
             with self.assertRaises(ValueError):
                 sections.section(self.observe(vertices))
 
+    def test_guides_preserve_cycle_across_angle_wrap_and_reversed_polygon(self):
+        layout = [(0, (0, 0, 1)), (1, [(-1, 1), (1, 1), (1, -1), (-1, -1)])]
+        tracks = [[(.001, 0, 0), (.001, .001, .001)],
+                  [(0, 0, -.001), (.001, .001, -.001)],
+                  [(0, 0, .001), (-.001, .001, .001)],
+                  [(-.001, 0, 0), (-.001, .001, -.001)]]
+        sections._check_guides(layout, tracks)
+        sections._check_guides(layout, tracks[:3])
+        tracks[2][1], tracks[3][1] = tracks[3][1], tracks[2][1]
+        with self.assertRaisesRegex(ValueError, "order changes"):
+            sections._check_guides(layout, tracks)
+        tracks[3][1] = tracks[1][1]
+        with self.assertRaisesRegex(ValueError, "coincident"):
+            sections._check_guides(layout, tracks)
+        tracks[3].pop()
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            sections._check_guides(layout, tracks)
+
     def test_missing_or_reordered_guide_intersection(self):
         layout = [(y, (0, 0, 1)) for y in (0, 5, 10)]
         curve = Obj(Evaluate2=lambda t, _: [.001, .01*t, 0])
@@ -89,6 +107,7 @@ class GuidedLoft(MultibodyFixture):
         self.control.GetBodyBox = [4.]*3+[6.]*3
         self.doc.GetBodies2 = lambda k, _: self.bodies if k in (0, -1) else None
         self.profiles = [selectable(Obj(Name=n)) for n in self.plan["profiles"]]
+        self.selectable = selectable
         self.guides = [selectable(Obj(Name=n)) for n in self.plan["guides"]]
         self.data = Obj(IsThinFeature=False, FeatureScope=True, AutoSelect=False,
                         GetFeatureScopeBodiesCount=1, FeatureScopeBodies=[self.target],
@@ -333,7 +352,34 @@ class GuidedLoft(MultibodyFixture):
                                     result=forged),
                            dict(request_id="id", session_id="writer", parameters=self.plan, **self.ctx))
 
+    def extra_guides(self, *names):
+        self.guides.extend(self.selectable(Obj(Name=name)) for name in names)
+        self.plan["guides"].extend(names)
+        self.data.GetGuideCurvesCount = len(self.guides)
+        validate_operation_request(OP, self.plan, **self.ctx)
+
+    def test_three_guide_boss(self):
+        self.extra_guides("I")
+        result = self.execute_empty_boss()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["guides"], ["G", "H", "I"])
+
+    def test_four_guide_cut_transport(self):
+        self.extra_guides("I", "J")
+        self.check_cut_transport()
+
+    def test_fourth_guide_native_reordering_fails_after_one_write(self):
+        self.extra_guides("I", "J")
+        self.data.GuideCurves = self.guides[:2] + self.guides[2:][::-1]
+        result = self.execute()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["may_have_changed"] and result["released"])
+        self.doc.FeatureManager.InsertCutBlend.assert_called_once()
+
     def test_exact_cut_transport(self):
+        self.check_cut_transport()
+
+    def check_cut_transport(self):
         result = self.execute()
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["controls_verified"], 1)
@@ -354,7 +400,7 @@ class GuidedLoft(MultibodyFixture):
         with patch.object(client, "_execute") as execute:
             client.feature.guided_loft(**self.plan, **self.ctx)
         execute.assert_called_once_with(OP, self.plan, request_id=None, **self.ctx)
-        for changes in (dict(profiles=["B", "A", "C"]), dict(target_body_index=1), dict(guides=["H", "G"])):
+        for changes in (dict(profiles=["B", "A", "C"]), dict(target_body_index=1), dict(guides=list(reversed(self.plan["guides"])))):
             with self.assertRaises(ValueError):
                 validate_reply(OP, dict(response, result=dict(result, **changes)), request)
         for changes in (dict(released=False), dict(stamp_after=12), dict(controls_verified=5)):
@@ -399,7 +445,7 @@ class GuidedLoft(MultibodyFixture):
 
     def test_stale_and_invalid(self):
         for changes in (dict(kind="boss"), dict(profiles=["A", "G"]), dict(guides=["H", "H"]),
-                        dict(profiles=["A"]), dict(target_body_index=2), dict(configuration="Other")):
+                        dict(guides=list("GHIJK")), dict(profiles=["A"]), dict(target_body_index=2), dict(configuration="Other")):
             with self.assertRaises(ValueError):
                 validate_operation_request(OP, dict(self.plan, **changes), **self.ctx)
         with self.assertRaises(ValueError):

@@ -5,13 +5,14 @@ from .multibody_reference_contracts import MAX_MEMBERS
 from .parametric_edits import FIELDS as EDIT_FIELDS, LOFT_SCOPE, TEXT, loft_reference_digest, loft_target
 from .topology_references import document_path
 
+MAX_GUIDES = 4
 OP = "feature.guided-loft"
 OPERATIONS = (OP,)
 FIELDS = {
     "configuration": TEXT,
     "kind": {"type": "string", "enum": ["boss", "cut"]},
     "profiles": {"type": "array", "uniqueItems": True, "minItems": 2, "maxItems": 8, "items": TEXT},
-    "guides": {"type": "array", "uniqueItems": True, "minItems": 1, "maxItems": 2, "items": TEXT},
+    "guides": {"type": "array", "uniqueItems": True, "minItems": 1, "maxItems": MAX_GUIDES, "items": TEXT},
     **{k: EDIT_FIELDS[LOFT_SCOPE][k] for k in ("target_reference", "target_body_index")},
 }
 REQUIRED = ("configuration", "kind", "profiles", "guides")
@@ -22,7 +23,8 @@ CONDITIONS = [{"if": {"properties": {"kind": {"const": "cut"}}},
                "else": {"not": {"anyOf": [{"required": [key]} for key in ("target_reference", "target_body_index")]}}}]
 DESCRIPTION = ("Create a first solid boss or cut one explicit body. Ordered unabsorbed sketch names "
                "from document.diagnose (parametric), 2–8 parallel Top convex line loops or circles, "
-               "1–2 ordered 3D equation guides. Cut requires target_body_index=0 for a sole solid or target_reference and zero-based index "
+               f"1–{MAX_GUIDES} ordered 3D equation guides with distinct intersections in consistent cyclic order. "
+               "Cut requires target_body_index=0 for a sole solid or target_reference and zero-based index "
                "from a current entity.reference-snapshot. Active writable single-configuration part. No save.")
 
 
@@ -32,6 +34,7 @@ def require(test, reason):
 
 
 def validate(plan, stamp):
+    require(1 <= len(plan["guides"]) <= MAX_GUIDES, "unexpected guide count")
     names = plan["profiles"] + plan["guides"]
     require(all(name.strip() == name and name and "\0" not in name for name in names + [plan["configuration"]])
             and len(set(names)) == len(names), "invalid or duplicate loft source")

@@ -98,6 +98,31 @@ def intersections(app, handle, equation, layout):
     return hits
 
 
+def _check_guides(layout, tracks):
+    """Compare cyclic order at the sections only. Never reorder native selections."""
+    require(all(len(track) == len(layout) for track in tracks), "incomplete guide intersections")
+    baseline = None
+    for (_, shape), hits in zip(layout, zip(*tracks)):
+        points = [(x*1000, z*1000) for x, _, z in hits]
+        require(all(math.dist(a, b) > EPS for i, a in enumerate(points) for b in points[:i]),
+                "coincident guide intersections")
+        if len(points) < 3:
+            continue
+        # For a strictly convex section, polar order about an interior point
+        # is perimeter order, independent of the sketch's edge enumeration.
+        if isinstance(shape, tuple):
+            cx, cz, _ = shape
+        else:
+            cx, cz = (math.fsum(axis)/len(shape) for axis in zip(*shape))
+        angles = [math.atan2(z-cz, x-cx) for x, z in points]
+        require(len(set(angles)) == len(angles), "ambiguous guide order")
+        order = sorted(range(len(points)), key=angles.__getitem__)
+        first = order.index(0)
+        cycle = order[first:] + order[:first]
+        require(baseline is None or cycle == baseline, "guide order changes between sections")
+        baseline = cycle
+
+
 def sources(app, doc, frame, plan):
     def resolve(name, kind):
         matches = [f for f in frame["features"] if f["name"] == name]
@@ -109,7 +134,7 @@ def sources(app, doc, frame, plan):
                 and read(feature, "GetOwnerFeature") is None, "inactive or consumed source " + name)
         return feature, item
 
-    sections, layout, guides, points = [], [], [], []
+    sections, layout, guides, tracks = [], [], [], []
     for name in plan["profiles"]:
         feature, _ = resolve(name, "ProfileFeature")
         sections.append(feature)
@@ -121,12 +146,10 @@ def sources(app, doc, frame, plan):
         feature, item = resolve(name, "3DProfileFeature")
         require(len(item["equation_curves"]) == 1, "expected one 3D equation guide per sketch")
         equation, = item["equation_curves"]
-        hits = intersections(app, feature, equation, layout)
-        require(not points or all(math.dist(a, b)*1000 > EPS for a, b in zip(points, hits)),
-                "coincident guide intersections")
+        tracks.append(intersections(app, feature, equation, layout))
         guides.append(feature)
-        points.extend(hits)
+    _check_guides(layout, tracks)
     handles = sections + guides
     require(all(not same(app, a, b) for i, a in enumerate(handles) for b in handles[:i]),
             "duplicate native sources")
-    return sections, guides, points
+    return sections, guides, [point for track in tracks for point in track]
