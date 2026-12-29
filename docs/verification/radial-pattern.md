@@ -209,3 +209,21 @@ SDK 和 MCP 在创建与核验时都传 `seed_ids=[plain, cut]`、`chamfer_id=be
 
 - 创建 vdmixed23701 SHA-256 `d094e9d4fde22f4d27705063291bf45759ed708aa3476ba0e1806896176547de`
 - 重开 vdmixed23711 SHA-256 `927b05d4d587827a18fd43a377e8f07671d38961b448ae6be73e80cb5fe93c92`
+
+## 贯穿切除与关联孔口圆角
+
+使用 `feature list --fillets` 取得原孔口圆角 ID。创建和核验时将贯穿切除与圆角分别传入，另列所有原位保留的贯穿孔。
+
+```sh
+swcli feature radial-pattern --axis-id "$outer" --seed-id "$cut" --fillet-id "$fillet" \
+  --stationary-id "$fixed" --total-instances 7 --geometry-pattern on \
+  --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
+```
+
+SDK 和 MCP 使用 `seed_ids=[cut]`、`fillet_id=fillet`、`axis_id=outer`、`geometry_pattern=True`、`total_instances`。保留孔按需传 `stationary_ids`。独立只读重开后重新登记所有对象，用 `feature.verify-radial-pattern` 另传 `feature_id`。
+
+限单件隐藏、已保存且干净的单配置 Z 向圆盘，外圆柱面定轴，创建要求可写，核验要求只读。圆角须为作用于单个贯穿 Cut 上端原圆边的恒定半径圆弧，关闭切线传播。暂不组合简单孔、倒角、第二个移动切除或其他边。含种子共 N 个位置，保留孔数 S 不超过 8，总面数 3 + 2N + S 不超过 64。
+
+写前核对圆角定义、原边归属及孔口间距，访问释放后重新核对轴与模型状态。阵列定义必须同时指向原切除与原圆角。每个圆环面都须通过原生曲面类型、轴心、主半径、管半径、完整圆边与面积核对。设原孔半径为 r、圆角半径为 d，圆环面主半径 R = r + d，每孔比同径圆柱孔多去除 2πd²[R(1 − π/4) − d/6] mm³，圆环面面积为 2πd(Rπ/2 − d) mm²。
+
+回执的 `verification.fillet` 返回 `feature_id`、`cut_id`、`radius_mm`、`released` 与 `rounds`。各项记录上端圆心和圆环面面积。临时访问可能推进更新戳，失败后按回执重新观察，不自动重试或保存。当前公开路径已做离线验证，实机结果另记。

@@ -2573,7 +2573,7 @@ _RADIAL_FIELDS = {
     "mutation": _object(dict.fromkeys(radial_pattern.FLAGS, BOOL), radial_pattern.FLAGS),
     "verification": _object({**radial_pattern.PROOF, **radial_pattern.PROOF_OPTIONS,
                               "simple_hole": radial_pattern.SIMPLE_HOLE,
-                              "chamfer": radial_pattern.CHAMFER}, tuple(radial_pattern.PROOF)),
+                              "chamfer": radial_pattern.CHAMFER, "fillet": radial_pattern.FILLET}, tuple(radial_pattern.PROOF)),
     **{key: _PATTERN_FIELDS[key] for key in (
         "cleanup_errors", "before_volume_mm3", "after_volume_mm3", "rebuilt", "diagnostics")},
 }

@@ -1,4 +1,4 @@
-"""One or two through Cuts and one dependent equal-distance upper rim."""
+"""One or two through Cuts and one dependent chamfered or rounded upper rim."""
 import math
 
 from ..radial_pattern import PARAMETERS, area, compare, cone_plan, plan, require, volume
@@ -6,6 +6,7 @@ from .native_trace import native_call
 from .windows import _com_value as get
 from .windows_cylinder_chamfer import _circle, _parallel
 from .windows_edge_geometry import observe_edge_geometry
+from .windows_entity_geometry import _numbers
 from .windows_entity_observation import observe_part_faces_with_handles
 from .windows_face_circle import _members
 from .windows_feature_depth import _controls
@@ -26,7 +27,7 @@ def _edge(edge):
 
 def _rim(circle, center, radius):
     require(math.dist(circle["center_mm"], center) < 1e-6 and abs(circle["radius_mm"]-radius) < 1e-6,
-            "wrong chamfer rim")
+            "wrong circular rim")
 
 
 def _boundary(app, face, edges):
@@ -40,20 +41,21 @@ def _owned(feature):
     return face
 
 
-def _check_feature(app, doc, bevel, complete):
+def _check_feature(app, doc, bevel, complete, family):
     tree = list(_list_features(app, doc))
-    candidates = [f for f in tree if _types(f)[1] == "Chamfer"]
-    require(len(candidates) == 1 and _types(bevel)[0] == "Chamfer", "expected one native chamfer")
-    _match(app, bevel, candidates[0], "chamfer")
+    candidates = [f for f in tree if _types(f)[1] == family]
+    require(len(candidates) == 1 and _types(bevel)[0] == family, "expected one native "+family)
+    _match(app, bevel, candidates[0], family)
     if not complete:
-        _match(app, bevel, tree[-1], "last chamfer")
+        _match(app, bevel, tree[-1], "last "+family)
     flags = _controls(app, doc, bevel)
     require(not any(flags[k] for k in ("suppressed", "frozen", "rolled_back", "equation_count",
-                                       "has_design_table", "view_only")), "protected chamfer")
+                                       "has_design_table", "view_only")), "protected "+family)
 
 
 def disk(app, doc, values, cuts, owner, fixed, bevel, axis, binding, measured, *, complete, original):
-    _check_feature(app, doc, bevel, complete)
+    rounded = "fillet_id" in values
+    _check_feature(app, doc, bevel, complete, "Fillet" if rounded else "Chamfer")
     observed, handles = observe_part_faces_with_handles(app, doc)
     require(observed["ok"], str(observed.get("error", "incomplete faces")))
     rows = observed["faces"]
@@ -62,7 +64,14 @@ def disk(app, doc, values, cuts, owner, fixed, bevel, axis, binding, measured, *
     ends, walls, cones = [], [], []
     for row, handle in zip(rows, handles):
         kind = row["surface_kind"]
-        require(kind in ("plane", "cylinder", "cone"), "unsupported chamfer face")
+        if rounded and kind == "unclassified":
+            surface = get(handle.face, "GetSurface")
+            require(get(surface, "IsTorus") is True, "expected a toroidal fillet")
+            raw = _numbers(get(surface, "TorusParams"), 8, "torus")
+            cones.append((dict(axis_point_mm=[x*1000 for x in raw[:3]], axis_direction=raw[3:6],
+                               major=raw[6]*1000, minor=raw[7]*1000), handle, row["area_mm2"]))
+            continue
+        require(kind in ("plane", "cylinder") or not rounded and kind == "cone", "unsupported rim face")
         group = {"plane": ends, "cylinder": walls, "cone": cones}[kind]
         group.append((row["surface_geometry"][kind], handle, row["area_mm2"]))
     require(len(ends) == 2 and len(walls) == 1+len(cuts)*n+len(fixed) and len(cones) == n,
@@ -114,7 +123,7 @@ def disk(app, doc, values, cuts, owner, fixed, bevel, axis, binding, measured, *
         require(abs(actual-math.tau*r*(depth-setback)) < 1e-4, "incomplete bore wall")
         low.append(a)
         high.append(b)
-    predicted = cone_plan(proof, distance, owner)
+    predicted = cone_plan(proof, distance, owner, rounded=rounded)
     remaining = set(range(n))
     evidence = []
     for i, item in enumerate(predicted[:n]):
@@ -123,8 +132,13 @@ def disk(app, doc, values, cuts, owner, fixed, bevel, axis, binding, measured, *
         remaining.remove(j)
         cone, h, actual = cones[j]
         require((i != 0 or j == seed_cone) and _parallel(cone["axis_direction"], _Z)
-                and abs(abs(cone["half_angle_rad"])-math.pi/4) < 1e-8
-                and abs(actual-item["area_mm2"]) < 1e-4, "wrong chamfer cone or seed ownership")
+                and abs(actual-item["area_mm2"]) < 1e-4, "wrong rim cone/torus or seed ownership")
+        if rounded:
+            require(abs(cone["major"]-proof["seeds"][owner]["radius_mm"]-distance) < 1e-6
+                    and abs(cone["minor"]-distance) < 1e-6
+                    and abs(cone["axis_point_mm"][2]-hi+distance) < 1e-6, "wrong fillet torus")
+        else:
+            require(abs(abs(cone["half_angle_rad"])-math.pi/4) < 1e-8, "wrong cone angle")
         k, = [k for k in beveled if math.dist(holes[k]["center_mm"][:2], p[:2]) < 1e-6]
         edges = _members(h.face, "GetEdges", "GetEdgeCount", 2)
         rim = edges[1-_unique(app, high[k], edges)]
@@ -137,48 +151,68 @@ def disk(app, doc, values, cuts, owner, fixed, bevel, axis, binding, measured, *
     _boundary(app, ends[1][1].face, high)
     top_holes = [dict(holes[k], radius_mm=holes[k]["radius_mm"]+distance) if k in beveled else holes[k]
                  for k in mobile]
-    proof["chamfer"] = dict(feature_id=values["chamfer_id"], cut_id=values["seed_ids"][owner],
-                            distance_mm=distance, cones=evidence)
+    if rounded:
+        proof["fillet"] = dict(feature_id=values["fillet_id"], cut_id=values["seed_ids"][owner],
+                               radius_mm=distance, rounds=evidence)
+    else:
+        proof["chamfer"] = dict(feature_id=values["chamfer_id"], cut_id=values["seed_ids"][owner],
+                                distance_mm=distance, cones=evidence)
     require(abs(ends[0][2]-area(proof, proof["holes"])) < 1e-4
             and abs(ends[1][2]-area(proof, top_holes)) < 1e-4
             and abs(measured-volume(proof, proof["holes"])) < 1e-4, "wrong end area or volume")
     return proof
 
 
+def _fillet(data, radius):
+    for key in ("Type", "ConicTypeForCrossSectionProfile", "GetLoopCount", "GetFeatureCount",
+                "GetHoldLineCount", "GetSetbackVerticesCount", "GetEdgeCount", "GetFaceCount"):
+        value = data.GetFaceCount(0) if key == "GetFaceCount" else get(data, key)
+        require(type(value) is int and value == int(key == "GetEdgeCount"), "unsupported fillet "+key)
+    for key in ("PropagateToTangentFaces", "AsymmetricFillet", "IsMultipleRadius", "ConstantWidth",
+                "CurvatureContinuous", "EnablePartialEdgeParameters"):
+        require(get(data, key) is False, "unsupported fillet "+key)
+    value = get(data, "DefaultRadius")
+    require(type(value) is float and abs(value*1000-radius) < 1e-6, "wrong fillet radius")
+
+
 def definition(app, doc, bevel, cut, proof, result, guard, current):
+    kind = "fillet" if "fillet" in proof else "chamfer"
     data = get(bevel, "GetDefinition")
     selection = get(doc, "SelectionManager")
     null = _null_dispatch()
-    require(guard(False) == current and _count(selection) == 0, "state changed before chamfer access")
+    require(guard(False) == current and _count(selection) == 0, "state changed before rim access")
     result["mutation"].update(selection_access_attempted=True, may_have_changed=True)
-    require(native_call("radial-chamfer", "AccessSelections", lambda: data.AccessSelections(doc, null)) is True,
-            "chamfer access failed")
+    require(native_call("radial-"+kind, "AccessSelections", lambda: data.AccessSelections(doc, null)) is True,
+            "rim access failed")
     released = False
     try:
-        for key, expected in (("Type", 2), ("GetEdgeCount", 1), ("GetFaceCount", 0), ("LoopCount", 0)):
-            value = get(data, key)
-            require(type(value) is int and value == expected, "unsupported chamfer type or targets")
-        # The measured distance-distance mode reports EqualDistance=False
-        # even when the two independently reported distances are identical.
-        require(get(data, "TangentPropagation") is False and get(data, "EqualDistance") is False,
-                "unsupported tangent propagation or equal distance flag")
-        for side in (0, 1):
-            d = data.GetEdgeChamferDistance(side)
-            require(type(d) in (int, float) and abs(d*1000-proof["chamfer"]["distance_mm"]) < 1e-6,
-                    "chamfer distance differs from hole geometry")
+        if kind == "fillet":
+            _fillet(data, proof["fillet"]["radius_mm"])
+        else:
+            for key, expected in (("Type", 2), ("GetEdgeCount", 1), ("GetFaceCount", 0), ("LoopCount", 0)):
+                value = get(data, key)
+                require(type(value) is int and value == expected, "unsupported chamfer type or targets")
+            # The measured distance-distance mode reports EqualDistance=False
+            # even when the two independently reported distances are identical.
+            require(get(data, "TangentPropagation") is False and get(data, "EqualDistance") is False,
+                    "unsupported tangent propagation or equal distance flag")
+            for side in (0, 1):
+                d = data.GetEdgeChamferDistance(side)
+                require(type(d) in (int, float) and abs(d*1000-proof["chamfer"]["distance_mm"]) < 1e-6,
+                        "chamfer distance differs from hole geometry")
         targets = get(data, "Edges")
         require(isinstance(targets, (tuple, list)) and len(targets) == 1, "expected one target edge")
         target = targets[0]
-        seed = proof["seeds"][proof["seed_ids"].index(proof["chamfer"]["cut_id"])]
+        seed = proof["seeds"][proof["seed_ids"].index(proof[kind]["cut_id"])]
         _rim(_edge(target), [*seed["center_mm"][:2], seed["center_mm"][2]+proof["depth_mm"]], seed["radius_mm"])
         _unique(app, target, _members(_owned(cut), "GetEdges", "GetEdgeCount", 2))
     finally:
         try:
-            native_call("radial-chamfer", "ReleaseSelectionAccess", lambda: get(data, "ReleaseSelectionAccess"))
+            native_call("radial-"+kind, "ReleaseSelectionAccess", lambda: get(data, "ReleaseSelectionAccess"))
             released = True
         except Exception as exc:
-            result["cleanup_errors"].append(dict(stage="release-chamfer", error=str(exc)))
-    require(released and _count(selection) == 0, "chamfer selection not restored")
+            result["cleanup_errors"].append(dict(stage="release-"+kind, error=str(exc)))
+    require(released and _count(selection) == 0, "rim selection not restored")
     restored = guard(False)
-    require(dict(restored, update_stamp=current["update_stamp"]) == current, "chamfer access changed document")
+    require(dict(restored, update_stamp=current["update_stamp"]) == current, "rim access changed document")
     return restored

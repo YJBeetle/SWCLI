@@ -154,7 +154,57 @@ class PublicRim(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "overlap"):
             radial.cone_plan(proof, .5, 1)
 
-    def contract(self):
+    def fillet(self):
+        self.t.values["fillet_id"] = self.t.values.pop("chamfer_id")
+        self.bevel.GetTypeName2 = "Fillet"
+        vars(self.settings).update(Type=0, ConicTypeForCrossSectionProfile=0, GetLoopCount=0,
+                                   GetFeatureCount=0, GetHoldLineCount=0, GetSetbackVerticesCount=0,
+                                   GetFaceCount=lambda _: 0, DefaultRadius=.0005, PropagateToTangentFaces=False,
+                                   AsymmetricFillet=False, IsMultipleRadius=False, ConstantWidth=False,
+                                   CurvatureContinuous=False, EnablePartialEdgeParameters=False)
+        for n in (1, 7):
+            g = self.disks[n]
+            for row, handle in zip(g.rows, g.handles):
+                if row["surface_kind"] != "cone":
+                    continue
+                x, y, _ = row["surface_geometry"]["cone"]["axis_point_mm"]
+                handle.face.GetSurface = NS(IsTorus=True, TorusParams=[
+                    x/1000, y/1000, .0055, 0., 0., -1., .002, .0005])
+                row.update(surface_kind="unclassified", surface_geometry=dict(available=False),
+                           area_mm2=math.pi*(math.pi-.5))
+            g.volume = math.pi*(6*899-n*(1.5**2*5.5+2**2*.5-math.pi*.25+.5**3*2/3))
+
+    def test_fillet_create_and_read_contract(self):
+        self.fillet()
+        self.contract("fillet", "radius_mm", "rounds")
+
+    def test_fillet_wrong_original_edge(self):
+        self.fillet()
+        self.test_wrong_chamfer_edge_releases_without_creation()
+
+    def test_fillet_bad_radius_or_tangent_releases(self):
+        self.fillet()
+        for key, value in (("PropagateToTangentFaces", True), ("DefaultRadius", .0006)):
+            with patch.object(self.settings, key, value):
+                self.t.ctx.expected_update_stamp = self.t.doc.GetUpdateStamp
+                self.assertFalse(self.t.invoke()["ok"])
+        self.assertEqual(self.settings.ReleaseSelectionAccess.call_count, 2)
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def test_foreign_unclassified_surface_is_not_a_torus(self):
+        self.fillet()
+        self.disks[1].handles[3].face.GetSurface.IsTorus = False
+        self.assertFalse(self.t.invoke()["ok"])
+        self.settings.AccessSelections.assert_not_called()
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def test_wrong_last_torus_not_retried(self):
+        self.fillet()
+        self.disks[7].handles[-3].face.GetSurface.TorusParams[6] *= 1.1
+        self.assertIn("torus", self.t.invoke()["error"]["message"])
+        self.t.manager.CreateFeature.assert_called_once()
+
+    def contract(self, family="chamfer", measure="distance_mm", surfaces="cones"):
         t = self.t
         for operation in radial.OPERATIONS:
             if operation == radial.VERIFY:
@@ -165,10 +215,10 @@ class PublicRim(unittest.TestCase):
                 t.ctx.expected_update_stamp = t.doc.GetUpdateStamp
             result = t.invoke()
             self.assertTrue(result["ok"], result.get("error"))
-            self.assertEqual(result["verification"]["chamfer"]["distance_mm"], .5)
-            self.assertEqual(len(result["verification"]["chamfer"]["cones"]), 7)
+            self.assertEqual(result["verification"][family][measure], .5)
+            self.assertEqual(len(result["verification"][family][surfaces]), 7)
             self.assertEqual(len(result["verification"]["holes"]), 7*len(t.values["seed_ids"]))
-            self.assertEqual(result["verification"]["chamfer"]["cut_id"], "f-000002")
+            self.assertEqual(result["verification"][family]["cut_id"], "f-000002")
             request, reply = test_radial_pattern.example(operation)
             request["parameters"] = t.values
             original = reply["result"]
@@ -176,11 +226,11 @@ class PublicRim(unittest.TestCase):
             original["document"].update(path=t.doc.GetPathName, modified=t.doc.GetSaveFlag,
                                         update_stamp=t.doc.GetUpdateStamp)
             radial.validate_reply(operation, reply, request)
-            for field, bad in (("cut_id", "f-000003"), ("distance_mm", .4), ("cones", [])):
-                with patch.dict(original["verification"]["chamfer"], {field: bad}):
+            for field, bad in (("cut_id", "f-000003"), (measure, .4), (surfaces, [])):
+                with patch.dict(original["verification"][family], {field: bad}):
                     with self.assertRaises(OperationResultInvalid):
                         radial.validate_reply(operation, reply, request)
-            original["verification"]["chamfer"]["cones"][3]["center_mm"][1] += .01
+            original["verification"][family][surfaces][3]["center_mm"][1] += .01
             with self.assertRaises(OperationResultInvalid):
                 radial.validate_reply(operation, reply, request)
         t.manager.CreateFeature.assert_called_once()
@@ -269,9 +319,13 @@ class Routes(unittest.TestCase):
             for multi in (False, True):
                 self.route(operation, multi)
 
-    def route(self, operation, multi):
+            self.route(operation, False, rounded=True)
+
+    def route(self, operation, multi, rounded=False):
         args = ["--request-id", REQUEST_ID, "feature", operation.split(".")[1]]
         params = deepcopy(PARAMS)
+        if rounded:
+            params["fillet_id"] = params.pop("chamfer_id")
         if multi:
             params.pop("stationary_ids")
             params.update(seed_ids=["f-000002", "f-000003"], chamfer_cut_id="f-000002")
@@ -289,7 +343,7 @@ class Routes(unittest.TestCase):
                 validate_operation_request(operation, dict(params, **bad), **CONTEXT)
         args += ["--axis-id", params["axis_id"], "--seed-id", "f-000002",
                  "--seed-id" if multi else "--stationary-id", "f-000003",
-                 "--chamfer-id", params["chamfer_id"], "--geometry-pattern", "on", "--total-instances", "7",
+                 "--fillet-id" if rounded else "--chamfer-id", "f-000005", "--geometry-pattern", "on", "--total-instances", "7",
                  "--document", CONTEXT["document_id"], "--if-update-stamp", "12",
                  "--lease", CONTEXT["lease_id"], "--json"]
         for route in ("cli", "sdk.client", "mcp"):

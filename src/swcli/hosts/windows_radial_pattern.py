@@ -118,6 +118,9 @@ def _unchanged(before, after, *, complete=True):
         for previous, current in zip(old, new):
             compare([current], [previous])
     compare(after["holes"], plan(before) if complete else before["holes"])
+    if "fillet" in before:
+        require(abs(before["fillet"]["radius_mm"]-after["fillet"]["radius_mm"]) < 1e-6,
+                "fillet radius changed")
     if "chamfer" in before:
         require(abs(before["chamfer"]["distance_mm"]-after["chamfer"]["distance_mm"]) < 1e-6,
                 "chamfer size changed")
@@ -328,7 +331,8 @@ def _run(ctx, values, result):
         reference = capture_verified_reference(app, extension, axis)
     axis_feature = axis if binding is None else None
     hole = bevel = None
-    if "chamfer_id" in values or "chamfer_cut_id" in values:
+    rim_kind = "fillet" if "fillet_id" in values else "chamfer"
+    if rim_kind+"_id" in values or "chamfer_cut_id" in values:
         from . import windows_radial_chamfer as rim
         from ..radial_pattern import check_request
 
@@ -339,8 +343,8 @@ def _run(ctx, values, result):
         require(binding is not None and values["geometry_pattern"] is True
                 and "simple_hole_id" not in values and read_only is (not create) and not initial["modified"]
                 and type(mixed_path) is str and mixed_path.strip(), "unsupported rim pattern context")
-        bevel = registry.resolve_feature(entry, values["chamfer_id"])
-        require(bevel is not None, "missing chamfer")
+        bevel = registry.resolve_feature(entry, values[rim_kind+"_id"])
+        require(bevel is not None, "missing rim feature")
         guard(True)
         simple._guard(app, doc, write=False)
     elif not create or "simple_hole_id" in values:
@@ -417,7 +421,7 @@ def _run(ctx, values, result):
     result["after_volume_mm3"] = _volume(doc, ctx.operation)
     after = observe(resolved, result["after_volume_mm3"], complete=True)
     if bevel is not None:
-        after["chamfer"]["released"] = True
+        after[rim_kind]["released"] = True
     _unchanged(before, after)
     require(guard(False) == current and _count(selection) == 0, "state changed during readback")
     result["verification"] = dict(after, released=True, equal_spacing=True)
