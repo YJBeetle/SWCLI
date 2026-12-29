@@ -124,6 +124,33 @@ class LargeTopologyTests(MultibodyFixture):
         self.objects[alias] = type(self.body1)(reference=self.body1.edges[0].reference)
         self.assertIn("unverified", self.read(ref)["error"]["message"])
 
+    def test_multibody_order_and_cross_body_reference(self):
+        from swcli.multibody_reference_contracts import encode_snapshot
+        other = self.body("additional")
+        self.bodies.append(other)
+        other.GetFirstFace = lambda: other.faces[0]
+        other.faces[0].GetNextFace = lambda: other.faces[1]
+        other.faces[1].GetNextFace = lambda: None
+        for edge in other.edges:
+            edge.GetTwoAdjacentFaces2 = lambda: other.faces
+        ref = self.read()["reference"]
+        self.bodies.reverse()
+        comparison = self.read(ref)
+        self.assertEqual([row["body"] for row in comparison["correspondence"]], [1, 0])
+        stored = decode_snapshot(ref, large=True)
+        left, right = stored["bodies"]
+        left["edges"][0], right["edges"][0] = right["edges"][0], left["edges"][0]
+        outcome = self.read(encode_snapshot(stored, large=True))
+        self.assertFalse(outcome["ok"])
+        self.assertNotIn("correspondence", outcome)
+
+    def test_group_budget_and_ambiguous_owner(self):
+        body = self.body1
+        for edge in body.edges:
+            edge.GetTwoAdjacentFaces2 = lambda: body.faces[:2]
+        self.assertIn("too many edges", self.read()["error"]["message"])
+        self.assertEqual(self.compare_resolution.call_count, 0)
+
     def test_scope_and_cli(self):
         for op, params in ((SNAPSHOT, {}), (COMPARE, {"reference": self.read()["reference"]})):
             args = ["entity", op.split(".")[1], "--large-topology", "--document", self.entry.document_id,
