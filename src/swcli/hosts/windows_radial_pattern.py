@@ -4,6 +4,7 @@ from contextlib import contextmanager
 
 from ..cut_end import THROUGH_ALL
 from ..radial_pattern import CREATE, FLAGS, PARAMETERS, area, compare, delta, dot, plan, project, require
+from . import windows_simple_holes as simple
 from .native_trace import native_call
 from .windows import _com_value as get, _error
 from .windows_circular_patterns import _CIRCULAR_PATTERN, _settings
@@ -119,7 +120,7 @@ def _unchanged(before, after):
     compare(after["holes"], plan(before))
 
 
-def _sources(app, doc, sources, axis_feature, pattern):
+def _sources(app, doc, sources, axis_feature, pattern, *, hole=None):
     tree = [(item, _types(item)[1]) for item in _list_features(app, doc)]
     cuts = [item for item, kind in tree if kind == "Cut"]
     patterns = [item for item, kind in tree if kind == "CirPattern"]
@@ -130,7 +131,11 @@ def _sources(app, doc, sources, axis_feature, pattern):
     if pattern is not None:
         _match(app, pattern, patterns[0], "pattern")
         _match(app, pattern, tree[-1][0], "last feature")
-    for item in (*sources, axis_feature, pattern):
+    if hole is not None:
+        holes = [item for item, kind in tree if kind == "SketchHole"]
+        require(len(holes) == 1 and _types(holes[0])[0] == "SketchHole", "expected one genuine simple hole")
+        _match(app, hole, holes[0], "simple hole")
+    for item in (*sources, axis_feature, pattern, hole):
         if item is None:
             continue
         controls = _controls(app, doc, item)
@@ -140,6 +145,26 @@ def _sources(app, doc, sources, axis_feature, pattern):
         cut = get(item, "GetDefinition")
         require(_integer(cut.GetEndCondition(True), "cut end") == THROUGH_ALL and get(cut, "BothDirections") is False,
                 "single-direction through-all Cut required")
+
+
+def _hole_scope(app, doc, hole, diameter, guard, current, result):
+    # Pattern selection access has already marked the operation as stateful.
+    receipt = dict(native_evidence={}, cleanup_errors=result["cleanup_errors"], mutation={})
+
+    def checkpoint(state):
+        require(guard(False) == current and state["update_stamp"] == current["update_stamp"],
+                "part changed before hole scope access")
+
+    state = simple._access_scope(app, doc, hole, simple.single_body(doc), receipt, checkpoint=checkpoint)
+    require(state is not None, "expected explicit single-body scope access")
+    data = simple.read_definition(app, doc, hole, receipt["native_evidence"],
+                                  verified_scope=True, expected_diameter_mm=diameter)
+    restored = guard(False)
+    require(data["scope_mode"] == "explicit-single-body" and data["scope_body_count"] == 1
+            and receipt["native_evidence"]["scope_access"]["released"] is True
+            and simple._guard(app, doc, write=False) == state
+            and restored["update_stamp"] == state["update_stamp"], "simple hole scope check expired")
+    return restored, dict(diameter_mm=data["diameter_mm"], scope_body_count=1, released=True)
 
 
 @contextmanager
@@ -259,6 +284,8 @@ def _run(ctx, values, result):
     read_only = get(doc, "IsOpenedReadOnly")
     require(type(read_only) is bool and not (create and read_only), "creation requires writable part")
 
+    mixed_path = None
+
     def guard(strict):
         require(registry.resolve(ctx.document_id, session_id=ctx.session_id) is entry
                 and registry.require_lease(entry, session_id=ctx.session_id, lease_id=ctx.lease_id) is not None,
@@ -269,6 +296,9 @@ def _run(ctx, values, result):
                 and _integer(get(doc, "GetConfigurationCount"), "configuration count") == 1
                 and get(doc, "IsOpenedReadOnly") is read_only and get(doc, "IsOpenedViewOnly") is False
                 and not _running_command(app)["ui_active"], "expected an idle bound part")
+        if mixed_path is not None:
+            require(get(doc, "GetPathName") == mixed_path and get(app, "Visible") is False
+                    and _integer(get(app, "GetDocumentCount"), "documents") == 1, "mixed document changed")
         require(not strict or initial == current, "part changed before operation")
         require(create or current["modified"] == initial["modified"], "verification changed modified state")
         return current
@@ -292,7 +322,20 @@ def _run(ctx, values, result):
         axis = registry.resolve_feature(entry, key)
         reference = capture_verified_reference(app, extension, axis)
     axis_feature = axis if binding is None else None
-    _sources(app, doc, sources, axis_feature, feature)
+    hole = None
+    if not create:
+        indices = [i for i, seed in enumerate(seeds) if _types(seed)[1] == "SketchHole"]
+        if indices:
+            mixed_path = get(doc, "GetPathName")
+            require(len(indices) == 1 and len(seeds) >= 2 and not stationary and binding is not None
+                    and values["geometry_pattern"] is True and read_only and not initial["modified"]
+                    and type(mixed_path) is str and mixed_path.strip(), "unsupported mixed pattern context")
+            index = indices[0]
+            hole = sources.pop(index)
+            require(_types(hole)[0] == "SketchHole", "expected genuine simple hole")
+            guard(True)
+            simple._guard(app, doc, write=False)
+    _sources(app, doc, sources, axis_feature, feature, hole=hole)
     result["before_volume_mm3"] = _volume(doc, ctx.operation)
     before = _disk(app, doc, values, seeds, stationary, axis, binding, result["before_volume_mm3"],
                    complete=not create, original=True)
@@ -312,8 +355,11 @@ def _run(ctx, values, result):
     require(_count(selection) == 0, "selection not restored")
     require(not create or current["modified"] and current["update_stamp"] != initial["update_stamp"],
             "pattern creation did not dirty and advance the model")
+    if hole is not None:
+        current, evidence = _hole_scope(app, doc, hole, 2*before["seeds"][index]["radius_mm"],
+                                        guard, current, result)
     result["diagnostics"] = _healthy(doc)
-    _sources(app, doc, sources, axis_feature, feature)
+    _sources(app, doc, sources, axis_feature, feature, hole=hole)
     resolved = resolve_verified_reference(extension, reference)
     if axis_feature is not None:
         _match(app, axis_feature, resolved, "reference axis")
@@ -322,6 +368,8 @@ def _run(ctx, values, result):
     _unchanged(before, after)
     require(guard(False) == current and _count(selection) == 0, "state changed during readback")
     result["verification"] = dict(after, released=True, equal_spacing=True)
+    if hole is not None:
+        result["verification"]["simple_hole"] = dict(evidence, feature_id=values["seed_ids"][index])
     return current
 
 

@@ -1432,11 +1432,11 @@ _FEATURE_DEFINITION_FIELDS = {
     "reverse_draft": BOOL,
 }
 _FEATURE_LIST_DESCRIPTOR = deepcopy(_FEATURE_DESCRIPTOR)
-_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer", "Fillet", "CirPattern", "RefAxis"))
-_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer", "fillet", "circular-pattern", "reference-axis"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer", "Fillet", "CirPattern", "RefAxis", "SketchHole"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer", "fillet", "circular-pattern", "reference-axis", "simple-hole"))
 _RESULT_FIELDS["feature.list"] = (
     {
-        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers", "part-fillets", "part-circular-patterns", "part-reference-axes"]},
+        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers", "part-fillets", "part-circular-patterns", "part-reference-axes", "part-simple-holes"]},
         "features": {"type": "array", "items": _FEATURE_LIST_DESCRIPTOR},
         "count": {"type": "integer", "minimum": 0},
         "observation": _FEATURE_OBSERVATION,
@@ -2576,7 +2576,11 @@ _RADIAL_FIELDS = {
         "cleanup_errors", "before_volume_mm3", "after_volume_mm3", "rebuilt", "diagnostics")},
 }
 for _radial in radial_pattern.OPERATIONS:
-    _RESULT_FIELDS[_radial] = ({**_RADIAL_FIELDS, **radial_pattern.OPTIONS}, ("document", *_RADIAL_FIELDS))
+    _fields = {**_RADIAL_FIELDS, **radial_pattern.OPTIONS}
+    if _radial == radial_pattern.VERIFY:
+        _fields["verification"] = deepcopy(_fields["verification"])
+        _fields["verification"]["properties"]["simple_hole"] = radial_pattern.SIMPLE_HOLE
+    _RESULT_FIELDS[_radial] = (_fields, ("document", *_RADIAL_FIELDS))
 
 _FULL_FIELDS = {
     **{k: v for k, v in _PATTERN_FIELDS.items() if k not in ("pitch_mm", "verification")},
@@ -4194,6 +4198,7 @@ def _validate_feature_state(name: str, result: Dict[str, Any]) -> None:
         native = feature["native_type"]
         family = {"Revolution": ("part-revolves", "revolve"), "Chamfer": ("part-chamfers", "chamfer"), "Fillet": ("part-fillets", "fillet"),
                   "RefAxis": ("part-reference-axes", "reference-axis"),
+                  "SketchHole": ("part-simple-holes", "simple-hole"),
                   "CirPattern": ("part-circular-patterns", "circular-pattern")}.get(native)
         scope, kind = family or ("part-extrusions", "cut-extrude" if is_cut else "boss-extrude")
         if name == "feature.list" and result["scope"] != scope:

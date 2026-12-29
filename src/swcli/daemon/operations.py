@@ -1586,13 +1586,15 @@ def feature_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str,
         app=context.app,
         document=context.entry.document,
         max_features=values.get("max_features", 1000),
-        **{family: True for family in ("revolves", "chamfers", "fillets", "circular_patterns", "reference_axes") if values.get(family)},
+        **{family: True for family in ("revolves", "chamfers", "fillets", "circular_patterns", "reference_axes", "simple_holes") if values.get(family)},
     )
     result = _with_document(
         result, context.documents, context.entry, session_id=context.session_id
     )
     validate_feature_observation("feature.list", result)
     if result["ok"]:
+        if (result["scope"] == "part-simple-holes") != bool(values.get("simple_holes")):
+            raise OperationResultInvalid("feature.list: inconsistent simple hole family")
         if len(features) != result["count"] or any(
             feature is None for feature in features
         ):

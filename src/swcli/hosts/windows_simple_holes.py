@@ -157,7 +157,7 @@ def _access_scope(app, document, feature, original, result, *, checkpoint=None):
     return after
 
 
-def read_definition(app, document, feature, evidence, *, verified_scope=False):
+def read_definition(app, document, feature, evidence, *, verified_scope=False, expected_diameter_mm=6):
     require(read(feature, "GetTypeName2") == "SketchHole", "native feature is not SketchHole")
     data = read(feature, "GetDefinition")
     raw = evidence.setdefault("definition_readback", {})
@@ -180,7 +180,7 @@ def read_definition(app, document, feature, evidence, *, verified_scope=False):
         feature_scope=_boolean(values["FeatureScope"], "FeatureScope"),
         auto_select=None, scope_mode="all-bodies", scope_body_count=None,
     )
-    require(close(result["diameter_mm"], 6) and result["end_condition"] == 1
+    require(close(result["diameter_mm"], expected_diameter_mm) and result["end_condition"] == 1
             and result["draft_while_extruding"] is False and close(result["draft_angle_rad"], 0, 1e-9),
             "native diameter/draft/through-all definition differs")
     body = single_body(document)

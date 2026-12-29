@@ -98,3 +98,15 @@ Windows SOLIDWORKS 2025 SP5，`47796910`。用外圆柱面定轴，开启几何�
 3. `read` 在独立宿主以实际只读方式打开上一步结果的同字节副本。在当前文档重新定位对象并核验，不创建、不重建、不保存。定义访问可能推进更新戳。要求保持干净，关闭后摘要不变。
 
 独立极坐标计算核对全部 21 孔的中心和半径，体积应为 π × (900 − 7 × (1 + 2.25 + 9)) × 6 mm³。原生定义必须恰含三个不同种子、正确外圆柱面、等距整周、无跳过。首错即停止，保留创建尝试、选择访问和释放记录。只有目标文档关闭且文件摘要复核后才输出最终 proof。此处描述的是试验设计，不能作为 SDK、CLI 或 MCP 实测结果。
+
+## 已有混合阵列的公开核验
+
+`feature list --simple-holes`（SDK `client.feature.list(simple_holes=True, ...)`）仅登记原生 `SketchHole`。返回 `scope=part-simple-holes` 和 `kind=simple-hole`，不含异形孔向导或 ICE 包装特征。此选项与其他特征族互斥。默认列表仍只枚举拉伸特征，登记本身不验证孔定义或授予编辑权。
+
+`feature verify-radial-pattern` 允许在一个已保存、干净、实际只读的单配置零件上，核验一个 SketchHole 和 1–7 个贯穿 Cut 组成的既有整周阵列。要求隐藏实例只打开此件，选区为空。阵列须为末项，使用外圆柱面定轴、几何体阵列开启、不带保留孔。位置数 2–60，所有孔合计不超过 60。
+
+1. 在同一文档和会话，以默认列表、`--simple-holes` 和 `--circular-patterns` 分别取得贯穿切除、简单孔及阵列 ID。用 `entity list` 确认外圆柱面 ID。
+2. 持有效文档租约和当前更新戳，传入阵列 ID、`--axis-id`、全部 `--seed-id`（包括简单孔）、`--geometry-pattern on` 和 `--total-instances`。SDK 参数为 `feature_id`、`axis_id`、`seed_ids`、`geometry_pattern=True` 和 `total_instances`。
+3. 成功时 `verification.simple_hole` 给出 `feature_id`、`diameter_mm`、`scope_body_count=1` 与 `released=true`。直径须与该种子对应的圆柱面一致。作用范围要求显式指定唯一实体，访问前后被动计数 −1，访问中计数 1 并双向匹配实体身份。自动范围、未能释放选择访问或几何不符均拒绝。
+
+核验不创建、不重建、不保存。阵列定义和孔定义都要临时访问选择，可能推进更新戳并使旧实体 ID 失效。按返回戳重新枚举实体。公开创建仍只接受贯穿 Cut。现有简单孔专用操作仍按原 6 mm 合同核验。本节是接口及离线验证范围，实机结果需另行记录。

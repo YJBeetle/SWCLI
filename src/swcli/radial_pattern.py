@@ -20,7 +20,10 @@ DESCRIPTION = ("Full turn on one cylindrical disk. Axis is a registered RefAxis 
 DESCRIPTIONS = {
     CREATE: DESCRIPTION + "Create once on the active writable part. Save separately.",
     VERIFY: DESCRIPTION + "Verify the supplied existing pattern and expected options. Selection access "
-                          "can change the stamp; refresh entity IDs afterwards.",
+                          "can change the stamp; refresh entity IDs afterwards. A saved clean read-only "
+                          "part alone in a hidden session also permits one explicit-scope SketchHole "
+                          "alongside 1–7 Cuts. Use feature.list --simple-holes, the outer cylinder, "
+                          "geometry pattern on and no stationary cuts.",
 }
 _VECTOR = {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}
 _POS = {"type": "number", "exclusiveMinimum": 0}
@@ -38,6 +41,12 @@ PROOF = {
 }
 PROOF_OPTIONS = {
     **OPTIONS, "stationary_holes": {"type": "array", "minItems": 1, "maxItems": 8, "items": _HOLE},
+}
+SIMPLE_HOLE = {
+    "type": "object", "additionalProperties": False,
+    "required": ["feature_id", "diameter_mm", "scope_body_count", "released"],
+    "properties": {"feature_id": FEATURE, "diameter_mm": _POS, "scope_body_count": {"const": 1},
+                   "released": {"const": True}},
 }
 FLAGS = ("attempted", "creation_returned", "selection_access_attempted", "may_have_changed")
 
@@ -156,6 +165,14 @@ def validate_result(name, result):
             and (not creating or result["document"]["modified"])
             and result["diagnostics"]["healthy"] and not result["diagnostics"]["truncated"]
             and result["diagnostics"]["issue_count"] == 0 and not result["diagnostics"]["issues"], "inconsistent pattern evidence")
+    if "simple_hole" in proof:
+        hole = proof["simple_hole"]
+        require(not creating and not fixed and result["axis_id"].startswith("e-")
+                and result["geometry_pattern"] is True and not result["document"]["modified"]
+                and result["document"]["path"] and len(result["seed_ids"]) > 1
+                and hole["feature_id"] in result["seed_ids"], "unsupported simple hole evidence")
+        seed = proof["seeds"][result["seed_ids"].index(hole["feature_id"])]
+        require(abs(hole["diameter_mm"]-2*seed["radius_mm"]) <= 1e-5, "wrong simple hole diameter")
     compare(proof["holes"], plan(proof))
     before = proof["seeds"] if creating else proof["holes"]
     for key, holes in (("before_volume_mm3", before), ("after_volume_mm3", proof["holes"])):
