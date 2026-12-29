@@ -2,6 +2,16 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 曲面快照、引导线增减与混合阵列
+
+基于 `4d2e223e` 的开发版，尚未发版。SOLIDWORKS 2025 SP5 实测如下。
+
+- [完整拓扑](verification/entity-counts.md#曲面件的完整引用重开对照)覆盖锥面、圆角、20 个放样面和百孔板。在同一宿主内关闭重开后，百孔板 106 面、212 边全部匹配。
+- [已有放样切除](verification/loft-edit-130.md#增减引导线的原生对照)通过公开 SDK 按序解除两条引导线，再从保存件副本恢复。两个结果各自用新宿主重开核验。
+- [混合阵列](verification/radial-pattern.md#已有混合阵列的公开核验)用私有脚本创建，公开 SDK 只读核验两个贯穿切除、一个简单孔及 21 个孔的位置。公开创建仍要求贯穿切除种子。
+
+整合版本在 Python 3.9 和 3.14 各通过 413 项定向测试。原生证据按各自提交记录，未把 SDK 实测扩大到 CLI 或 MCP。
+
 ## 大件快照、引导放样与阵列
 
 基于 `2899b4c6`。开发版已用 Windows SOLIDWORKS 2025 SP5 和公开 Python SDK 分别验证以下能力，尚未发版。

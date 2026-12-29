@@ -143,7 +143,7 @@
 | `document.units` | 只读 | 可可禁 | 读取单位设置 | CLI | — |
 | `document.units-set` | 限定 | 可可可 | 按允许组合更改单位 | CLI | — |
 | `document.use` | 通用 | 必禁禁 | 选择会话当前文档，要求精确文档 ID | — | — |
-| `document.edit-loft` | 限定 | 必必必 | 核验或替换末端放样切除的截面或引导线，单独设置显式目标。v0.6.0 的 `repair-auto` 在选择访问前拒绝，不自动改用显式目标 | — | [放样编辑](verification/loft-edit-130.md) |
+| `document.edit-loft` | 限定 | 必必必 | 核验或替换末端放样切除的截面或引导线，开发版可按序增减引导线，单独设置显式目标。v0.6.0 的 `repair-auto` 在选择访问前拒绝，不自动改用显式目标 | — | [放样编辑](verification/loft-edit-130.md) |
 | `document.preview-experiment` | 限定 | 必必必 | 在独占隐藏实例中从活动零件内存生成临时副本，试改并比较几何，按需登记一次性应用凭据 | — | [隔离试改](verification/live-experiments.md) |
 | `document.apply-experiment` | 限定 | 必必必 | 核对文档、活动配置、更新戳、租约与原计划，消耗凭据后在原件内存重放，不自动保存 | — | [隔离试改](verification/live-experiments.md) |
 
@@ -217,7 +217,7 @@
 | `feature.linear-pattern-inspect` | 只读 | 必禁禁 | 被动读取，方向轴不可见时拒绝 | — | — |
 | `feature.linear-pattern-set-pitch` | 限定 | 必必必 | 创建会话或重开后显式准备的三孔阵列可改至 6、10 或 12 mm，显式保存后可[连续改距](design/linear-pattern-edit-a12.md#同一会话连续改距) | — | 三档宿主保存、独立重开核原阵列、种子和方向 |
 | `feature.linear-pattern-verify-axis` | 限定 | 必必必 | 选择访问核轴并释放，更新戳推进。可写件可凭文件摘要和三条引用[准备一次改距](design/linear-pattern-edit-a12.md#重开后显式准备改距) | — | SDK 核验 |
-| `feature.list` | 只读 | 可可禁 | 按族枚举特征，可选圆角、圆周阵列和基准轴 | CLI | [多种子](verification/radial-pattern.md) |
+| `feature.list` | 只读 | 可可禁 | 按族枚举特征，可选圆角、圆周阵列、基准轴和简单孔（开发版 `--simple-holes`） | CLI | [多种子](verification/radial-pattern.md) |
 | `feature.loft` | 限定 | 必必必 | 两个受支持截面，无通用引导线 | — | — |
 | `feature.mirror` | 限定 | 必必必 | 受支持种子绕 Right 面镜向 | — | — |
 | `feature.revolve` | 限定 | 必必可 | 限定轮廓、构造轴与旋转角 | — | — |
@@ -245,7 +245,7 @@
 | `feature.weldment` | 限定 | 必必必 | 200 mm 路径及指定 AL CHANNEL 型材 | — | — |
 | `feature.verify-cut-end` | 限定 | 必必必 | 显式核对原切除及背面引用、偏移和真实孔深，临时选择访问会改变更新戳 | — | 见[终止面](design/cut-end.md) |
 | `feature.radial-pattern` | 限定 | 必必必 | 按已登记的基准轴或外圆柱面，用贯穿切除种子创建整周等距阵列，可选几何体阵列 | — | [多种子](verification/radial-pattern.md) |
-| `feature.verify-radial-pattern` | 限定 | 必必必 | 核验现有末端整周阵列的原生轴、种子和选项，临时选择访问可能推进戳 | — | [保存重开](verification/radial-pattern.md) |
+| `feature.verify-radial-pattern` | 限定 | 必必必 | 核验现有末端整周阵列的原生轴、种子和选项，开发版支持只读核验混入一个简单孔的阵列，临时选择访问可能推进戳 | — | [保存重开](verification/radial-pattern.md) |
 | `feature.lifecycle` | 限定 | 必必必 | 检查依赖后压缩或解除压缩，显式确认后删除不含吸收子项的特征 | — | [特征变更](verification/feature-lifecycle.md) |
 | `feature.fillet-edges` | 限定 | 必必必 | 按当前边 ID 创建等半径圆角，按持久引用增删边、改径和切换切线传播，inspect 需要租约 | — | [多边圆角](design/fillet-edges.md) |
 | `feature.move-face` | 限定 | 必必必 | 空选区，按当前 `face_id` 偏移平面。盲平移或绕直边旋转另传 `direction_id` | — | [移动面](verification/move-face-130.md) |
