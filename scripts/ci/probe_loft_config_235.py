@@ -252,6 +252,11 @@ def run(mode, app, folder, record):
         if mode == "write":
             _probe(app, doc, meta, guard, record, PAIR)
             switch(PEER)
+            guard()
+            rebuilt = doc.ForceRebuild3(False)
+            record(peer_rebuild=rebuilt, state=state(doc))
+            require(rebuilt is True, "peer rebuild after guide edit failed")
+            guard()
             affected = _probe(app, doc, meta, guard, record, None)
             switch(primary)
             _probe(app, doc, meta, guard, record, PAIR)
