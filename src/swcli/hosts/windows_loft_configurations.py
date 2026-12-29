@@ -1,0 +1,171 @@
+"""One shared guide edit, with separate native bindings for each configuration."""
+import math
+
+from .. import loft_edit
+from ..topology_references import document_path
+from . import windows_loft_edit as loft
+from .windows import _com_value as read
+from .windows_feature_depth import _running_command
+from .windows_loft_scope import require, same
+from .windows_loft_selection import _private
+from .windows_multibody_references import capture_census
+from .windows_parametric import state
+
+
+def _initial(app, doc, frame, plan):
+    """The existing explicit cut defines the target, never enumeration order."""
+    cut, entry = loft._resolve(app, doc, frame, plan["feature_name"], "BlendCut")
+    require(entry["index"] == plan["feature_index"], "stale cut index")
+    rows = loft.observe_census(app, doc)
+    require(len(rows) == 2, "two solids required in each configuration")
+    count = read(cut, "GetFaceCount")
+    require(type(count) is int and 1 <= count <= 10000, "missing cut faces")
+    faces = loft.objects(read(cut, "GetFaces"), "cut faces", count)
+    bodies = [row.body for row in rows]
+    owners = [loft._matches(app, read(face, "GetBody"), bodies) for face in faces]
+    require(all(matches == owners[0] and len(matches) == 1 for matches in owners),
+            "cut must belong to a unique solid")
+    target = owners[0][0]
+    ordered = [rows[target], rows[1-target]]
+    snapshot = dict(bodies=capture_census(app, read(doc, "Extension"), ordered))
+    originals = [row.body for row in ordered]
+    registry = {}
+    hits = loft._bind(app, doc, frame, plan["profiles"], plan["guides"], registry)
+    masses = loft._inventory(app, doc, originals, 0, snapshot)
+    return snapshot, originals, cut, registry, hits, masses
+
+
+def _rebind(app, doc, frame, plan, baseline, edited):
+    snapshot, originals, cut, registry, hits, masses = baseline
+    current, entry = loft._resolve(app, doc, frame, plan["feature_name"], "BlendCut")
+    require(entry["index"] == plan["feature_index"] and same(app, cut, current),
+            "cut changed across configuration switch")
+    bodies = loft.bind_after_cut(app, doc, current, originals, 0, snapshot, "rebuilt", {})
+    if not edited:
+        census = loft.observe_census(app, doc)
+        mapping = loft.compare_census(app, read(doc, "Extension"), snapshot["bodies"], census, bidirectional=True)
+        require(all(same(app, census[m["body"]].body, body) for m, body in zip(mapping, bodies)),
+                "preflight body topology changed")
+    live = loft._inventory(app, doc, bodies, 0, snapshot)
+    for a, b in zip(masses[int(edited):], live[int(edited):]):
+        require(len(a) == len(b) and all(math.isclose(x, y, abs_tol=1e-12, rel_tol=1e-9)
+                                         for x, y in zip(a, b)), "configuration control mass changed")
+    actual = loft._bind(app, doc, frame, plan["profiles"], plan["guides"], registry)
+    loft_edit.verify_retained(plan["guides"], plan["guides"], hits, actual)
+    return snapshot, bodies
+
+
+def edit_all(app, doc, prior, plan, guard, inspect, result):
+    loft_edit.validate(plan, loft.loft_target(plan, prior["parametric"]["update_stamp"]))
+    primary, peer = names = plan["all_configurations"]
+    path = document_path(read(doc, "GetPathName"))
+    proof = result["loft_edit"]
+    start = prior["parametric"]["update_stamp"]
+    active = primary
+    trusted = start
+
+    def bound(stamp, idle=True):
+        nonlocal trusted
+        guard(stamp, idle=idle, configuration=active)
+        require(_private(app, doc) and document_path(read(doc, "GetPathName")) == path,
+                "require sole saved part in an owned hidden host")
+        count = read(doc, "GetConfigurationCount")
+        actual = read(doc, "GetConfigurationNames")
+        require(type(count) is int and count == 2 and isinstance(actual, (list, tuple))
+                and len(actual) == 2 and set(actual) == set(names), "unexpected configuration set")
+        if idle:
+            require(read(read(doc, "Extension"), "HasDesignTable") is False
+                    and _running_command(app)["ui_active"] is False, "design table or command active")
+            for name in names:
+                config = doc.GetConfigurationByName(name)
+                require(read(config, "Name") == name and read(config, "GetParent") is None,
+                        "named independent configuration required")
+        trusted = stamp
+
+    def checked(observed, dirty):
+        frame = observed["parametric"]
+        bound(frame["update_stamp"])
+        require(frame["configuration"] == active and frame["scope"] == "tree_end"
+                and not frame["equations"] and observed["diagnostics"]["healthy"]
+                and observed["needs_rebuild"] == 0 and state(doc)[2] is dirty,
+                "configuration must be healthy at tree end with expected save state and no equations")
+        return frame
+
+    def switch(destination, stamp, *, expected=None):
+        nonlocal active, trusted
+        bound(stamp)
+        result.update(attempted=True, may_have_changed=True)
+        proof["configuration_restored"] = False
+        trusted = None
+        active = None  # never issue a second switch after an uncertain transition
+        require(loft.call("ShowConfiguration2", lambda: doc.ShowConfiguration2(destination)) is True,
+                "configuration switch failed")
+        active = destination
+        bound(state(doc)[1] if expected is None else expected)
+        proof["configuration_restored"] = active == primary
+
+    def verify(phase, baseline=None):
+        nonlocal trusted
+        row = dict(phase=phase, configuration=active, rebuilt=False)
+        proof["configuration_checks"].append(row)
+        edited = phase != "peer-before"
+        if phase == "peer-after":
+            bound(trusted)
+            row["rebuilt"] = loft.call("ForceRebuild3", lambda: doc.ForceRebuild3(False)) is True
+            require(row["rebuilt"], "peer rebuild failed")
+            bound(state(doc)[1])
+        bound(trusted)
+        observed = inspect()
+        frame = checked(observed, edited)
+        if baseline is None:
+            baseline = _initial(app, doc, frame, plan)
+        pair = _rebind(app, doc, frame, plan, baseline, edited)
+        check = dict(plan, configuration=active, intent="check", guides=plan["replacement"] if edited else plan["guides"])
+        del check["replacement"], check["all_configurations"]
+        separate = dict(loft_edit={}, completed=[], cleanup_errors=[])
+        try:
+            loft._active(app, doc, observed, check, bound, inspect, separate, binding_pair=pair)
+        finally:
+            # A successful release on this host advances the rollback stamp
+            # once. Never adopt an arbitrary observed stamp on a failed probe.
+            detail = separate["loft_edit"]
+            if detail.get("released") and not separate.get("ok"):
+                during = detail["before"].get("stamp_during")
+                if type(during) is int and trusted == during:
+                    trusted = during + 1
+            result["cleanup_errors"].extend(separate["cleanup_errors"])
+            row["released"] = separate["loft_edit"].get("released", False)
+        end = checked(separate, edited)
+        _rebind(app, doc, end, plan, baseline, edited)
+        bound(end["update_stamp"])
+        actual = separate["loft_edit"]["after"]
+        row.update(guides=actual["guides"], profiles=actual["profiles"], target_verified=actual["target_verified"],
+                   stamp_after=end["update_stamp"])
+        if phase == "primary-restored":
+            result.update({key: separate[key] for key in ("parametric", "diagnostics", "needs_rebuild")})
+            proof["stamp_after"] = end["update_stamp"]
+        return baseline
+
+    original = _initial(app, doc, checked(prior, False), plan)
+    proof.update(configuration_checks=[], configuration_stamp_before=start)
+    try:
+        switch(peer, start)
+        second = verify("peer-before")
+        switch(primary, proof["configuration_checks"][-1]["stamp_after"], expected=start)
+        current = inspect()
+        pair = _rebind(app, doc, checked(current, False), plan, original, False)
+        loft._active(app, doc, current, plan, bound, inspect, result, binding_pair=pair)
+        result["ok"] = False  # a local commit cannot prove propagation
+        _rebind(app, doc, checked(result, True), plan, original, True)
+        switch(peer, proof["stamp_after"])
+        verify("peer-after", second)
+        switch(primary, proof["configuration_checks"][-1]["stamp_after"], expected=proof["stamp_after"])
+        verify("primary-restored", original)
+        result["ok"] = True
+    finally:
+        if active == peer:
+            try:
+                require(trusted is not None and not result["cleanup_errors"], "uncertain configuration or selection access")
+                switch(primary, trusted)
+            except Exception as exc:
+                result["cleanup_errors"].append("configuration restoration: " + str(exc))

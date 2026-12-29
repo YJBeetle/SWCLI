@@ -13,7 +13,7 @@ MODES = ("check", "replace-profiles", "replace-guides", "repair-explicit", "repa
 MODE = {"type": "string", "enum": list(MODES)}
 SCOPE = {"type": "string", "enum": ["explicit", "empty", "disabled", "automatic"]}
 FIELDS = dict(intent=MODE, profiles=PROFILES, guides=GUIDES, expected_scope=SCOPE,
-              replacement=dict(GUIDES))
+              replacement=dict(GUIDES), all_configurations=dict(PROFILES, maxItems=2))
 
 
 def digest(plan):
@@ -62,6 +62,13 @@ def validate(plan, snapshot):
             raise ValueError("unchanged loft scope")
     elif scope != "explicit" and not (intent == "check" and scope == "automatic"):
         raise ValueError("verify an explicit target before replacing loft sources")
+    if "all_configurations" in plan:
+        names = plan["all_configurations"]
+        if (intent != "replace-guides" or len(plan["replacement"]) >= len(guides)
+                or snapshot is not None or len(names) != 2 or names[0] != plan["configuration"]
+                or names[0].casefold() == names[1].casefold()
+                or any(n.strip() != n or "\x00" in n for n in names)):
+            raise ValueError("all_configurations requires active then peer, ordered guide removal and no snapshot")
     old = profiles if intent == "replace-profiles" else guides
     if replacing:
         new = plan["replacement"]
@@ -101,7 +108,12 @@ def evidence_schema(obj, boolean, integer, number):
         ("phase", "active_sketch", "count"))}
     required = dict(plan_sha256={"type": "string", "pattern": "^[a-f0-9]{64}$"},
                     intent=MODE, setter_attempted=boolean, commit_attempted=boolean, committed=boolean)
-    return obj(dict(required, selection_history=history, before=observation, after=observation, target_body_index=integer,
+    checks = dict(type="array", maxItems=3, items=obj(dict(
+        phase=dict(type="string", enum=["peer-before", "peer-after", "primary-restored"]),
+        configuration=NAME, profiles=PROFILES, guides=GUIDES, target_verified=boolean,
+        released=boolean, rebuilt=boolean, stamp_after=integer), ("phase", "configuration")))
+    return obj(dict(required, configuration_checks=checks, configuration_restored=boolean,
+                    configuration_stamp_before=integer, selection_history=history, before=observation, after=observation, target_body_index=integer,
                     solid_count=integer, released=boolean, stamp_after=integer, cut_face_count=integer,
                     target_identity=_identity_schema(),
                     sole_reference_phases=dict(type="array", minItems=1, maxItems=3,
@@ -166,6 +178,27 @@ def check_result(result):
     first, last = evidence["before"], evidence["after"]
     if auto and (first["scope"] == "automatic" or last["scope"] != "automatic"):
         raise ValueError("automatic scope transition not verified")
+    if any(key.startswith("configuration_") for key in evidence):
+        checks = evidence["configuration_checks"]
+        active = result["parametric"]["configuration"]
+        peer = checks[0]["configuration"] if checks else active
+        if (n != 2 or evidence["intent"] != "replace-guides" or evidence["target_body_index"] != 0
+                or not evidence["configuration_restored"] or active.casefold() == peer.casefold()
+                or len(first["guides"]) <= len(last["guides"]) or len(checks) != 3
+                # SOLIDWORKS maintains a separate update stamp per configuration.
+                or evidence["configuration_stamp_before"] != first["stamp_before"]
+                or checks[0]["stamp_after"] >= checks[1]["stamp_after"]
+                or last["stamp_during"] >= checks[2]["stamp_after"]
+                or checks[2]["stamp_after"] != evidence["stamp_after"]):
+            raise ValueError("inconsistent loft configuration proof")
+        for check, expected_phase, config, original in zip(
+                checks, ("peer-before", "peer-after", "primary-restored"),
+                (peer, peer, active), (first, last, last)):
+            if (check["phase"] != expected_phase or check["configuration"] != config
+                    or check["guides"] != original["guides"] or check["profiles"] != original["profiles"]
+                    or not check["target_verified"] or not check["released"]
+                    or check["rebuilt"] != (expected_phase == "peer-after")):
+                raise ValueError("unverified loft configuration")
     expected = ["AccessSelections"]
     if write:
         expected.extend(["ModifyDefinition", "ForceRebuild3", "AccessSelections"])
@@ -251,13 +284,17 @@ def validate_reply(name, response, request):
         for row in evidence.get("target_identity", []):
             if any(row["control_" + k] != [len(b[k]) for b in controls] for k in ("faces", "edges")):
                 raise ValueError("wrong loft edit control topology")
+    names = plan.get("all_configurations")
+    if bool(names) != ("configuration_checks" in evidence) or names and names != [
+            frame["configuration"], evidence["configuration_checks"][0]["configuration"]]:
+        raise ValueError("wrong loft configurations")
     cuts = [f for f in frame["features"] if f["name"] == plan["feature_name"]]
     if (doc["type"] != 1 or not doc["active"] or frame["configuration"] != plan["configuration"]
             or frame["scope"] != "tree_end" or len(cuts) != 1 or cuts[0]["kind"] != "BlendCut"
             or cuts[0]["index"] != plan["feature_index"] or cuts[0]["suppressed"] or cuts[0]["rolled_back"]
-            or evidence["before"]["stamp_before"] != request["expected_update_stamp"]
+            or evidence.get("configuration_stamp_before", evidence["before"]["stamp_before"]) != request["expected_update_stamp"]
             or evidence["target_body_index"] != plan.get("target_body_index", 0)
-            or evidence["solid_count"] != (len(snapshot["bodies"]) if snapshot else 1)
+            or evidence["solid_count"] != (len(snapshot["bodies"]) if snapshot else (2 if names else 1))
             or snapshot and document_path(doc["path"]) != snapshot["document_path"]):
         raise ValueError("wrong loft edit target")
     for row, expected in ((evidence["before"], (plan["profiles"], plan["guides"], plan["expected_scope"])),

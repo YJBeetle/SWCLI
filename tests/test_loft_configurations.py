@@ -1,0 +1,166 @@
+"""Both explicit targets must survive a single shared edit."""
+from copy import deepcopy
+import json
+from types import SimpleNamespace as Obj
+from unittest.mock import Mock, patch
+
+from swcli.cli import _typed_operation, build_parser
+from swcli.hosts.windows_open_modes import open_modes_host_scope
+from swcli.loft_edit import OP
+from swcli.mcp import DaemonBridge
+from swcli.operation_schemas import validate_operation_request
+from swcli.result_schemas import OperationResultInvalid, validate_operation_result
+from swcli.sdk import Client
+from swcli.sdk.runtime import ProtocolError
+import test_loft_edit
+
+
+class Configurations(test_loft_edit.LoftEditFixture):
+    def setUp(self):
+        super().setUp()
+        self.prepare_resize("GHK", "GK")
+        self.token = self.plan.pop("target_reference")
+        self.plan.pop("target_body_index")
+        self.plan["all_configurations"] = ["Default", "Peer"]
+        self.stamps = {"Peer": 240}
+        self.app.GetDocumentCount = 1
+        self.app.Visible = False
+        self.doc.Extension.HasDesignTable = False
+        self.doc.GetConfigurationByName = lambda n: Obj(Name=n, GetParent=None)
+        self.doc.GetConfigurationCount = 2
+        self.doc.GetConfigurationNames = ("Peer", "Default")
+        self.doc.ShowConfiguration2 = Mock(side_effect=self.switch)
+        self.doc.GetSaveFlag = lambda: self.cut.ModifyDefinition.called
+        self.cut.GetDefinition.side_effect = [self.passive, self.data]*5
+        self.start_patch("windows_loft_configurations._running_command", return_value=dict(ui_active=False))
+
+    def switch(self, name):
+        self.stamps[self.doc.ConfigurationManager.ActiveConfiguration.Name] = self.stamp
+        self.doc.ConfigurationManager.ActiveConfiguration.Name = name
+        self.stamp = self.stamps[name]
+        return True
+
+    def report(self, **kwargs):
+        result = super().report()
+        result["parametric"]["configuration"] = self.doc.ConfigurationManager.ActiveConfiguration.Name
+        return result
+
+    def edit_owned(self):
+        with open_modes_host_scope(True):
+            return self.run_edit()
+
+    def test_both_configs(self):
+        validate_operation_request(OP, self.plan, **self.ctx)
+        result = self.edit_owned()
+        self.assertTrue(result["ok"], result.get("error"))
+        self.cut.ModifyDefinition.assert_called_once()
+        self.assertEqual(self.doc.ForceRebuild3.call_count, 2)
+        self.assertEqual(self.data.ReleaseSelectionAccess.call_count, 4)
+        proof = result["loft_edit"]
+        self.assertTrue(proof["configuration_restored"])
+        self.assertEqual([c["guides"] for c in proof["configuration_checks"]], [list("GHK"), list("GK"), list("GK")])
+        command = ["document", "edit-loft", "--document", self.ctx["document_id"], "--if-update-stamp", "12",
+                   "--lease", self.ctx["lease_id"], "--plan", json.dumps(self.plan)]
+        self.assertEqual(_typed_operation(build_parser().parse_args(command)),
+                         (OP, self.plan, False, *self.ctx.values()))
+        reply = dict(api_version="swcli/v1", success=True, request_id="id", duration_ms=1, result=result)
+        with patch("swcli.sdk.client.call_daemon", return_value=reply):
+            client = Client(session_id="writer")
+            client.execute(OP, self.plan, **self.ctx, request_id="id").require_result()
+            with self.assertRaises(ProtocolError):
+                client.execute(OP, dict(self.plan, all_configurations=["Default", "Other"]), **self.ctx, request_id="id")
+        with patch("swcli.mcp.call_daemon", return_value=reply):
+            request = dict(operation=OP, parameters=self.plan, request_id="id", **self.ctx)
+            self.assertTrue(DaemonBridge(session_id="writer").call("execute", request)["success"])
+        for change in (dict(rebuilt=False), dict(released=False), dict(configuration="Other"), dict(guides=["H"])):
+            bad = deepcopy(result)
+            bad["loft_edit"]["configuration_checks"][1].update(change)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+
+    def test_invalid_contract(self):
+        for change in (dict(all_configurations=["Peer", "Default"]), dict(all_configurations=["Default", "default"]),
+                       dict(target_reference=self.token, target_body_index=0), dict(replacement=["G", "K", "L"])):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.plan, **change), **self.ctx)
+
+    def test_unowned(self):
+        self.assertFalse(self.run_edit()["attempted"])
+        self.doc.ShowConfiguration2.assert_not_called()
+
+    def test_unplanned(self):
+        self.doc.GetConfigurationCount = 3
+        self.assertFalse(self.edit_owned()["attempted"])
+        self.doc.ShowConfiguration2.assert_not_called()
+
+    def test_peer_drift(self):
+        self.data.FeatureScopeBodies = [self.other]
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_partial_write(self):
+        self.doc.ForceRebuild3.side_effect = [True, False]
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_uncertain_return(self):
+        self.doc.ShowConfiguration2.side_effect = lambda name: self.switch(name) if name == "Peer" else False
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["loft_edit"]["configuration_restored"])
+        self.assertEqual(self.doc.ShowConfiguration2.call_count, 2)
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_stale_primary_before_commit(self):
+        def drift(name):
+            if name == "Default":
+                self.stamps[name] += 1
+            return self.switch(name)
+        self.doc.ShowConfiguration2.side_effect = drift
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["may_have_changed"])
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_wrong_peer_sources_after_rebuild(self):
+        def rebuild(top):
+            if self.doc.ConfigurationManager.ActiveConfiguration.Name == "Peer":
+                self.data.GuideCurves = self.guides
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_preserve_single_configuration_default(self):
+        del self.plan["all_configurations"]
+        self.assertFalse(self.edit_owned()["attempted"])
+        self.doc.ShowConfiguration2.assert_not_called()
+
+    def test_peer_release_failure_never_switches_during_uncertain_access(self):
+        self.data.ReleaseSelectionAccess.side_effect = RuntimeError("release failed")
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.doc.ShowConfiguration2.call_count, 1)
+        self.assertFalse(result["loft_edit"]["configuration_restored"])
+        self.assertGreaterEqual(len(result["cleanup_errors"]), 2)
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_abandon_restoration_after_unexpected_peer_stamp(self):
+        def drift():
+            self.stamp += 5
+        self.data.ReleaseSelectionAccess.side_effect = drift
+        self.data.FeatureScopeBodies = [self.other]
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["loft_edit"]["configuration_restored"])
+        self.assertEqual(self.doc.ShowConfiguration2.call_count, 1)
+        self.assertTrue(result["cleanup_errors"])
+        self.cut.ModifyDefinition.assert_not_called()

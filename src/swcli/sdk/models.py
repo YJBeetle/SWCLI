@@ -2861,6 +2861,21 @@ class DocumentEditLoftParameters(_DocumentEditLoftParametersRequired, total=Fals
     target_reference: str
     target_body_index: int
     replacement: List[str]
+    all_configurations: List[str]
+
+
+class _DocumentEditLoftResultLoftEditConfigurationChecksItemRequired(TypedDict):
+    phase: Literal['peer-before', 'peer-after', 'primary-restored']
+    configuration: str
+
+
+class DocumentEditLoftResultLoftEditConfigurationChecksItem(_DocumentEditLoftResultLoftEditConfigurationChecksItemRequired, total=False):
+    profiles: List[str]
+    guides: List[str]
+    target_verified: bool
+    released: bool
+    rebuilt: bool
+    stamp_after: int
 
 
 class _DocumentEditLoftResultLoftEditSelectionHistoryItemRequired(TypedDict):
@@ -2912,6 +2927,9 @@ class _DocumentEditLoftResultLoftEditRequired(TypedDict):
 
 
 class DocumentEditLoftResultLoftEdit(_DocumentEditLoftResultLoftEditRequired, total=False):
+    configuration_checks: List[DocumentEditLoftResultLoftEditConfigurationChecksItem]
+    configuration_restored: bool
+    configuration_stamp_before: int
     selection_history: List[DocumentEditLoftResultLoftEditSelectionHistoryItem]
     before: DocumentEditLoftResultLoftEditBefore
     after: DocumentEditLoftResultLoftEditBefore

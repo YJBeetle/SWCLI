@@ -18,7 +18,7 @@ from test_multibody_references import MultibodyFixture
 import test_loft_target
 
 
-class LoftEditTests(MultibodyFixture):
+class LoftEditFixture(MultibodyFixture):
     access = test_loft_target.LoftTargetTests.access
     release = test_loft_target.LoftTargetTests.release
 
@@ -86,15 +86,17 @@ class LoftEditTests(MultibodyFixture):
         validate_operation_result(OP, result)
         return result
 
-    def test_replacements_and_clients(self):
-        self.check_replacements_and_clients()
-
     def prepare_resize(self, old, new):
         handles = {g.Name: g for g in self.guides}
         self.plan.update(guides=list(old), replacement=list(new))
         validate_operation_request(OP, self.plan, **self.ctx)
         self.data.GuideCurves = [handles[n] for n in old]
         self.data.GetGuideCurvesCount = lambda: len(self.data.GuideCurves)
+
+
+class LoftEditTests(LoftEditFixture):
+    def test_replacements_and_clients(self):
+        self.check_replacements_and_clients()
 
     def test_insert_guide_between_retained_guides(self):
         self.prepare_resize("GH", "GKH")

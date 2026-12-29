@@ -681,7 +681,7 @@ def edit(context, data, *, before_first_write=None, before_variable_mutation=Non
 
         twelfth_variable = False
 
-        def guard(stamp, idle=True):
+        def guard(stamp, idle=True, *, configuration=None):
             if twelfth_variable:
                 count = read(context.app, "GetDocumentCount")
                 require(type(count) is int and count == 1 and read(context.app, "Visible") is False,
@@ -696,7 +696,12 @@ def edit(context, data, *, before_first_write=None, before_variable_mutation=Non
             if idle:
                 require(read(read(doc, "SketchManager"), "ActiveSketch") is None and
                         read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0, "active sketch or selection")
-            require(type(stamp) is int and state(doc)[:2] == (data["configuration"], stamp),
+            if configuration is not None:
+                require(op == contract.loft_edit.OP and configuration in data.get("all_configurations", ()),
+                        "unplanned configuration")
+            else:
+                configuration = data["configuration"]
+            require(type(stamp) is int and state(doc)[:2] == (configuration, stamp),
                     "configuration or stamp changed")
 
         def inspect():

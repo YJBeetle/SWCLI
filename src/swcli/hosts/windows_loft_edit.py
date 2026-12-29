@@ -265,16 +265,26 @@ def _access(app, doc, cut, plan, expected, originals, registry, stamp, guard, re
 
 
 def execute(app, doc, prior, plan, guard, inspect, result):
+    if "all_configurations" in plan:
+        from .windows_loft_configurations import edit_all
+        return edit_all(app, doc, prior, plan, guard, inspect, result)
+    _active(app, doc, prior, plan, guard, inspect, result)
+
+
+def _active(app, doc, prior, plan, guard, inspect, result, *, binding_pair=None):
     proof = result["loft_edit"]
     frame = prior["parametric"]
     result["diagnostics_before"] = prior["diagnostics"]
     proof["needs_rebuild_before"] = prior["needs_rebuild"]
     config, stamp, dirty = state(doc)
-    snapshot = loft_target(plan, stamp)
-    loft_edit.validate(plan, snapshot)
+    if binding_pair is None:
+        snapshot = loft_target(plan, stamp)
+        loft_edit.validate(plan, snapshot)
+    else:
+        snapshot, originals = binding_pair
     write = plan["intent"] != "check"
     count = read(doc, "GetConfigurationCount")
-    require(type(count) is int and count == 1 and frame["scope"] == "tree_end"
+    require(type(count) is int and count == (1 if binding_pair is None else 2) and frame["scope"] == "tree_end"
             and frame["update_stamp"] == stamp and config == plan["configuration"],
             "require one configuration at tree end")
     path = read(doc, "GetPathName")
@@ -288,7 +298,8 @@ def execute(app, doc, prior, plan, guard, inspect, result):
         require(prior["diagnostics"]["healthy"] and prior["needs_rebuild"] == 0, "unhealthy input")
     cut, entry = _resolve(app, doc, frame, plan["feature_name"], "BlendCut")
     require(entry["index"] == plan["feature_index"], "stale cut index")
-    originals = _tree_bodies(app, doc, snapshot, "initial")
+    if binding_pair is None:
+        originals = _tree_bodies(app, doc, snapshot, "initial")
     target = plan.get("target_body_index", 0)
     proof.update(solid_count=len(originals), target_body_index=target)
     masses = _inventory(app, doc, originals, target, snapshot)
