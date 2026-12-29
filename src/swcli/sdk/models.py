@@ -6325,11 +6325,15 @@ class FeatureLinearPatternResult(_FeatureLinearPatternResultRequired, total=Fals
     references: FeatureLinearPatternSetPitchResultBeforeReferences
 
 
-class FeatureRadialPatternParameters(TypedDict):
+class _FeatureRadialPatternParametersRequired(TypedDict):
     axis_id: str
     seed_ids: List[str]
     geometry_pattern: bool
     total_instances: int
+
+
+class FeatureRadialPatternParameters(_FeatureRadialPatternParametersRequired, total=False):
+    stationary_ids: List[str]
 
 
 class FeatureRadialPatternResultMutation(TypedDict):
@@ -6344,7 +6348,7 @@ class FeatureRadialPatternResultVerificationSeedsItem(TypedDict):
     radius_mm: float
 
 
-class FeatureRadialPatternResultVerification(TypedDict):
+class _FeatureRadialPatternResultVerificationRequired(TypedDict):
     axis_mm: List[float]
     normal: List[float]
     disk_mm: List[float]
@@ -6358,6 +6362,11 @@ class FeatureRadialPatternResultVerification(TypedDict):
     axis_id: str
     released: Literal[True]
     equal_spacing: Literal[True]
+
+
+class FeatureRadialPatternResultVerification(_FeatureRadialPatternResultVerificationRequired, total=False):
+    stationary_ids: List[str]
+    stationary_holes: List[FeatureRadialPatternResultVerificationSeedsItem]
 
 
 class _FeatureRadialPatternResultRequired(TypedDict):
@@ -6382,14 +6391,19 @@ class FeatureRadialPatternResult(_FeatureRadialPatternResultRequired, total=Fals
     after_volume_mm3: float
     rebuilt: bool
     diagnostics: DocumentCreateResultDiagnostics
+    stationary_ids: List[str]
 
 
-class FeatureVerifyRadialPatternParameters(TypedDict):
+class _FeatureVerifyRadialPatternParametersRequired(TypedDict):
     axis_id: str
     seed_ids: List[str]
     geometry_pattern: bool
     total_instances: int
     feature_id: str
+
+
+class FeatureVerifyRadialPatternParameters(_FeatureVerifyRadialPatternParametersRequired, total=False):
+    stationary_ids: List[str]
 
 
 class _FeatureVerifyRadialPatternResultRequired(TypedDict):
@@ -6414,6 +6428,7 @@ class FeatureVerifyRadialPatternResult(_FeatureVerifyRadialPatternResultRequired
     after_volume_mm3: float
     rebuilt: bool
     diagnostics: DocumentCreateResultDiagnostics
+    stationary_ids: List[str]
 
 
 class _FeatureFullCirclePatternParametersRequired(TypedDict):
