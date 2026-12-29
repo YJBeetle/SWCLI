@@ -5,6 +5,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -40,6 +41,9 @@ class ReferenceOperationTests(unittest.TestCase):
 
     def setUp(self):
         edge_tests.EdgeOperationTests.setUp(self)
+        self.solid = SimpleNamespace(GetFaceCount=1, GetEdgeCount=1,
+                                     GetFaces=mock.Mock(), GetEdges=mock.Mock())
+        self.doc.GetBodies2 = mock.Mock(side_effect=lambda kind, hidden: [self.solid] if kind == 0 else [])
         self.extension = object()
         self.doc.Extension = self.extension
         self.native_resolution = mock.patch(
@@ -56,6 +60,56 @@ class ReferenceOperationTests(unittest.TestCase):
 
     def resolve(self, captured, **kwargs):
         return self.call_reference("entity.reference-resolve", {"reference": captured["reference"]}, **kwargs)
+
+    def test_face_and_edge_limits_precede_both_observers_on_create_and_resolve(self):
+        captured = self.capture()
+        issued = self.registry._issued_entity_ids.copy()
+        self.face_observer.reset_mock()
+        self.edge_observer.reset_mock()
+        for faces, edges, kind in ((64, 65, "edge"), (64, 0, "edge"), (65, 65, "face"), (0, 1, "face")):
+            self.solid.GetFaceCount, self.solid.GetEdgeCount = faces, edges
+            actual = faces if kind == "face" else edges
+            for action, values in (("entity.reference-create", {"entity_id": captured["entity_id"]}),
+                                   ("entity.reference-resolve", {"reference": captured["reference"]})):
+                with self.subTest(action=action, faces=faces, edges=edges):
+                    result = self.call_reference(action, dict(values, include_face_map=True), expected_update_stamp=12)
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(result["error"], dict(type="EntityObservationUnavailable",
+                        message=f"complete {kind} census required (actual={actual}, limit=64, minimum=1)"))
+                    self.assertTrue(result["observation"]["unchanged"])
+                    self.assertFalse({"entity_id", "reference", "entity", "face_map"}.intersection(result))
+        self.assertEqual(self.registry._issued_entity_ids, issued)
+        self.face_observer.assert_not_called()
+        self.edge_observer.assert_not_called()
+        self.solid.GetFaces.assert_not_called()
+        self.solid.GetEdges.assert_not_called()
+        self.resolve_native.assert_not_called()
+
+    def test_capacity_is_only_an_early_rejection_and_preserves_observer_failure(self):
+        captured = self.capture()
+        self.solid.GetFaceCount = self.solid.GetEdgeCount = 64
+        self.face_observer.reset_mock()
+        self.edge_observer.reset_mock()
+        self.face_native = dict(ok=False, action="entity.observe-faces",
+                                error=dict(type="NativeFailure", message="first face unreadable"))
+        self.faces = []
+        result = self.resolve(captured)
+        self.assertEqual(result["error"], self.face_native["error"])
+        self.face_observer.assert_called_once()
+        self.edge_observer.assert_not_called()
+        self.resolve_native.assert_not_called()
+
+    def test_reference_count_preflight_rejects_invalid_native_values(self):
+        captured = self.capture()
+        self.face_observer.reset_mock()
+        self.edge_observer.reset_mock()
+        for count in (True, None, 1.0):
+            self.solid.GetEdgeCount = count
+            result = self.resolve(captured)
+            self.assertEqual(result["error"]["message"], "native GetEdgeCount is not an integer")
+        self.face_observer.assert_not_called()
+        self.edge_observer.assert_not_called()
+        self.resolve_native.assert_not_called()
 
     def test_capture_resolve_both_kinds_background_lease_and_unchanged_scope(self):
         for kind in ("face", "edge"):

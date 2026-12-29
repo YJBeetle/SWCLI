@@ -9,7 +9,9 @@ from __future__ import annotations
 from typing import Any
 
 from ..topology_references import _b64, _unb64, encode_reference
-from .windows_entity_observation import _identical
+from .windows import _com_value
+from .windows_edge_observation import MAX_EDGES
+from .windows_entity_observation import MAX_FACES, EntityObservationUnavailable, _identical, _integer, _single_body
 from .windows_entity_references import _resolve_native
 
 
@@ -27,6 +29,20 @@ class PersistentReferenceNativeState(RuntimeError):
     def __init__(self, status):
         self.native_status = status if type(status) is int else None
         super().__init__("native persistent-reference state is not OK: " + repr(status))
+
+
+def check_reference_capacity(document):
+    """Reject unsupported counts before either complete observer fetches an array."""
+    if _integer(_com_value(document, "GetType"), "GetType") != 1:
+        raise EntityObservationUnavailable("face observation requires a part")
+    body = _single_body(document)
+    for kind, limit in (("face", MAX_FACES), ("edge", MAX_EDGES)):
+        name = f"Get{kind.capitalize()}Count"
+        count = _integer(_com_value(body, name), name)
+        if not 0 < count <= limit:
+            raise EntityObservationUnavailable(
+                f"complete {kind} census required (actual={count}, limit={limit}, minimum=1)"
+            )
 
 
 def native_entity(binding):

@@ -3,7 +3,7 @@
 from ..hosts.windows import _com_value, _error
 from ..hosts.windows_feature_inspection import _state, _same
 from ..hosts.windows_topology_references import (
-    PersistentReferenceScopeMismatch, make_reference, verify_reference,
+    PersistentReferenceScopeMismatch, check_reference_capacity, make_reference, verify_reference,
 )
 from ..topology_references import POLICY, document_path, decode_reference
 
@@ -31,6 +31,7 @@ def reference_operation(context, values, *, observe, register, with_document):
             kind = payload["kind"]
             if path != payload["document_path"] or before["configuration"] != payload["configuration"]:
                 raise PersistentReferenceScopeMismatch("saved path or exact configuration differs from reference scope")
+        check_reference_capacity(document)
         observations, all_bindings = {}, {}
         for current_kind in ("face", "edge"):
             observed, observed_bindings = observe(context, current_kind)
