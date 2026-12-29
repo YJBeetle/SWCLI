@@ -227,3 +227,32 @@ Windows x64 SOLIDWORKS 2025 SP5，公开 SDK 对同一 129 面件分别用 `66a1
 每项仅一次 SDK 耗时。空筛选仍须遍历全部面，观察到分类开销降低。全匹配仍对每个点和每个面求最近点，未观察到一致加速。
 
 上述样件没有圆锥面。另在含圆锥面的合成零件上核对 `ISurface.ConeParams2`（只读属性 82，11 项），实测轴点 (2, 1, 10) mm、方向 +Z、半径 6 mm、半角 45°。沿三条截圆共 12 个点到裁剪面的距离均小于 0.000001 mm，默认与精简采样一致。两件源文件及只读副本摘要不变，任务均正常退出。
+
+## 球形选区与完整边映射
+
+开发版提供两条独立的只读路径。查局部距离用分页，重开后要恢复一组短期边 ID 时用完整引用。下列原生记录来自 Windows SOLIDWORKS 2025 SP5 的公开 Python SDK 和自建件。CLI、MCP 的参数转发及拒绝路径有离线测试。
+
+### 在局部选面后测量
+
+给已连接的同一会话传入当前零件 ID 和更新戳。
+
+```python
+result = client.closest_points_paged(
+    document_id=part_id, expected_update_stamp=stamp,
+    points_mm=[[0.0, 0.0, 49.0]], page_size=64, samples_only=True,
+    region_mm={"center_mm": [0.0, 0.0, 0.0], "radius_mm": 0.01},
+)
+hit = result.samples[0]
+if hit is not None:
+    print(hit["point_mm"], hit["distance_mm"])
+```
+
+`entity surface-page` 的 CLI 选项为 `--region-mm '{"center_mm":[0,0,0],"radius_mm":0.01}'`。球心和查询点均为零件模型坐标，单位 mm。半径须大于零且不超过 10⁶ mm。后续各页保持选区不变，包括空页。遍历仍覆盖全部分页，先按面类型筛选，再按球心到原生裁剪面的最近距离 ≤ 半径选取整张面。每页 `region_checks` 保留通过类型筛选的页内位置、最近点和距离。测量点可以落在球外。空集在 SDK 汇总时每个查询点对应 `None`，读取失败时不交付残缺汇总。
+
+`eb97a2a3` 在 463 面台阶件上每组访问 8 页。查询点 (0,0,49) 全局命中 z=48，距离 1 mm。示例选区仅命中底面，距离 49 mm。将球心移到 (200,0,0) 后为空。三组分别用时 6.19、4.97、4.89 秒，仅为该次观测。R0.2 圆角件另核 1 页，7 面中选出 1 张圆柱面，9 点通过。源件摘要未变。归档 SHA-256 为 `8941dc574a31605f88bc2eba0391f512d3bd4791d6941b469b686971379eef86`。
+
+### 重开后恢复边映射
+
+在已保存的单实体零件上，调用 `entity.reference-create` 时指定 `kind="edge"`、当前边 ID 和 `include_edge_map=True`。重开后用返回的 `reference` 调用 `entity.reference-resolve`，再次指定 `include_edge_map=True`。两次都需显式传入各自的文档 ID 和更新戳。CLI 两步均可加 `--include-edge-map`。在结果中用 `edge_map.edge_ids[edge_map.target_index]` 取目标。其他 ID 同样按捕获时的顺序返回。任一成员缺失或身份有歧义就拒绝，不能沿用关闭前的 ID，也不授予写权限。
+
+`96311b2a` 在同一 CAD 会话关闭重开 7 面 14 边件，逐边核对映射和几何，目标下标 12。一次解析复用全部面的身份核验和全部边的匹配结果。完整引用仍限面、边各 64。64 面 186 边件先读两个计数就拒绝，跟踪中该请求没有读取面边数组或持久引用。归档 SHA-256 为 `099d3898e14604432cd5e0f444eed5e9f47aa1e41c16214313cdbb587e00ecd7`。
