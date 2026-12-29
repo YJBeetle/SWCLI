@@ -2,6 +2,14 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 放样增补、组合阵列和分裂合并追溯
+
+开发版 `0b0ce2d8`，未发布。Windows SOLIDWORKS 2025 SP5 合成件五轮正常退出。413 项定向测试通过。CLI 与 MCP 仅离线验证。
+
+- [双配置按序增补](verification/loft-edit-130.md#双配置按序增补)由公开 SDK 将两条引导线恢复至四条并保存。独立私有原生脚本只读重开，两个配置各自核对。
+- [双切除与一个关联倒角](verification/radial-pattern.md#双切除与一个关联倒角)由公开 SDK 创建及独立重开核验。两组 14 个孔，仅指定组有 7 个锥面。
+- [切槽分裂与删除合并](verification/entity-counts.md#切槽分裂与删除合并的原生引用)为私有实测。原引用仅指向一片，合并后两条引用均指向恢复面。保留完整拓扑比较的拒绝行为。
+
 ## 双配置放样、关联倒角阵列和大件引用诊断
 
 开发版，未发布。Windows SOLIDWORKS 2025 SP5 合成件验证，401 项定向测试通过。CLI、MCP 仅离线验证。

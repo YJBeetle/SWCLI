@@ -169,7 +169,7 @@ swcli feature radial-pattern --axis-id "$outer" --seed-id "$plain" --seed-id "$c
   --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
 ```
 
-SDK 和 MCP 在创建与核验时都传 `seed_ids=[plain, cut]`、`chamfer_id=bevel`、`chamfer_cut_id=cut`。交换两个切除的输入顺序不改变倒角归属。第二个孔组仍须是全深圆柱孔。预测时同时检查两组所有位置，防止扩大的孔口碰到另一组孔。例中应有 14 个孔、7 个锥面。回执顶层 `chamfer_cut_id` 和 `verification.chamfer.cut_id` 必须一致。双 Cut 路径当前为离线验证范围。
+SDK 和 MCP 在创建与核验时都传 `seed_ids=[plain, cut]`、`chamfer_id=bevel`、`chamfer_cut_id=cut`。交换两个切除的输入顺序不改变倒角归属。第二个孔组仍须是全深圆柱孔。预测时同时检查两组所有位置，防止扩大的孔口碰到另一组孔。例中应有 14 个孔、7 个锥面。回执顶层 `chamfer_cut_id` 和 `verification.chamfer.cut_id` 必须一致。双 Cut 路径的 CLI、MCP 只作离线验证。
 
 - 限一个隐藏实例内的单个已保存、干净、单配置圆盘零件，创建要求可写，核验要求只读。圆盘轴平行全局 Z，选择外圆柱面。孔口位于 Z 较高的一端。阵列含种子共 N 个位置，保留孔数 S 不超过 8，一个 Cut 时完整面数为 3 + 2N + S，两个 Cut 时为 3 + 3N + S，总面数不超过 64。
 - 创建前倒角必须是末项，核验时唯一圆周阵列必须是末项。原生倒角须为距离–距离模式，`EqualDistance=false`，无切线传播，恰有一条目标边，无面或环目标。临时访问定义，逐侧核实实际距离相等，且原边双向匹配该 Cut 的上端完整圆边。释放后用原持久引用重新核对轴并刷新写前几何。选择访问即使发生在创建前也可能推进更新戳。
@@ -202,3 +202,10 @@ SDK 和 MCP 在创建与核验时都传 `seed_ids=[plain, cut]`、`chamfer_id=be
 
 - 创建 vdmixed23601 SHA-256 `3f24c7ec6df4d9e19b02586a30da3ba0cc4d140da30d281cdc0c0c6e2e64bc30`
 - 重开 vdmixed23611 SHA-256 `744dc88c11a66e2683d96cd4609617d86c5e1f1dfc559e4e9dd9988e945d04b1`
+
+### 双切除与一个关联倒角
+
+开发版 `0b0ce2d8` 用 23500 双孔圆盘的新副本实测，公开 SDK 创建及保存后在独立宿主只读重开，重新登记两个贯穿切除、倒角和外圆柱面轴并调用核验。7 个位置共 14 个孔、7 个锥面，总计 24 面。倒角只跟随指定的切除，另一个孔组保持全深。创建和重开体积均为 16526.609954 mm³（取六位小数）。两轮正常退出。
+
+- 创建 vdmixed23701 SHA-256 `d094e9d4fde22f4d27705063291bf45759ed708aa3476ba0e1806896176547de`
+- 重开 vdmixed23711 SHA-256 `927b05d4d587827a18fd43a377e8f07671d38961b448ae6be73e80cb5fe93c92`
