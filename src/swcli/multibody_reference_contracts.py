@@ -31,9 +31,14 @@ def _valid_reference(value):
     return value
 
 
-def decode_snapshot(token):
-    if (not isinstance(token, str) or not token.startswith("swref2.")
-            or not 8 <= len(token) <= MAX_TOKEN_CHARS):
+LARGE_LIMITS = {"faces": 512, "edges": 1536}
+LARGE_TOKEN_CHARS = 1 << 20
+READ_TOKEN = {**TOKEN_SCHEMA, "pattern": r"^swref[23]\.[A-Za-z0-9_-]+$", "maxLength": LARGE_TOKEN_CHARS}
+
+
+def decode_snapshot(token, *, large=False):
+    if (not isinstance(token, str) or not token.startswith("swref3." if large else "swref2.")
+            or not 8 <= len(token) <= (LARGE_TOKEN_CHARS if large else MAX_TOKEN_CHARS)):
         raise ValueError("unsupported or oversized topology snapshot")
     try:
         payload = json.loads(_unb64(token[7:]).decode("ascii"), object_pairs_hook=_unique_object)
@@ -42,14 +47,14 @@ def decode_snapshot(token):
     keys = {"version", "document_path", "configuration", "captured_update_stamp", "bodies"}
     if not isinstance(payload, dict) or set(payload) != keys:
         raise ValueError("unexpected topology snapshot fields")
-    if (type(payload["version"]) is not int or payload["version"] != 2
+    if (type(payload["version"]) is not int or payload["version"] != (3 if large else 2)
             or document_path(payload["document_path"]) != payload["document_path"]
             or not isinstance(payload["configuration"], str) or not payload["configuration"].strip()
             or type(payload["captured_update_stamp"]) is not int):
         raise ValueError("invalid topology snapshot scope")
     bodies = payload["bodies"]
-    if not isinstance(bodies, list) or not 2 <= len(bodies) <= MAX_BODIES:
-        raise ValueError("snapshot requires two to four solids")
+    if not isinstance(bodies, list) or not (1 if large else 2) <= len(bodies) <= MAX_BODIES:
+        raise ValueError("invalid number of solids in topology snapshot")
     refs = []
     counts = dict(faces=0, edges=0)
     for body in bodies:
@@ -58,19 +63,20 @@ def decode_snapshot(token):
         refs.append(_valid_reference(body["body"]))
         for kind in counts:
             entries = body[kind]
-            if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_MEMBERS:
+            if not isinstance(entries, list) or not 1 <= len(entries) <= (LARGE_LIMITS[kind] if large else MAX_MEMBERS):
                 raise ValueError("invalid topology member census")
             counts[kind] += len(entries)
             refs.extend(_valid_reference(entry) for entry in entries)
-    if max(counts.values()) > MAX_MEMBERS or len(set(refs)) != len(refs):
+    if (any(counts[k] > (LARGE_LIMITS[k] if large else MAX_MEMBERS) for k in counts)
+            or len(set(refs)) != len(refs)):
         raise ValueError("over-limit or duplicate topology references")
     return payload
 
 
-def encode_snapshot(payload):
-    token = "swref2." + _b64(json.dumps(payload, ensure_ascii=True, sort_keys=True,
+def encode_snapshot(payload, *, large=False):
+    token = ("swref3." if large else "swref2.") + _b64(json.dumps(payload, ensure_ascii=True, sort_keys=True,
                                        separators=(",", ":")).encode("ascii"))
-    decode_snapshot(token)
+    decode_snapshot(token, large=large)
     return token
 
 
@@ -156,28 +162,29 @@ def validate_surfaces(result):
 
 def result_fields():
     body = _object({
-        "faces": _array(_descriptor(_FACE), 1, MAX_MEMBERS),
-        "edges": _array(_descriptor(_EDGE), 1, MAX_MEMBERS),
+        "faces": _array(_descriptor(_FACE), 1, LARGE_LIMITS["faces"]),
+        "edges": _array(_descriptor(_EDGE), 1, LARGE_LIMITS["edges"]),
     })
     index = {"type": "integer", "minimum": 0}
     mapping = _object({
         "body": {**index, "maximum": MAX_BODIES - 1},
-        "faces": _array({**index, "maximum": MAX_MEMBERS - 1}, 1, MAX_MEMBERS),
-        "edges": _array({**index, "maximum": MAX_MEMBERS - 1}, 1, MAX_MEMBERS),
+        "faces": _array({**index, "maximum": LARGE_LIMITS["faces"] - 1}, 1, LARGE_LIMITS["faces"]),
+        "edges": _array({**index, "maximum": LARGE_LIMITS["edges"] - 1}, 1, LARGE_LIMITS["edges"]),
     })
     common = {
+        "large_topology": {"const": True},
         "reference_scope": SCOPE_SCHEMA,
         "topology_policy": {"const": POLICY},
         "captured_update_stamp": {"type": "integer"},
-        "bodies": _array(body, 2, MAX_BODIES),
+        "bodies": _array(body, 1, MAX_BODIES),
         "observation": _OBSERVATION,
         "native_status": {"type": "integer"},
     }
     required = ("document", "reference_scope", "topology_policy",
                 "captured_update_stamp", "bodies", "observation")
     return {
-        SNAPSHOT: ({**common, "reference": TOKEN_SCHEMA}, (*required, "reference")),
-        COMPARE: ({**common, "correspondence": _array(mapping, 2, MAX_BODIES)},
+        SNAPSHOT: ({**common, "reference": READ_TOKEN}, (*required, "reference")),
+        COMPARE: ({**common, "correspondence": _array(mapping, 1, MAX_BODIES)},
                   (*required, "correspondence", "native_status")),
     }
 
@@ -190,6 +197,9 @@ def validate_result(name, result):
     document = result["document"]
     scope = result["reference_scope"]
     bodies = result["bodies"]
+    large = result.get("large_topology") is True
+    if not large and len(bodies) < 2:
+        raise ValueError("default snapshot requires multiple solids")
     if (state != observation["before"] or document["type"] != 1 or state["editing"]
             or state["update_stamp"] != document["update_stamp"]
             or state["modified"] != document["modified"]
@@ -197,7 +207,8 @@ def validate_result(name, result):
             or scope["document_path"] != document_path(document["path"])):
         raise ValueError("inconsistent topology scope or observation")
     for kind in ("face", "edge"):
-        if sum(len(body[kind + "s"]) for body in bodies) > MAX_MEMBERS:
+        limit = LARGE_LIMITS[kind + "s"] if large else MAX_MEMBERS
+        if sum(len(body[kind + "s"]) for body in bodies) > limit:
             raise ValueError("topology result exceeds the total member bound")
         for body in bodies:
             validate_entity_semantics("entity.list", {
@@ -206,7 +217,7 @@ def validate_result(name, result):
                 kind + "_count": len(body[kind + "s"]),
             })
     if name == SNAPSHOT:
-        payload = decode_snapshot(result["reference"])
+        payload = decode_snapshot(result["reference"], large=large)
         if (any(payload[key] != scope[key] for key in scope)
                 or payload["captured_update_stamp"] != state["update_stamp"]
                 or result["captured_update_stamp"] != state["update_stamp"]
@@ -314,3 +325,37 @@ def validate_closest(result):
             geometry = result["bodies"][i]["faces"][j]["surface_geometry"]
             if "plane" in geometry and math.dist(normal, geometry["plane"]["outward_normal"]) > 1e-8:
                 raise ValueError("plane normal mismatch")
+
+
+def validate_reply(name, response, request):
+    """Large snapshots are scoped to an explicit, unchanged part."""
+    from jsonschema import Draft202012Validator
+    from .protocol import load_schema
+    from .result_schemas import validate_operation_result
+
+    Draft202012Validator(load_schema("response")).validate(response)
+    if response["request_id"] != request["request_id"]:
+        raise ValueError("topology request ID mismatch")
+    if "result" not in response:
+        return
+    result = response["result"]
+    validate_operation_result(name, result)
+    if result["ok"] is not response["success"]:
+        raise ValueError("snapshot status mismatch")
+    if not result["ok"]:
+        return
+    params = request["parameters"]
+    doc = result["document"]
+    if (result.get("session_id") != request["session_id"]
+            or params.get("large_topology") is not True or result.get("large_topology") is not True
+            or doc["document_id"] != request["document_id"]
+            or doc["update_stamp"] != request["expected_update_stamp"]):
+        raise ValueError("large topology scope mismatch")
+    if name == COMPARE:
+        stored = decode_snapshot(params["reference"], large=True)
+        if (any(stored[k] != result["reference_scope"][k] for k in ("document_path", "configuration"))
+                or stored["captured_update_stamp"] != result["captured_update_stamp"]
+                or len(stored["bodies"]) != len(result["correspondence"])
+                or any(len(old[k]) != len(new[k]) for old, new in zip(stored["bodies"], result["correspondence"])
+                       for k in ("faces", "edges"))):
+            raise ValueError("large topology comparison differs from stored scope or counts")

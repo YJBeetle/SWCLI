@@ -1,0 +1,94 @@
+"""Large complete reads preserve the original bounded write-side token."""
+from unittest import mock
+
+from swcli.cli import build_parser, _typed_operation
+from swcli.multibody_reference_contracts import COMPARE, SNAPSHOT, decode_snapshot, validate_reply
+from swcli.operation_schemas import validate_operation_request
+from test_multibody_references import MultibodyFixture
+
+
+class LargeTopologyTests(MultibodyFixture):
+    def setUp(self):
+        super().setUp()
+        self.reader = mock.patch("swcli.hosts.windows_large_topology._volume_member",
+                                 side_effect=lambda obj, name: getattr(obj, name)())
+        self.reader.start()
+        self.addCleanup(self.reader.stop)
+        self.bodies[:] = self.bodies[:1]
+        self.body1 = b = self.bodies[0]
+        b.faces.extend(self.native_object(f"f{i}", GetBody=lambda: b) for i in range(65))
+        b.edges.extend(self.native_object(f"e{i}", GetBody=lambda: b) for i in range(130))
+        b.GetFirstFace = lambda: b.faces[0]
+        for face in b.faces:
+            face.GetNextFace = lambda f=face: next((b.faces[i+1] for i, item in enumerate(b.faces[:-1])
+                                                   if item is f), None)
+        for i, edge in enumerate(b.edges):
+            edge.GetTwoAdjacentFaces2 = lambda i=i: (b.faces[i % 66], b.faces[i % 66 + 1])
+        self.ctx = dict(document_id=self.entry.document_id, expected_update_stamp=12)
+
+    def read(self, token=None):
+        params = dict(large_topology=True)
+        if token:
+            params["reference"] = token
+        op = COMPARE if token else SNAPSHOT
+        out = self.call(op, params, expected_update_stamp=12)
+        if out["ok"]:
+            req = dict(request_id="test", session_id="reader", parameters=params, **self.ctx)
+            reply = dict(api_version="swcli/v1", request_id="test", success=True, duration_ms=0, result=out)
+            validate_reply(op, reply, req)
+            with self.assertRaises(ValueError):
+                validate_reply(op, reply, dict(req, expected_update_stamp=13))
+        return out
+
+    def test_census_reorders_and_stays_read_only(self):
+        self.app.IsSame = mock.Mock(side_effect=self.app.IsSame)
+        capture = self.read()
+        self.assertTrue(capture["ok"], capture.get("error"))
+        ref = capture["reference"]
+        self.assertEqual(decode_snapshot(ref, large=True)["version"], 3)
+        with self.assertRaises(ValueError):
+            decode_snapshot(ref)
+        with self.assertRaises(ValueError):
+            validate_operation_request(COMPARE, dict(reference=ref), **self.ctx)
+        self.body1.edges.reverse()
+        self.body1.faces.reverse()
+        compare = self.read(ref)
+        self.assertTrue(compare["ok"], compare.get("error"))
+        row, = compare["correspondence"]
+        self.assertEqual(row["edges"], list(reversed(range(132))))
+        self.assertEqual(row["faces"], list(reversed(range(67))))
+        self.assertLess(self.app.IsSame.call_count, 10000)
+
+    def test_oversized_and_missing_census(self):
+        b = self.body1
+        b.GetFaces = mock.Mock(side_effect=AssertionError)
+        b.GetEdgeCount = lambda: 1537
+        self.assertIn("1537", self.read()["error"]["message"])
+        b.GetFaceCount = lambda: 513
+        self.assertIn("513", self.read()["error"]["message"])
+        b.GetFaces.assert_not_called()
+
+    def test_reject_duplicate_wrong_owner_and_drift(self):
+        b = self.body1
+        with mock.patch.object(b, "GetEdges", lambda: b.edges[:-1] + [b.edges[0]]):
+            self.assertIn("repeated", self.read()["error"]["message"])
+        with mock.patch.object(b.faces[0], "GetBody", lambda: object()):
+            self.assertIn("owner", self.read()["error"]["message"])
+        reads = iter([b.edges, b.edges[::-1]])
+        with mock.patch.object(b, "GetEdges", lambda: next(reads)):
+            self.assertFalse(self.read()["ok"])
+        with mock.patch.object(b.faces[0], "GetNextFace", lambda: None):
+            self.assertFalse(self.read()["ok"])
+        with mock.patch.object(b.edges[0], "GetTwoAdjacentFaces2", lambda: []):
+            self.assertFalse(self.read()["ok"])
+
+    def test_scope_and_cli(self):
+        for op, params in ((SNAPSHOT, {}), (COMPARE, {"reference": self.read()["reference"]})):
+            args = ["entity", op.split(".")[1], "--large-topology", "--document", self.entry.document_id,
+                    "--if-update-stamp", "12"]
+            if params:
+                args += ["--reference", params["reference"]]
+            params["large_topology"] = True
+            self.assertEqual(_typed_operation(build_parser().parse_args(args))[:2], (op, params))
+            with self.assertRaises(ValueError):
+                validate_operation_request(op, params, document_id=self.entry.document_id)

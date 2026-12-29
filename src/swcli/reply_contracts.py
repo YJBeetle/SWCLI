@@ -66,6 +66,11 @@ def for_reply(operation: str, parameters: Mapping[str, object], response: object
         payload = response.get("result") if isinstance(response, dict) else None
         if parameters.get(key) or (isinstance(payload, dict) and field in payload):
             return document_diagnostic_replies
+    if operation in ("entity.reference-snapshot", "entity.reference-compare"):
+        from . import multibody_reference_contracts
+        payload = response.get("result") if isinstance(response, dict) else None
+        if parameters.get("large_topology") or (isinstance(payload, dict) and "large_topology" in payload):
+            return multibody_reference_contracts
     if operation in ("entity.reference-create", "entity.reference-resolve"):
         from . import topology_references
         payload = response.get("result") if isinstance(response, dict) else None

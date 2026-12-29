@@ -19,26 +19,35 @@ def multibody_reference_operation(context, values, *, with_document):
         before, edit, foreground = _state(app, document)
         result["observation"] = {"before": before, "unchanged": False}
         path = scoped_path(document, before)
-        payload = decode_snapshot(values["reference"]) if context.operation == COMPARE else None
+        large = values.get("large_topology", False)
+        payload = decode_snapshot(values["reference"], large=large) if context.operation == COMPARE else None
         scope = {"document_path": path, "configuration": before["configuration"]}
         if payload and any(payload[key] != value for key, value in scope.items()):
             raise PersistentReferenceScopeMismatch("saved path or exact configuration differs from snapshot")
-        current = observe_census(app, document)
         extension = _com_value(document, "Extension")
+        if large:
+            from ..hosts.windows_large_topology import confirm_large, observe_large
+            current, members = observe_large(app, document, extension, payload)
+            staged["large_topology"] = True
+        else:
+            current = observe_census(app, document)
         if payload is None:
             stamp = before["update_stamp"]
             staged["reference"] = encode_snapshot(dict(
-                version=2, **scope, captured_update_stamp=stamp,
-                bodies=capture_census(app, extension, current),
-            ))
+                version=3 if large else 2, **scope, captured_update_stamp=stamp,
+                bodies=members if large else capture_census(app, extension, current),
+            ), large=large)
         else:
             stamp = payload["captured_update_stamp"]
-            staged["correspondence"] = compare_census(
+            staged["correspondence"] = members if large else compare_census(
                 app, extension, payload["bodies"], current, bidirectional=True)
             staged["native_status"] = 0
         staged.update(reference_scope=scope, topology_policy=POLICY,
                       captured_update_stamp=stamp, bodies=describe_census(current))
-        confirm_census(app, current, observe_census(app, document))
+        if large:
+            confirm_large(app, document, current)
+        else:
+            confirm_census(app, current, observe_census(app, document))
     except Exception as exc:
         result["error"] = _error(exc)
         if type(getattr(exc, "native_status", None)) is int:

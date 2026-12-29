@@ -8741,7 +8741,8 @@ class AssemblyMatesSuppressResult(_AssemblyMatesSuppressResultRequired, total=Fa
     target: AssemblyMatesSuppressResultTarget
 
 
-EntityReferenceSnapshotParameters = DocumentLineFontParameters
+class EntityReferenceSnapshotParameters(TypedDict, total=False):
+    large_topology: bool
 
 
 class EntityReferenceSnapshotResultBodiesItemFacesItemVariant3(TypedDict):
@@ -8796,6 +8797,7 @@ class EntityReferenceSnapshotResult(_EntityReferenceSnapshotResultRequired, tota
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    large_topology: Literal[True]
     reference_scope: EntityReferenceCreateResultReferenceScope
     topology_policy: Literal['complete-body-face-edge-bijection']
     captured_update_stamp: int
@@ -8805,8 +8807,12 @@ class EntityReferenceSnapshotResult(_EntityReferenceSnapshotResultRequired, tota
     reference: str
 
 
-class EntityReferenceCompareParameters(TypedDict):
+class _EntityReferenceCompareParametersRequired(TypedDict):
     reference: str
+
+
+class EntityReferenceCompareParameters(_EntityReferenceCompareParametersRequired, total=False):
+    large_topology: bool
 
 
 class EntityReferenceCompareResultCorrespondenceItem(TypedDict):
@@ -8825,6 +8831,7 @@ class EntityReferenceCompareResult(_EntityReferenceCompareResultRequired, total=
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    large_topology: Literal[True]
     reference_scope: EntityReferenceCreateResultReferenceScope
     topology_policy: Literal['complete-body-face-edge-bijection']
     captured_update_stamp: int

@@ -60,7 +60,7 @@ from . import contour_schemas, two_hole_plate, three_hole_plate
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
 from . import assembly_reference_contracts
-from .multibody_reference_contracts import COMPARE, SNAPSHOT, TOKEN_SCHEMA as SNAPSHOT_TOKEN, decode_snapshot
+from .multibody_reference_contracts import COMPARE, SNAPSHOT, READ_TOKEN as SNAPSHOT_TOKEN, decode_snapshot
 
 JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 CONTEXT_FIELDS = ("document_id", "expected_update_stamp", "lease_id")
@@ -1655,9 +1655,9 @@ OPERATION_CATALOG.update({
 
 # Append shared schema shapes so existing generated SDK type names are preserved.
 OPERATION_CATALOG.update({
-    SNAPSHOT: _operation(SNAPSHOT, **_DOCUMENT_READ_CONTEXT,
+    SNAPSHOT: _operation(SNAPSHOT, {"large_topology": _boolean()}, **_DOCUMENT_READ_CONTEXT,
                          description="Capture all body, face and edge references of a saved single-configuration solid part."),
-    COMPARE: _operation(COMPARE, {"reference": SNAPSHOT_TOKEN},
+    COMPARE: _operation(COMPARE, {"reference": SNAPSHOT_TOKEN, "large_topology": _boolean()},
                         required=("reference",), **_DOCUMENT_READ_CONTEXT,
                         description="Compare a saved part with a complete native multibody reference snapshot."),
 })
@@ -2380,8 +2380,12 @@ def validate_operation_request(
             raise ValueError(scope + " require an exact l-... lease token")
     if operation == assembly_reference_contracts.COMPARE:
         assembly_reference_contracts.decode_snapshot(parameters["reference"])
+    if operation in (COMPARE, SNAPSHOT) and parameters.get("large_topology"):
+        if (type(document_id) is not str or not fullmatch(r"d-[a-z0-9]{6}", document_id)
+                or type(expected_update_stamp) is not int or expected_update_stamp < 0):
+            raise ValueError("large topology requires explicit document and current stamp")
     if operation == COMPARE:
-        decode_snapshot(parameters["reference"])
+        decode_snapshot(parameters["reference"], large=parameters.get("large_topology", False))
     if operation == "dimension.discover-rectangle" and (
         "target_width_mm" in parameters or "target_height_mm" in parameters
     ):

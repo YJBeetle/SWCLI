@@ -1325,6 +1325,9 @@ def build_parser() -> argparse.ArgumentParser:
         reference_input = command.add_mutually_exclusive_group(required=True)
         reference_input.add_argument("--reference")
         reference_input.add_argument("--reference-file", help="client JSON containing a captured reference")
+    for command in (entity_reference_snapshot, entity_reference_compare):
+        command.add_argument("--large-topology", action="store_true",
+                             help="read-only complete census of 1-4 solids, up to 512 faces and 1536 edges total; requires document and stamp")
     for command in (entity_reference_resolve, entity_reference_compare, entity_reference_snapshot,
                     entity_counts, entity_surfaces, closest):
         add_document_selector(command)
@@ -2541,9 +2544,11 @@ def _reference_argument(args):
     reference = args.reference
     if args.reference_file:
         from .topology_references import MAX_TOKEN_CHARS
+        from .multibody_reference_contracts import LARGE_TOKEN_CHARS
+        limit = LARGE_TOKEN_CHARS * 4 if getattr(args, "large_topology", False) else MAX_TOKEN_CHARS * 2
         with open(args.reference_file, "rb") as stream:
-            raw = stream.read(MAX_TOKEN_CHARS * 2 + 1)
-        if len(raw) > MAX_TOKEN_CHARS * 2:
+            raw = stream.read(limit + 1)
+        if len(raw) > limit:
             raise ValueError("reference JSON file exceeds the client size limit")
         saved = json.loads(raw)
         if isinstance(saved, dict) and isinstance(saved.get("result"), dict):
@@ -2757,11 +2762,14 @@ def _typed_operation(
             return ("entity.closest-points", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
         if args.entity_command in ("reference-snapshot", "counts", "surfaces"):
-            return (f"entity.{args.entity_command}", {}, args.as_json,
+            options = {"large_topology": True} if getattr(args, "large_topology", False) else {}
+            return (f"entity.{args.entity_command}", options, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
         if args.entity_command in ("reference-resolve", "reference-compare"):
             reference = _reference_argument(args)
             parameters = {"reference": reference}
+            if args.entity_command == "reference-compare" and args.large_topology:
+                parameters["large_topology"] = True
             if args.entity_command == "reference-resolve" and args.include_face_map:
                 parameters["include_face_map"] = True
             if args.entity_command == "reference-resolve" and args.include_edge_map:
