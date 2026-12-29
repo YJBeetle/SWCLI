@@ -2,6 +2,16 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 混合种子创建、放样下游和四实体重排
+
+基于 `7a64b670` 的开发版，尚未发版。Windows SOLIDWORKS 2025 SP5 使用合成件验证。
+
+- `769c1b87` 公开 SDK 已能[显式加入一个简单孔](verification/radial-pattern.md#公开-sdk-混合创建及重开)。两个贯穿切除加一个简单孔，7 个位置，创建并保存，独立只读重开核对全部 21 孔。CLI 和 MCP 仅离线验证。
+- `e7a054f6` 公开 SDK 将[带四实例阵列的放样切除](verification/loft-edit-130.md#带下游圆周阵列的专项入口)从四条引导线改为两条。独立 SDK 重开确认两条实际引用。阵列制样和重开时的 16 个槽壁检查使用私有原生脚本。
+- `7a64b670` 公开 SDK [四个同形实体重开](verification/entity-counts.md#四实体放样面重排)实测顺序改变，按对应关系核对全部 92 面和 168 边。回归脚本增加同数量错绑拒绝。
+
+Python 3.9 和 3.14 各通过 451 项整合定向测试。以下为前一批的历史范围。
+
 ## 曲面快照、引导线增减与混合阵列
 
 基于 `4d2e223e` 的开发版，尚未发版。SOLIDWORKS 2025 SP5 实测如下。

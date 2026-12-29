@@ -59,8 +59,8 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 ## 复杂零件的后续回归
 
 - [零件体积差异](verification/volume-diff.md#读数与限制)在 v0.6.1 仍要求每件合计不超过 64 面。开发版已用[自建台阶件](verification/volume-diff.md#开发版大件对照)验证每件上限 2048 面，2049 面拒绝。锥面、圆角和放样件共 41 个局部采样通过。继续排查放样件部分重叠超差和完全重合时的体积异常。
-- 全量引用与扫描使用不同预算。开发版新增[大件完整只读快照](verification/entity-counts.md#大件完整拓扑快照)，最多 1024 面、3072 边，已实测 762 面、2247 边台阶件。2048 面扫描预算单独计算。已核对[锥面、圆角、阵列放样及百孔板](verification/entity-counts.md#曲面件的完整引用重开对照)重开后的全部引用。后续验证大规模自由曲面、多实体重排及局部拓扑变化。
-- 已实测[四引导指定实体放样切除](verification/guided-loft.md#四引导指定实体切除)和[两种子阵列保留中心孔](verification/radial-pattern.md#公开-sdk-保留孔实测)。已用 SDK 实测[已有放样四条引导线减至两条再恢复](verification/loft-edit-130.md#增减引导线的原生对照)。[混合种子](verification/radial-pattern.md#已有混合阵列的公开核验)已实测私有创建和公开 SDK 核验。继续验证混合种子公开创建及配置切换后的下游重建。
+- 全量引用与扫描使用不同预算。开发版新增[大件完整只读快照](verification/entity-counts.md#大件完整拓扑快照)，最多 1024 面、3072 边，已实测 762 面、2247 边台阶件。2048 面扫描预算单独计算。已核对[锥面、圆角、阵列放样及百孔板](verification/entity-counts.md#曲面件的完整引用重开对照)重开后的全部引用。已验证[四实体放样面重排](verification/entity-counts.md#四实体放样面重排)。后续验证大规模自由曲面及局部拓扑变化。
+- 已实测[四引导指定实体放样切除](verification/guided-loft.md#四引导指定实体切除)和[两种子阵列保留中心孔](verification/radial-pattern.md#公开-sdk-保留孔实测)。已用 SDK 实测[已有放样四条引导线减至两条再恢复](verification/loft-edit-130.md#增减引导线的原生对照)。公开 SDK 已验证[混合种子创建及重开](verification/radial-pattern.md#公开-sdk-混合创建及重开)和[已有放样修改后的四实例阵列](verification/loft-edit-130.md#带下游圆周阵列的专项入口)。后续验证配置切换后的下游重建及其他种子组合。
 - 扫描继续报告调用方给定姿态的原生观测、未知结果和采样间隔。齿隙、传动误差和参数搜索依赖使用方选定的几何基准与工程假设，由调用方计算。
 
 ## 长期验收案例
