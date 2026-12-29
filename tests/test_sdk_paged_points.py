@@ -28,6 +28,8 @@ class PagedPointsTests(unittest.TestCase):
         self.sent = []
         self.wire.reset_mock()
         params = dict(page_size=self.params["page_size"], surface_kind=self.params["surface_kind"])
+        if "region_mm" in self.params:
+            params["region_mm"] = self.params["region_mm"]
         if self.params.get("samples_only"):
             params["samples_only"] = True
         while True:
@@ -49,6 +51,16 @@ class PagedPointsTests(unittest.TestCase):
 
     def query(self):
         return self.client.closest_points_paged(**self.params)
+
+    def test_region_reduction_and_no_match(self):
+        for center, count in (([9, 0, 0], 1), ([15, 0, 0], 0)):
+            region = dict(center_mm=center, radius_mm=.25)
+            self.prepare(region_mm=region, samples_only=True)
+            result = self.query()
+            self.assertEqual(result.region_mm, region)
+            self.assertEqual((result.visited_count, result.matched_count), (9, count))
+            self.assertTrue(all(p["region_mm"] == region for _, p, _ in self.sent))
+            self.assertTrue(all((hit is not None) == bool(count) for hit in result.samples))
 
     def test_slim_matches_default_across_bodies_and_filters(self):
         for kind in ("all", "cylinder", "cone"):

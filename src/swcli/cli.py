@@ -1276,6 +1276,9 @@ def build_parser() -> argparse.ArgumentParser:
     page.add_argument("--page-size", type=int, help="faces visited before filtering (1-64, default 32)")
     page.add_argument("--small-face-mm2", type=float,
                       help="repeat each page to flag matching faces at or below this area, requires descriptors")
+    page.add_argument("--region-mm", type=_strict_json, default=argparse.SUPPRESS,
+                      help='repeat {"center_mm":[x,y,z],"radius_mm":r} on each page to select whole '
+                           'faces by native distance to the center, in part-model mm')
     page.add_argument("--surface-kind", choices=KINDS, help="return only matching faces on this page")
     page.add_argument("--points-mm", type=_strict_json, default=argparse.SUPPRESS,
                       help="repeat the same 1-32 part-model XYZ triples as JSON on each page for "
@@ -2717,6 +2720,8 @@ def _typed_operation(
                           if getattr(args, k) is not None}
             if hasattr(args, "points_mm"):
                 parameters["points_mm"] = args.points_mm
+            if hasattr(args, "region_mm"):
+                parameters["region_mm"] = args.region_mm
             if args.tessellation:
                 parameters["tessellation"] = True
             if args.samples_only:

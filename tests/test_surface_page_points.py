@@ -36,6 +36,57 @@ class SurfacePagePointsTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         return result
 
+    def test_region_checks_before_sampling_and_client_binding(self):
+        region = dict(center_mm=[2, 0, 0], radius_mm=1)
+        params = dict(region_mm=region, page_size=6, points_mm=[[9, 0, 0]])
+        result = self.page(**params)
+        self.assertEqual([r["distance_mm"] for r in result["region_checks"]], [2, 1, 0, 1, 2, 4])
+        self.assertEqual([r["face_index"] for r in result["faces"]], [1, 2, 3])
+        self.assertEqual(result["page_samples"][0]["face_index"], 3)
+        self.assertEqual(self.f.bodies[0].faces[0].GetClosestPointOn.call_count, 1)
+        self.assertEqual(self.f.bodies[0].faces[2].GetClosestPointOn.call_count, 2)
+        self.check_clients(params, result, accepted=True)
+        self.check_clients(dict(params, region_mm=dict(region, radius_mm=2)), result, accepted=False)
+        self.check_clients(dict(points_mm=params["points_mm"], page_size=6), result, accepted=False)
+        for key in ("region_checks", "region_mm"):
+            bad = deepcopy(result)
+            del bad[key]
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+        for change in (dict(distance_mm=0), dict(point_mm=[2, 0, 0]), dict(offset=1)):
+            bad = deepcopy(result)
+            bad["region_checks"][0].update(change)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, dict(result, region_checks=result["region_checks"][:-1]))
+
+    def test_region_binds_cursor_and_allows_empty_filtered_pages(self):
+        region = dict(center_mm=[8, 0, 0], radius_mm=.1)
+        opts = dict(points_mm=self.points, samples_only=True)
+        for other in (None, dict(region, radius_mm=1), dict(region, center_mm=[7, 0, 0])):
+            page = self.page(page_size=5, surface_kind="cylinder", region_mm=region, **opts)
+            self.assertEqual(page["matched_offsets"], [])
+            self.assertEqual(page["page_samples"], [])
+            self.assertEqual([c["offset"] for c in page["region_checks"]], [2])
+            self.f.reject(cursor=page["next_cursor"], **opts, **({"region_mm": other} if other else {}))
+        page = self.page(page_size=5, surface_kind="cylinder", region_mm=region, **opts)
+        final = self.page(cursor=page["next_cursor"], region_mm=region, **opts)
+        self.assertEqual(final["matched_offsets"], [2])
+        self.assertEqual(final["page_samples"][0]["body_index"], 1)
+
+    def test_bad_region_or_native_failure_cannot_yield_partial_results(self):
+        base = dict(center_mm=[0, 0, 0], radius_mm=1)
+        for region in ({}, dict(base, center_mm=[1]), dict(base, radius_mm=0), dict(base, radius_mm=True),
+                       dict(base, radius_mm=float("nan")), dict(base, extraneous=True)):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(region_mm=region), **self.ctx)
+        self.f.bodies[0].faces[1].GetClosestPointOn.side_effect = RuntimeError("native failure")
+        result = self.f.read(region_mm=base)
+        self.assertFalse(result["ok"])
+        self.assertIn("native failure", result["error"]["message"])
+        self.assertFalse({"region_mm", "region_checks", "faces", "next_cursor"} & result.keys())
+
     def test_filtered_cross_body_page_samples_only_its_candidates(self):
         first = self.page(page_size=3, surface_kind="plane", points_mm=self.points)
         self.assertEqual([s["face_index"] for s in first["page_samples"]], [1]*4)

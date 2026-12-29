@@ -16,7 +16,14 @@ _SIZE = {"type": "integer", "minimum": 1, "maximum": PAGE_LIMIT}
 _KIND = {"type": "string", "enum": list(KINDS)}
 POINTS = _array(_array({"type": "number", "minimum": -1e6, "maximum": 1e6}, 3, 3), 1, 32)
 AREA_LIMIT = {"type": "number", "exclusiveMinimum": 0}
-PARAMETERS = {"small_face_mm2": AREA_LIMIT, "page_size": _SIZE, "surface_kind": _KIND,
+REGION = _object({"center_mm": POINTS["items"],
+                  "radius_mm": {"type": "number", "exclusiveMinimum": 0, "maximum": 1e6}})
+REGION_CHECKS = _array(_object({
+    "offset": {"type": "integer", "minimum": 0, "maximum": PAGE_LIMIT - 1},
+    "point_mm": _array({"type": "number"}, 3, 3),
+    "distance_mm": {"type": "number", "minimum": 0},
+}), 0, PAGE_LIMIT)
+PARAMETERS = {"region_mm": REGION, "small_face_mm2": AREA_LIMIT, "page_size": _SIZE, "surface_kind": _KIND,
               "cursor": CURSOR, "points_mm": POINTS, "tessellation": {"type": "boolean", "const": True},
               "samples_only": {"type": "boolean", "const": True}}
 MATCHED_OFFSETS = _array({"type": "integer", "minimum": 0, "maximum": PAGE_LIMIT - 1}, 0, PAGE_LIMIT)
@@ -60,7 +67,7 @@ def small_offsets(result):
 def validate(result):
     if not result["ok"]:
         if (set(FIELDS) - {"observation"} | {"next_cursor", "page_samples", "matched_offsets", "tessellation",
-                                              "small_face_mm2", "small_face_offsets"}) & result.keys():
+                                              "small_face_mm2", "small_face_offsets", "region_mm", "region_checks"}) & result.keys():
             raise ValueError("a failed surface page cannot publish rows or cursors")
         return
     counts = result["body_face_counts"]
@@ -88,7 +95,28 @@ def validate(result):
         previous = index
     if kind != "all" and any(row["face"]["surface_kind"] != kind for row in rows):
         raise ValueError("unexpected surface kind in filtered page")
-    if kind == "all" and len(offsets) != end - offset:
+    if "region_mm" in result or "region_checks" in result:
+        if "region_mm" not in result or "region_checks" not in result:
+            raise ValueError("incomplete surface region evidence")
+        region = result["region_mm"]
+        selected = []
+        previous = -1
+        for check in result["region_checks"]:
+            i = check["offset"]
+            if type(i) is not int or not previous < i < end - offset:
+                raise ValueError("invalid region check position")
+            previous = i
+            distance = math.dist(region["center_mm"], check["point_mm"])
+            if not math.isfinite(distance) or not math.isclose(distance, check["distance_mm"],
+                                                               rel_tol=1e-12, abs_tol=1e-10):
+                raise ValueError("inconsistent surface region distance")
+            if check["distance_mm"] <= region["radius_mm"]:
+                selected.append(i)
+        if kind == "all" and len(result["region_checks"]) != end - offset:
+            raise ValueError("missing surface region checks")
+        if selected != offsets:
+            raise ValueError("surface region selection differs from native checks")
+    elif kind == "all" and len(offsets) != end - offset:
         raise ValueError("missing face on unfiltered page")
     if "tessellation" in result:
         if compact or "page_samples" in result:
@@ -136,6 +164,8 @@ def validate_reply(name, response, request):
     if not result["ok"]:
         return
     params = request["parameters"]
+    if result.get("region_mm") != params.get("region_mm"):
+        raise ValueError("surface page region mismatch")
     if result.get("small_face_mm2") != params.get("small_face_mm2"):
         raise ValueError("surface page small_face_mm2 mismatch")
     if (params.get("tessellation") is True) != ("tessellation" in result):

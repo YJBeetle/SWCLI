@@ -33,6 +33,7 @@ class Continuation:
     samples_only: bool
     small_face_mm2: Optional[float]
     tessellation: bool
+    region: Optional[Tuple[Tuple[float, ...], float]]
 
 
 class _Surface:
@@ -97,12 +98,16 @@ def _check_bodies(app, document, bodies, counts):
 
 
 def _read(app, document, before, cursor, page_size, surface_kind, points_mm, samples_only,
-          small_face_mm2, tessellation):
+          small_face_mm2, tessellation, region_mm):
     if type(tessellation) is not bool or (tessellation and (points_mm is not None or samples_only)):
         raise ValueError("invalid tessellation query")
     if points_mm is not None and not 1 <= len(points_mm) <= 32:
         raise ValueError("surface page requires 1 to 32 sample points when supplied")
     points = tuple(tuple(point) for point in points_mm) if points_mm is not None else ()
+    region = None
+    region_checks = []
+    if region_mm is not None:
+        region = (tuple(region_mm["center_mm"]), region_mm["radius_mm"])
     if cursor is None:
         bodies = _solid_bodies(app, document, 1)
         counts = tuple(_counts(bodies, "Face", TOTAL_LIMIT))
@@ -120,6 +125,8 @@ def _read(app, document, before, cursor, page_size, surface_kind, points_mm, sam
             raise ValueError("tessellation must be repeated unchanged on every surface page")
         if samples_only != cursor.samples_only:
             raise ValueError("samples_only must be repeated unchanged on every surface page")
+        if region != cursor.region:
+            raise ValueError("region_mm must be repeated unchanged on every surface page")
         if points != cursor.points_mm:
             raise ValueError("points_mm must be repeated unchanged on every surface page")
         counts, offset, seen = cursor.counts, cursor.offset, cursor.seen
@@ -158,7 +165,14 @@ def _read(app, document, before, cursor, page_size, surface_kind, points_mm, sam
                 raise PersistentReferenceTopologyChanged("ambiguous or repeated face in traversal")
             seen.update(keys)
             surface, actual = classify_surface(_member(face, "GetSurface"))
-            if kind in ("all", actual):
+            matched = kind in ("all", actual)
+            if matched and region is not None:
+                from .windows_closest_points import sample_page
+                hit, = sample_page([(b, i, face)], [list(region[0])])
+                region_checks.append(dict(offset=start + i - offset, point_mm=hit["point_mm"],
+                                          distance_mm=hit["distance_mm"]))
+                matched = hit["distance_mm"] <= region[1]
+            if matched:
                 rows.append(dict(body_index=b, face_index=i, face=_surface_record(face, surface, actual)))
                 if points or tessellation:
                     candidates.append((b, i, face))
@@ -169,6 +183,9 @@ def _read(app, document, before, cursor, page_size, surface_kind, points_mm, sam
     payload = dict(body_face_counts=list(counts), total_face_count=total, offset=offset,
                    visited_count=end - offset, page_size=size, surface_kind=kind,
                    faces=rows, has_more=end < total)
+    if region is not None:
+        payload.update(region_mm=dict(center_mm=list(region[0]), radius_mm=region[1]),
+                       region_checks=region_checks)
     if small_face_mm2 is not None:
         payload["small_face_mm2"] = small_face_mm2
         payload["small_face_offsets"] = small_offsets(payload)
@@ -180,13 +197,13 @@ def _read(app, document, before, cursor, page_size, surface_kind, points_mm, sam
         payload["page_samples"] = sample_page(candidates, [list(point) for point in points])
     _check_bodies(app, document, bodies, counts)
     continuation = (Continuation(before.copy(), bodies, counts, kind, size, end, previous, face, seen, points,
-                                 samples_only, small_face_mm2, tessellation)
+                                 samples_only, small_face_mm2, tessellation, region)
                     if end < total else None)
     return payload, continuation
 
 
 def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None, points_mm=None,
-            samples_only=False, small_face_mm2=None, tessellation=False):
+            samples_only=False, small_face_mm2=None, tessellation=False, region_mm=None):
     result = {"ok": False, "action": OP}
     before = None
     try:
@@ -197,7 +214,7 @@ def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None, 
         if before["update_stamp"] != stamp:
             raise PersistentReferenceTopologyChanged("part changed before surface traversal")
         payload, continuation = _read(app, document, before, cursor, page_size, surface_kind, points_mm,
-                                      samples_only, small_face_mm2, tessellation)
+                                      samples_only, small_face_mm2, tessellation, region_mm)
     except Exception as exc:
         result["error"] = _error(exc)
     finally:

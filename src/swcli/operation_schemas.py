@@ -1723,6 +1723,8 @@ OPERATION_CATALOG[surface_page.OP] = _operation(
     ],
     description="Visit 1-64 faces per page (default 32) on 1-4 solids, no sheet bodies, at most 16384 faces. "
                 "Optionally return only a given surface kind. An empty page can have a next_cursor. "
+                "Repeat region_mm (center_mm XYZ, positive radius_mm) to select whole faces by native "
+                "distance to the center after the kind filter. Samples and triangles are not clipped. "
                 "Repeat tessellation=true for part-model mm display triangles and omissions per matching face "
                 "(8192 triangles/page, no accuracy guarantee, incompatible with points_mm). "
                 "Repeat optional points_mm (1-32 part-model XYZ triples) on every page for unsigned nearest "

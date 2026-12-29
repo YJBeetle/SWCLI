@@ -1515,9 +1515,11 @@ class EntityOperations:
         return cast("Response[models.EntityEdgePageResult]", self._client._execute('entity.edge-page', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def surface_page(self, *, small_face_mm2: Union[float, Unset] = UNSET, page_size: Union[int, Unset] = UNSET, surface_kind: Union[Literal['all', 'plane', 'cylinder', 'cone', 'unclassified'], Unset] = UNSET, cursor: Union[str, Unset] = UNSET, points_mm: Union[List[List[float]], Unset] = UNSET, tessellation: Union[Literal[True], Unset] = UNSET, samples_only: Union[Literal[True], Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntitySurfacePageResult]:
+    def surface_page(self, *, region_mm: Union[models.EntitySurfacePageParametersRegionMm, Unset] = UNSET, small_face_mm2: Union[float, Unset] = UNSET, page_size: Union[int, Unset] = UNSET, surface_kind: Union[Literal['all', 'plane', 'cylinder', 'cone', 'unclassified'], Unset] = UNSET, cursor: Union[str, Unset] = UNSET, points_mm: Union[List[List[float]], Unset] = UNSET, tessellation: Union[Literal[True], Unset] = UNSET, samples_only: Union[Literal[True], Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntitySurfacePageResult]:
         """entity.surface-page; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
+        if region_mm is not UNSET:
+            parameters['region_mm'] = region_mm
         if small_face_mm2 is not UNSET:
             parameters['small_face_mm2'] = small_face_mm2
         if page_size is not UNSET:

@@ -9425,7 +9425,13 @@ class PlaneSetOffsetResult(_PlaneSetOffsetResultRequired, total=False):
     previous_offset_mm: float
 
 
+class EntitySurfacePageParametersRegionMm(TypedDict):
+    center_mm: List[float]
+    radius_mm: float
+
+
 class EntitySurfacePageParameters(TypedDict, total=False):
+    region_mm: EntitySurfacePageParametersRegionMm
     small_face_mm2: float
     page_size: int
     surface_kind: Literal['all', 'plane', 'cylinder', 'cone', 'unclassified']
@@ -9449,6 +9455,12 @@ class EntitySurfacePageResultPageSamplesItem(TypedDict):
     body_index: int
     face_index: int
     tied_faces: int
+
+
+class EntitySurfacePageResultRegionChecksItem(TypedDict):
+    offset: int
+    point_mm: List[float]
+    distance_mm: float
 
 
 class _EntitySurfacePageResultTessellationFacesItemRequired(TypedDict):
@@ -9499,6 +9511,8 @@ class EntitySurfacePageResult(_EntitySurfacePageResultRequired, total=False):
     observation: FeatureListResultObservation
     next_cursor: str
     page_samples: List[EntitySurfacePageResultPageSamplesItem]
+    region_mm: EntitySurfacePageParametersRegionMm
+    region_checks: List[EntitySurfacePageResultRegionChecksItem]
     matched_offsets: List[int]
     small_face_mm2: float
     small_face_offsets: List[int]

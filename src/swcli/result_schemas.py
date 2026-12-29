@@ -2340,6 +2340,7 @@ _RESULT_FIELDS[edge_page.OP] = (
 
 _RESULT_FIELDS[surface_page.OP] = (
     {**surface_page.FIELDS, "next_cursor": surface_page.CURSOR, "page_samples": surface_page.PAGE_SAMPLES,
+     "region_mm": surface_page.REGION, "region_checks": surface_page.REGION_CHECKS,
      "matched_offsets": surface_page.MATCHED_OFFSETS, "small_face_mm2": surface_page.AREA_LIMIT,
      "small_face_offsets": surface_page.MATCHED_OFFSETS, "tessellation": surface_page.TESSELLATION},
     ("document", *(k for k in surface_page.FIELDS if k != "faces")),

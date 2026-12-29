@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 曲面与大件局部核验
+
+从 `cf05472e` 开始验证曲面件、分页局部测量和完整拓扑引用。以原生身份、文档状态和独立几何对照为准。
+
 ## 大件体积差异
 
 `1f166242` 在 Windows 上通过公开 SDK 完成 [12 次体积比较和 1 次超限拒绝](verification/volume-diff.md#开发版大件对照)。每件支持 1 至 4 个实体，合计最多 2048 面。两件各 2048 面的副本错位时，净变化为零，新增和移除各约 36131.18 mm³。仅实测平面台阶件，保留完整持久引用、变量预览和隔离试改的原有限制。v0.6.1 正式包仍限 64 面。

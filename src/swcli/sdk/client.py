@@ -25,7 +25,7 @@ from ..result_schemas import validate_operation_result
 from ..secure_transport import ClientSecurity
 from ._batch_progress import BatchCallbackError, Cancelled, Progress, report, stop_reason, validate_hooks
 from ._generated import GeneratedAPI
-from .models import EntitySurfacePageResult
+from .models import EntitySurfacePageResult, EntitySurfacePageParametersRegionMm
 from .runtime import JSONValue, ProtocolError, Response, TLSConfig, TransportError
 
 
@@ -66,6 +66,7 @@ class PagedClosestPoints:
     visited_count: int
     matched_count: int
     samples: tuple[Optional[PagedHit], ...]
+    region_mm: Optional[EntitySurfacePageParametersRegionMm] = None
 
 
 @dataclass(frozen=True)
@@ -160,13 +161,16 @@ class Client(GeneratedAPI):
 
     def closest_points_paged(self, *, document_id: str, expected_update_stamp: int,
                              points_mm: List[List[float]], page_size: int = 32,
-                             surface_kind: SurfaceKind = "all", samples_only: bool = False) -> PagedClosestPoints:
+                             surface_kind: SurfaceKind = "all", samples_only: bool = False,
+                             region_mm: Optional[EntitySurfacePageParametersRegionMm] = None) -> PagedClosestPoints:
         """Reduce validated surface pages in one session, without retries or partial results.
 
         Distances are unsigned, in part-model mm. Exact ties prefer the earlier
         traversal position. No matched faces gives None per point. Per-page tie
         counts cannot establish a global count and are deliberately omitted.
         samples_only=True skips transmitting face descriptors on each page.
+        region_mm selects entire faces by native closest distance to center_mm.
+        A returned hit on a selected face can lie outside radius_mm.
         """
         if type(samples_only) is not bool:
             raise ValueError("samples_only must be boolean")
@@ -176,6 +180,9 @@ class Client(GeneratedAPI):
         points = deepcopy(points_mm)
         params: Dict[str, object] = dict(points_mm=points, page_size=page_size,
                                          surface_kind=surface_kind)
+        region = deepcopy(region_mm)
+        if region is not None:
+            params["region_mm"] = region
         if samples_only:
             params["samples_only"] = True
         best: List[Optional[PagedHit]] = []
@@ -208,7 +215,7 @@ class Client(GeneratedAPI):
                                        body_index=hit["body_index"], face_index=hit["face_index"])
             if token is None:
                 return PagedClosestPoints(document_id, expected_update_stamp, surface_kind,
-                                          state[2], pages, visited, matched, tuple(best))
+                                          state[2], pages, visited, matched, tuple(best), region)
             cursors.add(token)
             params["cursor"] = token
 
