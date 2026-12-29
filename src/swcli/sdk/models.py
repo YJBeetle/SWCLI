@@ -6354,6 +6354,7 @@ class _FeatureRadialPatternParametersRequired(TypedDict):
 class FeatureRadialPatternParameters(_FeatureRadialPatternParametersRequired, total=False):
     stationary_ids: List[str]
     chamfer_id: str
+    chamfer_cut_id: str
     simple_hole_id: str
 
 
@@ -6436,6 +6437,7 @@ class FeatureRadialPatternResult(_FeatureRadialPatternResultRequired, total=Fals
     diagnostics: DocumentCreateResultDiagnostics
     stationary_ids: List[str]
     chamfer_id: str
+    chamfer_cut_id: str
     simple_hole_id: str
 
 
@@ -6450,6 +6452,7 @@ class _FeatureVerifyRadialPatternParametersRequired(TypedDict):
 class FeatureVerifyRadialPatternParameters(_FeatureVerifyRadialPatternParametersRequired, total=False):
     stationary_ids: List[str]
     chamfer_id: str
+    chamfer_cut_id: str
 
 
 class _FeatureVerifyRadialPatternResultRequired(TypedDict):
@@ -6476,6 +6479,7 @@ class FeatureVerifyRadialPatternResult(_FeatureVerifyRadialPatternResultRequired
     diagnostics: DocumentCreateResultDiagnostics
     stationary_ids: List[str]
     chamfer_id: str
+    chamfer_cut_id: str
 
 
 class _FeatureFullCirclePatternParametersRequired(TypedDict):

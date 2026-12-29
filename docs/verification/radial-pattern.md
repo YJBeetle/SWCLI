@@ -151,7 +151,7 @@ SOLIDWORKS 2025 SP5。首次制样在创建简单孔后的选择校验停止，�
 
 ## 显式指定贯穿孔及其孔口倒角（开发版）
 
-创建和核验均用 `feature list` 取得唯一要重复的贯穿 Cut，用 `feature list --chamfers` 取得该孔的倒角。分别以 `--seed-id` 和 `--chamfer-id` 指定这两个特征。其余贯穿 Cut 必须逐个列为保留孔。
+创建和核验均用 `feature list` 取得要重复的一个或两个贯穿 Cut，用 `feature list --chamfers` 取得该孔的倒角。每个 Cut 用一次 `--seed-id`，倒角单独用 `--chamfer-id`。其余贯穿 Cut 必须逐个列为保留孔。
 
 ```sh
 swcli feature radial-pattern --axis-id "$outer" --seed-id "$cut" --chamfer-id "$bevel" \
@@ -161,7 +161,17 @@ swcli feature radial-pattern --axis-id "$outer" --seed-id "$cut" --chamfer-id "$
 
 SDK 和 MCP 分别通过上述创建与核验入口传入 `seed_ids=[cut]`、`chamfer_id=bevel`、`axis_id=outer`、`geometry_pattern=True`、`total_instances`。保留孔按需传 `stationary_ids`，核验已有阵列另传 `feature_id`。倒角不计作第二个孔，不能与简单孔混用。不得将倒角 ID 放到 `seed_ids` 中。
 
-- 限一个隐藏实例内的单个已保存、干净、单配置圆盘零件，创建要求可写，核验要求只读。圆盘轴平行全局 Z，选择外圆柱面。孔口位于 Z 较高的一端。阵列含种子共 N 个位置，保留孔数 S 不超过 8，完整面数 3 + 2N + S 不超过 64。
+如果原保留孔也要重复，改为传两个种子，并明确指定倒角属于哪个 Cut。单个 Cut 沿用上面的参数，不传 `--chamfer-cut-id`。
+
+```sh
+swcli feature radial-pattern --axis-id "$outer" --seed-id "$plain" --seed-id "$cut" \
+  --chamfer-id "$bevel" --chamfer-cut-id "$cut" --total-instances 7 --geometry-pattern on \
+  --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
+```
+
+SDK 和 MCP 在创建与核验时都传 `seed_ids=[plain, cut]`、`chamfer_id=bevel`、`chamfer_cut_id=cut`。交换两个切除的输入顺序不改变倒角归属。第二个孔组仍须是全深圆柱孔。预测时同时检查两组所有位置，防止扩大的孔口碰到另一组孔。例中应有 14 个孔、7 个锥面。回执顶层 `chamfer_cut_id` 和 `verification.chamfer.cut_id` 必须一致。双 Cut 路径当前为离线验证范围。
+
+- 限一个隐藏实例内的单个已保存、干净、单配置圆盘零件，创建要求可写，核验要求只读。圆盘轴平行全局 Z，选择外圆柱面。孔口位于 Z 较高的一端。阵列含种子共 N 个位置，保留孔数 S 不超过 8，一个 Cut 时完整面数为 3 + 2N + S，两个 Cut 时为 3 + 3N + S，总面数不超过 64。
 - 创建前倒角必须是末项，核验时唯一圆周阵列必须是末项。原生倒角须为距离–距离模式，`EqualDistance=false`，无切线传播，恰有一条目标边，无面或环目标。临时访问定义，逐侧核实实际距离相等，且原边双向匹配该 Cut 的上端完整圆边。释放后用原持久引用重新核对轴并刷新写前几何。选择访问即使发生在创建前也可能推进更新戳。
 - 按扩大的孔口半径检查间距，拒绝与外壁、其他孔口或保留孔相交、相切的方案。验证全部孔壁、锥面、端面及其完整圆边归属。若原孔半径为 r、单侧倒角距离为 d，每个位置比普通圆柱孔多去除 πd²(r + d/3) mm³。
 - 回执的 `verification.chamfer` 包含倒角和原孔 ID、距离、释放结果及各位置的锥面面积和上端圆心。普通 `holes` 仍给出下端圆心与原始孔半径。创建不自动保存，独立重开需重新登记所有对象。CLI 与 MCP 经过离线测试，SDK 实测见下。

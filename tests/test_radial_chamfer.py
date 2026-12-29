@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 from copy import deepcopy
 import io
+import math
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
@@ -97,6 +98,63 @@ class PublicRim(unittest.TestCase):
         self.t.doc.GetUpdateStamp += 1
 
     def test_create_and_read_contract(self):
+        self.contract()
+
+    def two_cuts(self, reverse=False):
+        t = self.t
+        t.values.pop("stationary_ids")
+        t.values.update(chamfer_cut_id="f-000002", seed_ids=["f-000003", "f-000002"])
+        if reverse:
+            t.values["seed_ids"].reverse()
+        t.data.GetPatternFeatureCount = 3
+        t.data.PatternFeatureArray = [t.seeds[0], self.bevel, t.seeds[1]]
+        disk = self.disks[7]
+        for i in range(1, 7):
+            a = i*math.tau/7
+            x, y = 2+11*math.cos(a)-3*math.sin(a), 1+11*math.sin(a)+3*math.cos(a)
+            edges = [test_rim_pattern_probe.circle(x, y, z, 1) for z in (0, 6)]
+            for cap, row, edge in zip(disk.handles[-2:], disk.rows[-2:], edges):
+                cap.face.GetEdges.append(edge)
+                cap.face.GetEdgeCount += 1
+                row["area_mm2"] -= math.pi
+            disk.handles.insert(-2, NS(face=NS(GetEdges=edges, GetEdgeCount=2), body=t.body))
+            row = deepcopy(disk.rows[1])
+            row["surface_geometry"]["cylinder"]["axis_point_mm"] = [x, y, 0]
+            disk.rows.insert(-2, row)
+            disk.volume -= 6*math.pi
+
+    def test_two_cuts_read_and_create(self):
+        self.two_cuts()
+        self.contract()
+
+    def test_order_independent_owner(self):
+        self.two_cuts(reverse=True)
+        self.contract()
+
+    def test_wrong_chamfer_owner_never_writes(self):
+        self.two_cuts()
+        self.t.values["chamfer_cut_id"] = "f-000003"
+        result = self.t.invoke()
+        self.assertFalse(result["ok"])
+        self.settings.AccessSelections.assert_not_called()
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def test_plain_copy_missing_after_create(self):
+        self.two_cuts()
+        self.disks[7].rows.pop(-3)
+        result = self.t.invoke()
+        self.assertIn("face count", result["error"]["message"])
+        self.t.manager.CreateFeature.assert_called_once()
+
+    def test_mouth_intersection_with_plain_copy(self):
+        proof = dict(axis_mm=[0, 0, 0], disk_mm=[0, 0, 0], normal=[0, 0, 1], radius_mm=30, depth_mm=6,
+                     seeds=[dict(center_mm=[-10, 0, 0], radius_mm=1),
+                            dict(center_mm=[12.1, 0, 0], radius_mm=1)], total_instances=2)
+        self.assertEqual(len(radial.plan(proof)), 4)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            radial.cone_plan(proof, .5, 1)
+
+    def contract(self):
         t = self.t
         for operation in radial.OPERATIONS:
             if operation == radial.VERIFY:
@@ -109,7 +167,8 @@ class PublicRim(unittest.TestCase):
             self.assertTrue(result["ok"], result.get("error"))
             self.assertEqual(result["verification"]["chamfer"]["distance_mm"], .5)
             self.assertEqual(len(result["verification"]["chamfer"]["cones"]), 7)
-            self.assertEqual(len(result["verification"]["holes"]), 7)
+            self.assertEqual(len(result["verification"]["holes"]), 7*len(t.values["seed_ids"]))
+            self.assertEqual(result["verification"]["chamfer"]["cut_id"], "f-000002")
             request, reply = test_radial_pattern.example(operation)
             request["parameters"] = t.values
             original = reply["result"]
@@ -207,29 +266,41 @@ class PublicRim(unittest.TestCase):
 class Routes(unittest.TestCase):
     def test_contracts(self):
         for operation in radial.OPERATIONS:
-            args = ["--request-id", REQUEST_ID, "feature", operation.split(".")[1]]
-            params = deepcopy(PARAMS)
-            if operation == radial.VERIFY:
-                params["feature_id"] = "f-000004"
-                args.append(params["feature_id"])
-            for bad in (dict(geometry_pattern=False), dict(seed_ids=["f-000001", "f-000002"]),
-                        dict(simple_hole_id="f-000002"), dict(chamfer_id="f-000003"),
-                        dict(axis_id="f-000007"), dict(total_instances=31)):
+            for multi in (False, True):
+                self.route(operation, multi)
+
+    def route(self, operation, multi):
+        args = ["--request-id", REQUEST_ID, "feature", operation.split(".")[1]]
+        params = deepcopy(PARAMS)
+        if multi:
+            params.pop("stationary_ids")
+            params.update(seed_ids=["f-000002", "f-000003"], chamfer_cut_id="f-000002")
+            for bad in (dict(chamfer_cut_id="f-000004"), dict(seed_ids=["f-000002"]), dict(total_instances=21)):
                 with self.assertRaises(ValueError):
                     validate_operation_request(operation, dict(params, **bad), **CONTEXT)
-            args += ["--axis-id", params["axis_id"], "--seed-id", "f-000002", "--stationary-id", "f-000003",
-                     "--chamfer-id", params["chamfer_id"], "--geometry-pattern", "on", "--total-instances", "7",
-                     "--document", CONTEXT["document_id"], "--if-update-stamp", "12",
-                     "--lease", CONTEXT["lease_id"], "--json"]
-            for route in ("cli", "sdk.client", "mcp"):
-                with patch("swcli."+route+".call_daemon", side_effect=stale_reply) as wire:
-                    if route == "cli":
-                        with redirect_stdout(io.StringIO()):
-                            self.assertEqual(cli.main(args), 1)
-                    elif route == "mcp":
-                        DaemonBridge().call("execute", dict(operation=operation, parameters=params,
-                                                           request_id=REQUEST_ID, **CONTEXT))
-                    else:
-                        Client().execute(operation, params, request_id=REQUEST_ID, **CONTEXT)
-                    wire.assert_called_once()
-                    self.assertEqual(wire.call_args.args, (operation, params))
+            args += ["--chamfer-cut-id", "f-000002"]
+        if operation == radial.VERIFY:
+            params["feature_id"] = "f-000004"
+            args.append(params["feature_id"])
+        for bad in (dict(geometry_pattern=False), dict(seed_ids=["f-000001", "f-000003"]),
+                    dict(simple_hole_id="f-000002"), dict(chamfer_id="f-000003"),
+                    dict(axis_id="f-000007"), dict(total_instances=31)):
+            with self.assertRaises(ValueError):
+                validate_operation_request(operation, dict(params, **bad), **CONTEXT)
+        args += ["--axis-id", params["axis_id"], "--seed-id", "f-000002",
+                 "--seed-id" if multi else "--stationary-id", "f-000003",
+                 "--chamfer-id", params["chamfer_id"], "--geometry-pattern", "on", "--total-instances", "7",
+                 "--document", CONTEXT["document_id"], "--if-update-stamp", "12",
+                 "--lease", CONTEXT["lease_id"], "--json"]
+        for route in ("cli", "sdk.client", "mcp"):
+            with patch("swcli."+route+".call_daemon", side_effect=stale_reply) as wire:
+                if route == "cli":
+                    with redirect_stdout(io.StringIO()):
+                        self.assertEqual(cli.main(args), 1)
+                elif route == "mcp":
+                    DaemonBridge().call("execute", dict(operation=operation, parameters=params,
+                                                       request_id=REQUEST_ID, **CONTEXT))
+                else:
+                    Client().execute(operation, params, request_id=REQUEST_ID, **CONTEXT)
+                wire.assert_called_once()
+                self.assertEqual(wire.call_args.args, (operation, params))

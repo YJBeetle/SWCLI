@@ -11,13 +11,14 @@ PARAMETERS = {
     "geometry_pattern": {"type": "boolean"},
     "total_instances": {"type": "integer", "minimum": 2, "maximum": 60},
 }
-OPTIONS = {"stationary_ids": PARAMETERS["seed_ids"], "chamfer_id": FEATURE}
+OPTIONS = {"stationary_ids": PARAMETERS["seed_ids"], "chamfer_id": FEATURE, "chamfer_cut_id": FEATURE}
 DESCRIPTION = ("Full turn on one cylindrical disk. Axis is a registered RefAxis parallel to the holes "
                "or the outer cylindrical face. Supply 1–8 distinct through-all Cut seeds, 2–60 "
                "instances including seeds. Explicitly list up to 8 other through-all Cuts in stationary_ids "
                "to keep their holes fixed. Account for every Cut; maximum 60 holes including fixed holes. "
                "Explicit geometry pattern switch. To repeat one Cut with its upper rim chamfer, supply "
-               "the Cut in seed_ids and a separate chamfer_id. Requires a saved clean Z disk alone "
+               "the Cut in seed_ids and a separate chamfer_id. For two Cuts, also name the one "
+               "owning the rim via chamfer_cut_id. Requires a saved clean Z disk alone "
                "in a hidden session, outer cylinder, geometry pattern on and at most 64 faces. "
                "Open writable for creation or read-only for verification. ")
 DESCRIPTIONS = {
@@ -83,12 +84,15 @@ def check_request(values):
     keys = [values["axis_id"], *seeds, *fixed]
     if "feature_id" in values:
         keys.append(values["feature_id"])
+    if "chamfer_cut_id" in values:
+        require("chamfer_id" in values and len(seeds) == 2 and values["chamfer_cut_id"] in seeds,
+                "chamfer_cut_id must identify one of two Cut seeds with a chamfer")
     if "chamfer_id" in values:
         keys.append(values["chamfer_id"])
-        require(len(seeds) == 1 and "simple_hole_id" not in values
+        require(len(seeds) == (2 if "chamfer_cut_id" in values else 1) and "simple_hole_id" not in values
                 and type(values["axis_id"]) is str and values["axis_id"].startswith("e-")
-                and values["geometry_pattern"] is True and 3+2*n+len(fixed) <= 64,
-                "chamfer requires one Cut, outer cylinder, geometry on and at most 64 faces")
+                and values["geometry_pattern"] is True and 3+(len(seeds)+1)*n+len(fixed) <= 64,
+                "chamfer requires one Cut or an explicit parent among two, outer cylinder, geometry on and at most 64 faces")
     require(all(type(k) is str for k in keys) and len(set(keys)) == len(keys) and type(values["geometry_pattern"]) is bool,
             "distinct axis, seeds, stationary cuts and pattern and boolean geometry_pattern required")
     if "simple_hole_id" in values:
@@ -166,17 +170,21 @@ def compare(actual, expected):
     require(not rest, "unexpected holes")
 
 
-def cone_plan(proof, distance):
+def cone_plan(proof, distance, index=0):
     """Check full-size mouths against each other, retained holes and the rim."""
-    seed, = proof["seeds"]
+    seed = proof["seeds"][index]
     require(math.isfinite(distance) and 1e-5 < distance < proof["depth_mm"]-1e-5
             and math.dist(proof["normal"], [0, 0, 1]) < 1e-8
             and math.dist(proof["disk_mm"], proof["axis_mm"]) < 1e-6, "invalid chamfer disk")
     radius = seed["radius_mm"]
-    mouth = dict(seed, radius_mm=radius+distance)
+    mouths = proof["seeds"].copy()
+    mouths[index] = dict(seed, radius_mm=radius+distance)
+    count = proof["total_instances"]
+    # Rotate both groups together so enlarged rims cannot intersect plain copies.
+    planned = plan(dict(proof, seeds=mouths))[index*count:(index+1)*count]
     surface = math.pi*(2*radius+distance)*math.sqrt(2)*distance
     return [dict(center_mm=[*hole["center_mm"][:2], hole["center_mm"][2]+proof["depth_mm"]],
-                 area_mm2=surface) for hole in plan(dict(proof, seeds=[mouth]))]
+                 area_mm2=surface) for hole in planned]
 
 
 def volume(proof, holes):
@@ -184,7 +192,8 @@ def volume(proof, holes):
     if "chamfer" in proof:
         d = proof["chamfer"]["distance_mm"]
         # Difference between the outer frustum and its through cylinder.
-        value -= math.pi*d*d*(proof["seeds"][0]["radius_mm"]+d/3)*len(holes)
+        seed = proof["seeds"][proof["seed_ids"].index(proof["chamfer"]["cut_id"])]
+        value -= math.pi*d*d*(seed["radius_mm"]+d/3)*(len(holes)//len(proof["seeds"]))
     return value
 
 
@@ -228,10 +237,10 @@ def validate_result(name, result):
     require(("chamfer" in proof) == ("chamfer_id" in result), "missing or unsolicited chamfer proof")
     if "chamfer" in proof:
         bevel = proof["chamfer"]
-        require(bevel["feature_id"] == result["chamfer_id"] and bevel["cut_id"] == result["seed_ids"][0]
+        require(bevel["feature_id"] == result["chamfer_id"] and bevel["cut_id"] == result.get("chamfer_cut_id", result["seed_ids"][0])
                 and result["document"]["path"] and result["document"]["modified"] is creating,
                 "chamfer does not bind the explicit seed pair")
-        expected = cone_plan(proof, bevel["distance_mm"])
+        expected = cone_plan(proof, bevel["distance_mm"], result["seed_ids"].index(bevel["cut_id"]))
         require(len(expected) == len(bevel["cones"]) and all(
             math.dist(a["center_mm"], b["center_mm"]) <= 1e-5 and abs(a["area_mm2"]-b["area_mm2"]) <= 1e-4
             for a, b in zip(expected, bevel["cones"])), "wrong chamfer cone geometry")
@@ -255,6 +264,7 @@ def validate_reply(name, response, request):
     validate_operation_result(name, result)
     require(result["ok"] is response["success"] and result["session_id"] == request["session_id"]
             and ("stationary_ids" in result) == ("stationary_ids" in request["parameters"])
+            and ("chamfer_cut_id" in result) == ("chamfer_cut_id" in request["parameters"])
             and ("chamfer_id" in result) == ("chamfer_id" in request["parameters"])
             and ("simple_hole_id" in result) == ("simple_hole_id" in request["parameters"])
             and all(result[k] == v for k, v in request["parameters"].items()), "wrong pattern reply")

@@ -328,11 +328,15 @@ def _run(ctx, values, result):
         reference = capture_verified_reference(app, extension, axis)
     axis_feature = axis if binding is None else None
     hole = bevel = None
-    if "chamfer_id" in values:
+    if "chamfer_id" in values or "chamfer_cut_id" in values:
         from . import windows_radial_chamfer as rim
+        from ..radial_pattern import check_request
+
+        check_request(values)
+        owner = values["seed_ids"].index(values.get("chamfer_cut_id", values["seed_ids"][0]))
 
         mixed_path = get(doc, "GetPathName")
-        require(len(seeds) == 1 and binding is not None and values["geometry_pattern"] is True
+        require(binding is not None and values["geometry_pattern"] is True
                 and "simple_hole_id" not in values and read_only is (not create) and not initial["modified"]
                 and type(mixed_path) is str and mixed_path.strip(), "unsupported rim pattern context")
         bevel = registry.resolve_feature(entry, values["chamfer_id"])
@@ -357,7 +361,7 @@ def _run(ctx, values, result):
 
     def observe(face, measured, *, complete, original=False):
         if bevel is not None:
-            return rim.disk(app, doc, values, seeds[0], stationary, bevel, face, binding, measured,
+            return rim.disk(app, doc, values, seeds, owner, stationary, bevel, face, binding, measured,
                             complete=complete, original=original)
         return _disk(app, doc, values, seeds, stationary, face, binding, measured,
                      complete=complete, original=original)
@@ -368,7 +372,7 @@ def _run(ctx, values, result):
     before = observe(axis, result["before_volume_mm3"], complete=not create, original=True)
     if create and mixed_path is not None:
         if bevel is not None:
-            stable = rim.definition(app, doc, bevel, seeds[0], before, result, guard, initial)
+            stable = rim.definition(app, doc, bevel, seeds[owner], before, result, guard, initial)
         else:
             stable, previous = _hole_scope(app, doc, hole, 2*before["seeds"][index]["radius_mm"],
                                            guard, initial, result)
@@ -404,7 +408,7 @@ def _run(ctx, values, result):
                                         guard, current, result)
         require(not create or evidence == previous, "simple hole definition changed during creation")
     elif bevel is not None and not create:
-        current = rim.definition(app, doc, bevel, seeds[0], before, result, guard, current)
+        current = rim.definition(app, doc, bevel, seeds[owner], before, result, guard, current)
     result["diagnostics"] = _healthy(doc)
     _sources(app, doc, sources, axis_feature, feature, hole=hole)
     resolved = resolve_verified_reference(extension, reference)

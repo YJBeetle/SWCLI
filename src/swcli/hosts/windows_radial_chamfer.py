@@ -1,4 +1,4 @@
-"""One through Cut and its dependent equal-distance upper rim as two pattern seeds."""
+"""One or two through Cuts and one dependent equal-distance upper rim."""
 import math
 
 from ..radial_pattern import PARAMETERS, area, compare, cone_plan, plan, require, volume
@@ -52,20 +52,20 @@ def _check_feature(app, doc, bevel, complete):
                                        "has_design_table", "view_only")), "protected chamfer")
 
 
-def disk(app, doc, values, cut, fixed, bevel, axis, binding, measured, *, complete, original):
+def disk(app, doc, values, cuts, owner, fixed, bevel, axis, binding, measured, *, complete, original):
     _check_feature(app, doc, bevel, complete)
     observed, handles = observe_part_faces_with_handles(app, doc)
     require(observed["ok"], str(observed.get("error", "incomplete faces")))
     rows = observed["faces"]
     n = values["total_instances"] if complete else 1
-    require(len(rows) == len(handles) == 3+2*n+len(fixed), "unexpected chamfer face count")
+    require(len(rows) == len(handles) == 3+(len(cuts)+1)*n+len(fixed), "unexpected chamfer face count")
     ends, walls, cones = [], [], []
     for row, handle in zip(rows, handles):
         kind = row["surface_kind"]
         require(kind in ("plane", "cylinder", "cone"), "unsupported chamfer face")
         group = {"plane": ends, "cylinder": walls, "cone": cones}[kind]
         group.append((row["surface_geometry"][kind], handle, row["area_mm2"]))
-    require(len(ends) == 2 and len(walls) == 1+n+len(fixed) and len(cones) == n,
+    require(len(ends) == 2 and len(walls) == 1+len(cuts)*n+len(fixed) and len(cones) == n,
             "expected a cone per patterned bore")
     ends.sort(key=lambda item: item[0]["point_mm"][2])
     lo, hi = (e[0]["point_mm"][2] for e in ends)
@@ -77,19 +77,26 @@ def disk(app, doc, values, cut, fixed, bevel, axis, binding, measured, *, comple
     _match(app, handle.face, axis, "outer cylinder")
     if original:
         _match(app, handle.body, binding.body, "registered body")
-    indices = [_unique(app, _owned(f), [h.face for _, h, _ in walls[1:]])+1 for f in [cut, *fixed]]
+    indices = [_unique(app, _owned(f), [h.face for _, h, _ in walls[1:]])+1 for f in [*cuts, *fixed]]
     require(len(set(indices)) == len(indices), "duplicate cut wall")
-    seed_index = indices[0]
+    moving, retained = indices[:len(cuts)], indices[len(cuts):]
     seed_cone = _unique(app, _owned(bevel), [h.face for _, h, _ in cones])
     holes = [dict(center_mm=[*c["axis_point_mm"][:2], lo], radius_mm=c["radius_mm"]) for c, _, _ in walls]
     center = holes[0]["center_mm"]
-    mobile = [i for i in range(1, len(walls)) if i not in indices[1:]]
+    mobile = [i for i in range(1, len(walls)) if i not in retained]
     proof = dict(axis_mm=center, disk_mm=center, normal=list(_Z), depth_mm=depth, radius_mm=outer["radius_mm"],
-                 seeds=[holes[seed_index]], holes=[holes[i] for i in mobile], **{k: values[k] for k in PARAMETERS})
+                 seeds=[holes[i] for i in moving], holes=[holes[i] for i in mobile], **{k: values[k] for k in PARAMETERS})
     if fixed:
-        proof.update(stationary_ids=values["stationary_ids"], stationary_holes=[holes[i] for i in indices[1:]])
+        proof.update(stationary_ids=values["stationary_ids"], stationary_holes=[holes[i] for i in retained])
     expected = plan(proof)
     compare(proof["holes"], expected if complete else proof["seeds"])
+    # Bind the full group to its named seed, even if the two bores have equal radii.
+    start = values["total_instances"]*owner
+    beveled = set()
+    for hole in expected[start:start+n]:
+        k, = [k for k in mobile if math.dist(holes[k]["center_mm"], hole["center_mm"]) < 1e-5]
+        beveled.add(k)
+    require(len(beveled) == n and moving[owner] in beveled, "ambiguous chamfer group")
     low, high = [], []
     # The intact bore wall stops below the top by the setback distance.
     distance = None
@@ -100,14 +107,14 @@ def disk(app, doc, values, cut, fixed, bevel, axis, binding, measured, *, comple
         (bottom, a), (top, b) = sorted([(_edge(e), e) for e in edges], key=lambda x: x[0]["center_mm"][2])
         _boundary(app, h.face, [a, b])
         _rim(bottom, p, r)
-        if i in mobile and distance is None:
+        if i in beveled and distance is None:
             distance = hi-top["center_mm"][2]
-        setback = distance if i in mobile else 0.
+        setback = distance if i in beveled else 0.
         _rim(top, [*p[:2], hi-setback], r)
         require(abs(actual-math.tau*r*(depth-setback)) < 1e-4, "incomplete bore wall")
         low.append(a)
         high.append(b)
-    predicted = cone_plan(proof, distance)
+    predicted = cone_plan(proof, distance, owner)
     remaining = set(range(n))
     evidence = []
     for i, item in enumerate(predicted[:n]):
@@ -118,7 +125,7 @@ def disk(app, doc, values, cut, fixed, bevel, axis, binding, measured, *, comple
         require((i != 0 or j == seed_cone) and _parallel(cone["axis_direction"], _Z)
                 and abs(abs(cone["half_angle_rad"])-math.pi/4) < 1e-8
                 and abs(actual-item["area_mm2"]) < 1e-4, "wrong chamfer cone or seed ownership")
-        k, = [k for k in mobile if math.dist(holes[k]["center_mm"][:2], p[:2]) < 1e-6]
+        k, = [k for k in beveled if math.dist(holes[k]["center_mm"][:2], p[:2]) < 1e-6]
         edges = _members(h.face, "GetEdges", "GetEdgeCount", 2)
         rim = edges[1-_unique(app, high[k], edges)]
         _boundary(app, h.face, [high[k], rim])
@@ -128,8 +135,9 @@ def disk(app, doc, values, cut, fixed, bevel, axis, binding, measured, *, comple
         evidence.append(dict(center_mm=circle["center_mm"], area_mm2=actual))
     _boundary(app, ends[0][1].face, low)
     _boundary(app, ends[1][1].face, high)
-    top_holes = [dict(h, radius_mm=h["radius_mm"]+distance) for h in proof["holes"]]
-    proof["chamfer"] = dict(feature_id=values["chamfer_id"], cut_id=values["seed_ids"][0],
+    top_holes = [dict(holes[k], radius_mm=holes[k]["radius_mm"]+distance) if k in beveled else holes[k]
+                 for k in mobile]
+    proof["chamfer"] = dict(feature_id=values["chamfer_id"], cut_id=values["seed_ids"][owner],
                             distance_mm=distance, cones=evidence)
     require(abs(ends[0][2]-area(proof, proof["holes"])) < 1e-4
             and abs(ends[1][2]-area(proof, top_holes)) < 1e-4
@@ -161,7 +169,7 @@ def definition(app, doc, bevel, cut, proof, result, guard, current):
         targets = get(data, "Edges")
         require(isinstance(targets, (tuple, list)) and len(targets) == 1, "expected one target edge")
         target = targets[0]
-        seed, = proof["seeds"]
+        seed = proof["seeds"][proof["seed_ids"].index(proof["chamfer"]["cut_id"])]
         _rim(_edge(target), [*seed["center_mm"][:2], seed["center_mm"][2]+proof["depth_mm"]], seed["radius_mm"])
         _unique(app, target, _members(_owned(cut), "GetEdges", "GetEdgeCount", 2))
     finally:
