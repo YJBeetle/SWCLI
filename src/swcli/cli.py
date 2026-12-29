@@ -1523,6 +1523,8 @@ def build_parser() -> argparse.ArgumentParser:
         radial = feature_commands.add_parser(name.split(".")[1], help=description, description=description)
         if name == radial_pattern.VERIFY:
             radial.add_argument("feature_id", help="registered circular pattern")
+        else:
+            radial.add_argument("--simple-hole-id", help="explicitly identify the one SketchHole among --seed-id values")
         radial.add_argument("--axis-id", required=True, help="RefAxis feature or outer cylinder face")
         radial.add_argument("--seed-id", action="append", dest="seed_ids", required=True)
         radial.add_argument("--stationary-id", action="append", dest="stationary_ids",
@@ -2964,6 +2966,8 @@ def _typed_operation(
             params["stationary_ids"] = args.stationary_ids
         if args.feature_command == "verify-radial-pattern":
             params["feature_id"] = args.feature_id
+        elif args.simple_hole_id is not None:
+            params["simple_hole_id"] = args.simple_hole_id
         return ("feature." + args.feature_command, params, args.as_json,
                 args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "full-circle-pattern":

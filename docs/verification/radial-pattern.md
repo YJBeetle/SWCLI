@@ -89,9 +89,25 @@ Windows SOLIDWORKS 2025 SP5，`47796910`。用外圆柱面定轴，开启几何�
 
 写入和读回均正常退出，保存件 SHA-256 为 `7b80cb8c7fcd90bdc3d1aa32ab5108c92982bee3f9d7706a7b32b809521f0e96`。归档分别为 `fc559f52cc2ba027c6b261d4d04bd97ee421cfc868d4c5226bc550970e16a5ac` 和 `49566e17936ff9af26eb73cd98dd963888325a65c8f2fffd5ace5817e72f55b0`。本次没有验证放样、圆角和移动面混合种子，也没有验证参数方程驱动。
 
+## 显式创建混合阵列（开发版）
+
+在单独打开一个已保存、干净且可写的单配置圆盘零件的隐藏实例中，先用 `feature list --simple-holes` 找到唯一原生简单孔。将其与 1–7 个单向贯穿 Cut 一起传给 `--seed-id`，再用 `--simple-hole-id` 明确指出其中的简单孔。必须用外圆柱面定轴、开启几何体阵列，不能指定保留孔。普通创建省略新参数，仍只接受贯穿 Cut。
+
+```sh
+swcli feature radial-pattern --axis-id "$outer" --seed-id "$cut1" --seed-id "$cut2" \
+  --seed-id "$hole" --simple-hole-id "$hole" --geometry-pattern on --total-instances 7 \
+  --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
+```
+
+SDK 和 MCP 传入 `seed_ids=[cut1, cut2, hole]`、`simple_hole_id=hole`。成功时回执顶层回显 `simple_hole_id`，`verification.simple_hole` 记录同一特征 ID、实测直径、唯一作用实体数量和释放状态。重开核验沿用原有接口，所有种子放入 `seed_ids`，不传创建专用的 `simple_hole_id`。
+
+创建前先核对全部种子、孔壁、孔位及预测几何，再通过选择访问核对简单孔的显式单实体作用范围。释放可能使面 ID 失效，因此用原持久引用重新解析外圆柱面，复核完整几何、租约、更新戳和选择状态后才调用一次创建。创建与强制重建后必须在写前访问所返回的戳基础上再次推进。读回阵列定义后再次访问孔作用范围，要求两次孔定义一致，所有孔位和体积通过验证。
+
+写前访问失败也可能返回 `mutation.selection_access_attempted=true`、`may_have_changed=true` 且 `attempted=false`。这时未调用阵列创建，仍需重新观察文档。操作不自动保存或重试。此入口已做离线验证，下方历史私有创建及公开只读证据不计为公开创建实测。
+
 ## 混合特征种子私有试验
 
-`scripts/ci/probe_mixed_pattern.py` 的 `run(app, mode, path, record)` 仅供独占受监督的 Windows 33.5.0 隐藏实例验证原生行为。公开创建仍要求每个种子都是贯穿 Cut，不接受 SketchHole。调用方须在每个阶段使用全新进程及新目录，先验证来源、文件摘要和副本隔离。不得传入用户模型。脚本不负责启动宿主或重试。
+`scripts/ci/probe_mixed_pattern.py` 的 `run(app, mode, path, record)` 仅供独占受监督的 Windows 33.5.0 隐藏实例验证原生行为。该轮私有试验时，公开创建只接受贯穿 Cut。调用方须在每个阶段使用全新进程及新目录，先验证来源、文件摘要和副本隔离。不得传入用户模型。脚本不负责启动宿主或重试。
 
 1. 制样方在批次 151 的双切除圆盘副本上另建一个原生 SketchHole。圆盘中心 (2, 1, 0) mm，厚度 6 mm，半径 30 mm。保留原有两个贯穿切除，新增孔中心 (7, −4, 0) mm、直径 6 mm、贯穿全部，作用范围须能核对到唯一实体。
 2. `write` 打开制样文件的可写副本，验证三项输入和面归属。选外圆柱面和三个特征，仅尝试一次整周阵列，含种子共 7 个位置，几何体阵列开启。强制重建后读取定义、释放选择，再核对单孔作用范围、三种子、轴及完整几何。仅当全部通过才在该副本原位 Save3。
@@ -109,7 +125,7 @@ Windows SOLIDWORKS 2025 SP5，`47796910`。用外圆柱面定轴，开启几何�
 2. 持有效文档租约和当前更新戳，传入阵列 ID、`--axis-id`、全部 `--seed-id`（包括简单孔）、`--geometry-pattern on` 和 `--total-instances`。SDK 参数为 `feature_id`、`axis_id`、`seed_ids`、`geometry_pattern=True` 和 `total_instances`。
 3. 成功时 `verification.simple_hole` 给出 `feature_id`、`diameter_mm`、`scope_body_count=1` 与 `released=true`。直径须与该种子对应的圆柱面一致。作用范围要求显式指定唯一实体，访问前后被动计数 −1，访问中计数 1 并双向匹配实体身份。自动范围、未能释放选择访问或几何不符均拒绝。
 
-核验不创建、不重建、不保存。阵列定义和孔定义都要临时访问选择，可能推进更新戳并使旧实体 ID 失效。按返回戳重新枚举实体。公开创建仍只接受贯穿 Cut。现有简单孔专用操作仍按原 6 mm 合同核验。
+核验不创建、不重建、不保存。阵列定义和孔定义都要临时访问选择，可能推进更新戳并使旧实体 ID 失效。按返回戳重新枚举实体。现有简单孔专用操作仍按原 6 mm 合同核验。
 
 ### 混合种子实测
 
