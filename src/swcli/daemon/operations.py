@@ -1873,6 +1873,12 @@ def entity_closest_points(context: OperationContext, values: Dict[str, Any]) -> 
 
 
 @_register_handler
+def entity_face_trace(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .face_trace import face_trace_operation
+    return face_trace_operation(context, values, with_document=_with_document)
+
+
+@_register_handler
 def entity_edge_page(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from secrets import token_hex
     from ..hosts.windows_edge_page import observe

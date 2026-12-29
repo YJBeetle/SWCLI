@@ -1511,6 +1511,15 @@ class EntityOperations:
         return cast("Response[models.EntityReferenceCompareResult]", self._client._execute('entity.reference-compare', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
+    def face_trace(self, *, witness_mm: List[List[float]], reference: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntityFaceTraceResult]:
+        """entity.face-trace; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['witness_mm'] = witness_mm
+        if reference is not UNSET:
+            parameters['reference'] = reference
+        return cast("Response[models.EntityFaceTraceResult]", self._client._execute('entity.face-trace', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
     def edge_page(self, *, page_size: Union[int, Unset] = UNSET, cursor: Union[str, Unset] = UNSET, face_id: Union[str, Unset] = UNSET, short_edge_mm: Union[float, Unset] = UNSET, small_face_mm2: Union[float, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntityEdgePageResult]:
         """entity.edge-page; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

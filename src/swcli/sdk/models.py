@@ -9214,6 +9214,32 @@ class SketchCircleOnFaceResult(_SketchCircleOnFaceResultRequired, total=False):
     update_stamp: int
 
 
+class _EntityFaceTraceParametersRequired(TypedDict):
+    witness_mm: List[List[float]]
+
+
+class EntityFaceTraceParameters(_EntityFaceTraceParametersRequired, total=False):
+    reference: str
+
+
+class _EntityFaceTraceResultRequired(TypedDict):
+    ok: bool
+    action: Literal['entity.face-trace']
+
+
+class EntityFaceTraceResult(_EntityFaceTraceResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    observation: FeatureListResultObservation
+    reference: str
+    relation: Literal['capture', 'split', 'merge']
+    face_indices: List[int]
+    native_status: List[int]
+    native_matches: List[int]
+
+
 class EntityEdgePageParameters(TypedDict, total=False):
     page_size: int
     cursor: str

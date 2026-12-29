@@ -1,0 +1,89 @@
+"""Read-only, document-bound witness face trace. No native handle leaves the worker."""
+
+from ..face_trace import decode, encode, prove
+from ..hosts.windows import _com_value, _error
+from ..hosts.windows_entity_observation import _identical
+from ..hosts.windows_entity_references import capture_verified_reference, resolve_verified_reference
+from ..hosts.windows_face_lineage import trace_face_references
+from ..hosts.windows_feature_inspection import _same, _state
+from ..hosts.windows_multibody_references import scoped_path
+from ..hosts.windows_trace_rectangles import observe_rectangles
+from ..topology_references import _b64, _unb64
+
+
+def _mode(document):
+    return (_com_value(document, "IsOpenedReadOnly") is True
+            and _com_value(document, "IsOpenedViewOnly") is False)
+
+
+def _trace(app, document, values, scope, stamp):
+    previous = decode(values["reference"]) if "reference" in values else None
+    if previous is not None and any(previous[key] != value for key, value in scope.items()):
+        raise ValueError("face trace path, configuration or witnesses differ")
+    extension = _com_value(document, "Extension")
+    original = (resolve_verified_reference(extension, _unb64(previous["body"]))
+                if previous is not None else None)
+    body, plane, bounds, faces, indices = observe_rectangles(app, document, scope["witness_mm"])
+    if previous is not None:
+        pair = _identical(app, original, body), _identical(app, body, original)
+        if pair != (True, True):
+            raise ValueError("face trace body identity differs")
+
+    def capture(entity):
+        return _b64(capture_verified_reference(app, extension, entity))
+
+    current = dict(scope, stamp=stamp, body=capture(body), faces=[capture(face) for face in faces],
+                   bounds=[list(rect) for rect in bounds], plane=list(plane), indices=list(indices))
+    relation, old, new = prove(previous, current)
+    links = trace_face_references(app, extension, old, new) if previous is not None else []
+    return dict(reference=encode(current), relation=relation, face_indices=list(indices),
+                native_status=[link["status"] for link in links],
+                native_matches=[-1 if link["match"] is None else link["match"] for link in links])
+
+
+def face_trace_operation(context, values, *, with_document):
+    app, document = context.app, context.entry.document
+    result = dict(ok=False, action=context.operation)
+    before = path = mode = None
+    try:
+        before, edit, foreground = _state(app, document)
+        result["observation"] = dict(before=before, unchanged=False)
+        path = scoped_path(document, before)
+        mode = _mode(document)
+        if not mode or before["modified"]:
+            raise ValueError("face trace requires a clean read-only part outside view-only mode")
+        if before["update_stamp"] != context.expected_update_stamp:
+            raise ValueError("face trace update stamp changed")
+        scope = dict(path=path, configuration=before["configuration"], witness_mm=values["witness_mm"])
+        staged = _trace(app, document, values, scope, before["update_stamp"])
+    except Exception as exc:
+        result["error"] = _error(exc)
+    finally:
+        if before is not None:
+            try:
+                after, edit_after, foreground_after = _state(app, document)
+                unchanged = (before == after and _same(app, edit, edit_after)
+                             and _same(app, foreground, foreground_after)
+                             and _same(app, foreground_after, foreground)
+                             and (path is None or scoped_path(document, after) == path)
+                             and (mode is None or _mode(document) == mode))
+                result["observation"].update(after=after, unchanged=unchanged)
+                if not unchanged:
+                    raise ValueError("face trace document or state changed")
+            except Exception as exc:
+                if "error" in result:
+                    result.setdefault("warnings", []).append({
+                        "code": "face-trace-final-state-check-failed", "message": str(exc)})
+                else:
+                    result["error"] = _error(exc)
+    if "error" not in result:
+        result.update(ok=True, **staged)
+    try:
+        return with_document(result, context.documents, context.entry, session_id=context.session_id)
+    except Exception as exc:
+        if "error" not in result:
+            raise
+        result.setdefault("warnings", []).append({
+            "code": "face-trace-document-description-failed", "message": str(exc)})
+        result["session_id"] = context.session_id
+        return result

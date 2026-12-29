@@ -1710,7 +1710,13 @@ OPERATION_CATALOG[face_circle.OP] = _operation(
                 "part (native Windows SOLIDWORKS 2025 SP5). Model center XYZ and radius in mm. No cut or save.",
 )
 
-from . import edge_page, reference_planes, surface_page
+from . import edge_page, face_trace, reference_planes, surface_page
+OPERATION_CATALOG[face_trace.OP] = _operation(
+    face_trace.OP, face_trace.PARAMETERS, required=face_trace.REQUIRED,
+    document_id="required", expected_update_stamp="required",
+    description="Trace a planar face split or merge at two distinct model-space points on a 0.001 mm grid. Omit reference to capture.",
+)
+
 OPERATION_CATALOG[edge_page.OP] = _operation(
     edge_page.OP, edge_page.PARAMETERS, document_id="required", expected_update_stamp="required",
     description=edge_page.DESCRIPTION,
@@ -2311,6 +2317,12 @@ def validate_operation_request(
                 valid_profile = -300 <= x <= 300 and -300 <= y <= 300 and 0.1 <= radius <= 25
             if not (valid_profile and 0 < px <= 300 and 0 < py <= 300):
                 raise ValueError("derived view profile or sheet placement exceeds supported bounds")
+    if operation == face_trace.OP:
+        if type(document_id) is not str or fullmatch(r"d-[0-9a-hjkmnp-tv-z]{6}", document_id) is None:
+            raise ValueError("face trace requires an explicit document ID")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("face trace requires a nonnegative integer update stamp")
+        face_trace.validate_request(parameters)
     if operation == edge_page.OP:
         edge_page.validate_request(parameters, document_id, expected_update_stamp)
     if operation == surface_page.OP:

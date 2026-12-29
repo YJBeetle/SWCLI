@@ -1261,6 +1261,14 @@ def build_parser() -> argparse.ArgumentParser:
     closest.add_argument("--face-id", action="append", dest="face_ids", help="repeat for live single-solid face IDs")
     closest.add_argument("--tie-details", action="store_true", help="list all nearest faces within 1e-7 mm of the minimum")
     closest.add_argument("--normals", action="store_true", help="include outward normals and signed projections")
+    trace = entity_commands.add_parser("face-trace", help="trace faces at model-space witness points")
+    trace.add_argument("--witness-mm", type=float, nargs=3, metavar=("X", "Y", "Z"), action="append",
+                       required=True, help="model coordinates in mm on a 0.001 mm grid, specify twice for two distinct points")
+    trace_reference = trace.add_mutually_exclusive_group()
+    trace_reference.add_argument("--reference", help="captured face trace reference")
+    trace_reference.add_argument("--reference-file", help="client JSON containing a captured reference")
+    add_document_selector(trace, require_id=True, require_stamp=True)
+    trace.add_argument("--json", action="store_true", dest="as_json")
     edge_page = entity_commands.add_parser(
         "edge-page", help="measure trimmed lengths and adjacent face areas, with optional thresholds")
     edge_page.add_argument("--page-size", type=int, help="edges per page (1-64, default 32)")
@@ -2729,6 +2737,21 @@ def _typed_operation(
             None,
         )
     if args.command == "entity":
+        if args.entity_command == "face-trace":
+            from .face_trace import OP
+            from .operation_schemas import validate_operation_request
+            parameters = {"witness_mm": args.witness_mm}
+            if args.reference is not None or args.reference_file is not None:
+                try:
+                    reference = _reference_argument(args)
+                except OSError as exc:
+                    raise ValueError("cannot read face trace reference file") from exc
+                if not isinstance(reference, str) or not reference:
+                    raise ValueError("expected a nonempty face trace reference")
+                parameters["reference"] = reference
+            validate_operation_request(OP, parameters, document_id=args.document_id,
+                                       expected_update_stamp=args.expected_update_stamp)
+            return OP, parameters, args.as_json, args.document_id, args.expected_update_stamp, None
         if args.entity_command == "edge-page":
             from .edge_page import OP, PARAMETERS
             parameters = {key: getattr(args, key) for key in PARAMETERS if getattr(args, key) is not None}

@@ -1,10 +1,10 @@
-# SWCLI v0.6.1 操作盘点
+# SWCLI 开发版操作盘点
 
-以下统计 v0.6.1 的公开操作。历史统计基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
+以下统计开发版 的公开操作。历史统计基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
 
 ## 先看结论
 
-安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。[v0.6.0](https://github.com/YJBeetle/SWCLI/blob/v0.6.0/docs/operations.zh-CN.md) 新增 24 项。v0.6.1 沿用全部 233 个操作名和 221 个直接 CLI 命令，为打开与诊断新增可选参数。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。[v0.6.0](https://github.com/YJBeetle/SWCLI/blob/v0.6.0/docs/operations.zh-CN.md) 新增 24 项。v0.6.1 沿用全部 233 个操作名和 221 个直接 CLI 命令，为打开与诊断新增可选参数。开发版新增只读 entity.face-trace。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
 
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -13,17 +13,17 @@
 | dimension | 0 | 2 | 4 | 0 | 6 |
 | document | 15 | 28 | 29 | 0 | 72 |
 | drawing | 1 | 17 | 11 | 0 | 29 |
-| entity | 0 | 0 | 13 | 0 | 13 |
+| entity | 0 | 0 | 14 | 0 | 14 |
 | feature | 0 | 42 | 7 | 0 | 49 |
 | part | 0 | 1 | 0 | 0 | 1 |
 | plane | 0 | 3 | 4 | 0 | 7 |
 | sketch | 0 | 20 | 6 | 0 | 26 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 118 | 90 | 0 | 233 |
+| 合计 | 25 | 118 | 91 | 0 | 234 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 233 项。221 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 234 项。222 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -191,6 +191,7 @@
 | `entity.counts` | 只读 | 可可禁 | 当前配置下 1 至 4 个实体、无曲面体，仅读取面数和边数，按默认上限检查数量 | — | [三份零件 SDK 实测](verification/entity-counts.md) |
 | `entity.surface-page` | 只读 | 必必禁 | 每页 1 至 64 个面，按类型筛选，可选小面、批量最近点或面对应的显示网格 | — | [分页最近点](verification/entity-counts.md#分页最近点)和[网格遗漏](verification/surface-tessellation.md) |
 | `entity.surfaces` | 只读 | 可可禁 | 当前配置按实体读取面面积及平面、圆柱面参数，无编辑句柄 | — | 双实体 18 面只读复核 |
+| `entity.face-trace` | 只读 | 必必禁 | 两个模型空间内部点追溯单实体矩形面的分裂或合并，报告原生引用命中 | — | [见证点](verification/entity-counts.md) |
 | `entity.inspect` | 只读 | 可可禁 | 按类型与句柄检查实体 | CLI | — |
 | `entity.list` | 只读 | 可可禁 | 单实体完整枚举面或边，每类最多 64 项，重建后重新发现 | CLI | [面数限制](verification/profile-extrusion.md#只读复核完整面数上限) |
 | `entity.reference-compare` | 只读 | 可可禁 | 比较持久引用和当前实体，开发版大件模式可显式报告新增面边，失败时可诊断数量变化与引用冲突 | — | [增量比对](verification/entity-counts.md#局部新增面边后的引用重定位) |
