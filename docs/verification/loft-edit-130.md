@@ -220,7 +220,7 @@ SOLIDWORKS 2025 SP5，公开 SDK `457387fe`。在三截面、双实体、显式�
 
 ## 显式编辑两个配置
 
-开发候选允许从已有放样切除中保持已有相对顺序增补或移除引导线。以实际名称替换示例字段，CLI 的 `--plan`、SDK 及 MCP 的 `parameters` 接受相同计划。省略 `all_configurations` 仍要求单配置。
+开发候选允许从已有放样切除中保持已有相对顺序增补或移除引导线，也可单独等量替换截面。以实际名称替换示例字段，CLI 的 `--plan`、SDK 及 MCP 的 `parameters` 接受相同计划。省略 `all_configurations` 仍要求单配置。
 
 ```python
 plan = dict(configuration="默认", all_configurations=["默认", "对照"],
@@ -255,3 +255,9 @@ plan = dict(configuration="默认", all_configurations=["默认", "对照"],
 
 - 编辑 vdconfig23701 SHA-256 `a28fcd9631894543be6d22eaa0bf163e68ed628b0bef3f24237a2a1dcde973bf`
 - 重开 vdconfig23711 SHA-256 `9fef2052873727549e6fbdd291d783e7fa817ab07b25363077298426161736bf`
+
+### 双配置等量替换截面
+
+在双配置计划中指定 `intent="replace-profiles"`、`profiles=["截面A", "截面B", "截面C"]` 和 `replacement=["截面A", "备用截面", "截面C"]`。`guides` 填写原生顺序的完整引导线名称。只允许替换，保留的截面必须位于原位置，不能同时增减截面或修改引导线。
+
+新增截面草图必须在两配置中都早于切除且未被消费。新旧截面可共面，因此每个配置分别校验两套截面和同一组引导线的有序交点。提交后重新解析两套草图的持久引用，核对保留截面的交点、两侧实际定义顺序和指定作用范围。原配置只提交一次，另一配置未同步时报告失败，不重试也不保存。CLI、SDK 和 MCP 已有离线回归，旧单配置实测仅作制样参考。

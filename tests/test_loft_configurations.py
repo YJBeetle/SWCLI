@@ -133,6 +133,61 @@ class Configurations(test_loft_edit.LoftEditFixture):
             with self.assertRaises(ValueError):
                 validate_operation_request(OP, dict(self.plan, replacement=list(replacement)), **self.ctx)
 
+    def test_replace_profile_in_both(self):
+        self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
+        self.check_clients()
+
+    def test_profile_receipt_drift(self):
+        self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
+        result = self.edit_owned()
+        self.assertTrue(result["ok"])
+        result["loft_edit"]["intersections_after_mm"][0][0][0] += .01
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, result)
+
+    def test_reject_profile_reordering_or_count_change(self):
+        for names in (["P4", "P5"], ["P3", "P4"], ["P3", "P4", "P5"]):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.plan, intent="replace-profiles", replacement=names), **self.ctx)
+
+    def test_replacement_profile_consumed_on_peer(self):
+        self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
+        manager = self.doc.ConfigurationManager
+        self.profiles[2].GetOwnerFeature = lambda: self.cut if manager.ActiveConfiguration.Name == "Peer" else None
+        result = self.edit_owned()
+        self.assertIn("already consumed", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_old_peer_profile_unresolved_after_commit(self):
+        self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
+
+        def rebuild(top):
+            if self.doc.ConfigurationManager.ActiveConfiguration.Name == "Peer":
+                self.objects[self.profiles[1].reference] = self.profiles[2]
+            return True
+
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.edit_owned()
+        self.assertIn("sketch identity", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_peer_still_references_old_profile(self):
+        self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
+
+        def rebuild(top):
+            if self.doc.ConfigurationManager.ActiveConfiguration.Name == "Peer":
+                self.data.Profiles = self.profiles[:2]
+            return True
+
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.cut.ModifyDefinition.assert_called_once()
+
     def check_clients(self):
         validate_operation_request(OP, self.plan, **self.ctx)
         result = self.edit_owned()
@@ -142,8 +197,9 @@ class Configurations(test_loft_edit.LoftEditFixture):
         self.assertEqual(self.data.ReleaseSelectionAccess.call_count, 4)
         proof = result["loft_edit"]
         self.assertTrue(proof["configuration_restored"])
-        self.assertEqual([c["guides"] for c in proof["configuration_checks"]],
-                         [self.plan["guides"], self.plan["replacement"], self.plan["replacement"]])
+        for field in ("profiles", "guides"):
+            after = self.plan["replacement"] if self.plan["intent"] == "replace-" + field else self.plan[field]
+            self.assertEqual([c[field] for c in proof["configuration_checks"]], [self.plan[field], after, after])
         command = ["document", "edit-loft", "--document", self.ctx["document_id"], "--if-update-stamp", "12",
                    "--lease", self.ctx["lease_id"], "--plan", json.dumps(self.plan)]
         self.assertEqual(_typed_operation(build_parser().parse_args(command)),
@@ -157,7 +213,8 @@ class Configurations(test_loft_edit.LoftEditFixture):
         with patch("swcli.mcp.call_daemon", return_value=reply):
             request = dict(operation=OP, parameters=self.plan, request_id="id", **self.ctx)
             self.assertTrue(DaemonBridge(session_id="writer").call("execute", request)["success"])
-        for change in (dict(rebuilt=False), dict(released=False), dict(configuration="Other"), dict(guides=["H"])):
+        for change in (dict(rebuilt=False), dict(released=False), dict(configuration="Other"),
+                       dict(profiles=["P4", "P3"]), dict(guides=["H"])):
             bad = deepcopy(result)
             bad["loft_edit"]["configuration_checks"][1].update(change)
             with self.assertRaises(OperationResultInvalid):

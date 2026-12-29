@@ -16,8 +16,17 @@ from .windows_parametric import state
 def _all_hits(app, doc, frame, plan, registry, entry, edited):
     # A resize is ordered pure insertion or removal. The longer sequence
     # includes every new or detached sketch as well as the retained ones.
-    names = max(plan["guides"], plan["replacement"], key=len)
-    hits = loft._bind(app, doc, frame, plan["profiles"], names, registry)
+    if plan["intent"] == "replace-profiles":
+        # Old and new profiles can be coplanar. Check each ordered set
+        # independently, sharing the registry so all native identities bind.
+        names = plan["guides"]
+        sets = [plan["profiles"], plan["replacement"]]
+    else:
+        names = max(plan["guides"], plan["replacement"], key=len)
+        sets = [plan["profiles"]]
+    hits = [loft._bind(app, doc, frame, profiles, names, registry) for profiles in sets]
+    if len(sets) == 2:
+        loft_edit.verify_unchanged_sections(*sets, *hits)
     if not edited:
         loft._check_new_sources(plan, frame, registry, entry)
     return names, hits
@@ -70,7 +79,8 @@ def _rebind(app, doc, frame, plan, baseline, edited):
         require(len(a) == len(b) and all(math.isclose(x, y, abs_tol=1e-12, rel_tol=1e-9)
                                          for x, y in zip(a, b)), "configuration control mass changed")
     names, actual = _all_hits(app, doc, frame, plan, registry, entry, edited)
-    loft_edit.verify_retained(names, names, hits, actual)
+    for before, after in zip(hits, actual):
+        loft_edit.verify_retained(names, names, before, after)
     return snapshot, bodies
 
 
@@ -139,7 +149,9 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
         if baseline is None:
             baseline = _initial(app, doc, frame, plan)
         pair = _rebind(app, doc, frame, plan, baseline, edited)
-        check = dict(plan, configuration=active, intent="check", guides=plan["replacement"] if edited else plan["guides"])
+        check = dict(plan, configuration=active, intent="check")
+        if edited:
+            check["profiles"], check["guides"], _ = loft_edit.desired(plan)
         del check["replacement"], check["all_configurations"]
         separate = dict(loft_edit={}, completed=[], cleanup_errors=[])
         try:

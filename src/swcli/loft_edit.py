@@ -49,6 +49,21 @@ def verify_retained(old, new, before, after):
             raise ValueError("retained guide intersections changed")
 
 
+def verify_unchanged_sections(old, new, before, after):
+    for i, (a, b) in enumerate(zip(old, new)):
+        if a == b and any(math.dist(x[i], y[i]) > 1e-6 for x, y in zip(before, after)):
+            raise ValueError("retained profile intersections changed")
+
+
+def _shared_edit(intent, profiles, guides, new):
+    if intent == "replace-guides":
+        return len(new) != len(guides) and _ordered_resize(guides, new)
+    # Retain each existing section in its original slot. Do not combine
+    # substitution with removal, insertion or reordering.
+    return (intent == "replace-profiles" and len(new) == len(profiles) and profiles != new
+            and all(name == old or name not in profiles for old, name in zip(profiles, new)))
+
+
 def validate(plan, snapshot):
     intent, scope = plan["intent"], plan["expected_scope"]
     profiles, guides = plan["profiles"], plan["guides"]
@@ -64,11 +79,11 @@ def validate(plan, snapshot):
         raise ValueError("verify an explicit target before replacing loft sources")
     if "all_configurations" in plan:
         names = plan["all_configurations"]
-        if (intent != "replace-guides" or len(plan["replacement"]) == len(guides)
+        if (not _shared_edit(intent, profiles, guides, plan.get("replacement", []))
                 or snapshot is not None or len(names) != 2 or names[0] != plan["configuration"]
                 or names[0].casefold() == names[1].casefold()
                 or any(n.strip() != n or "\x00" in n for n in names)):
-            raise ValueError("all_configurations requires active then peer, ordered guide insertion or removal and no snapshot")
+            raise ValueError("all_configurations requires active then peer, same-slot profile replacement or ordered guide resize, no snapshot")
     old = profiles if intent == "replace-profiles" else guides
     if replacing:
         new = plan["replacement"]
@@ -182,9 +197,14 @@ def check_result(result):
         checks = evidence["configuration_checks"]
         active = result["parametric"]["configuration"]
         peer = checks[0]["configuration"] if checks else active
-        if (n != 2 or evidence["intent"] != "replace-guides" or evidence["target_body_index"] != 0
+        profiles = evidence["intent"] == "replace-profiles"
+        if (n != 2 or evidence["target_body_index"] != 0
+                or not _shared_edit(evidence["intent"], first["profiles"], first["guides"],
+                                    last["profiles"] if profiles else last["guides"])
+                or first["scope"] != "explicit" or last["scope"] != "explicit"
+                or (profiles and first["guides"] != last["guides"])
                 or not evidence["configuration_restored"] or active.casefold() == peer.casefold()
-                or len(first["guides"]) == len(last["guides"]) or len(checks) != 3
+                or len(checks) != 3
                 # SOLIDWORKS maintains a separate update stamp per configuration.
                 or evidence["configuration_stamp_before"] != first["stamp_before"]
                 or checks[0]["stamp_after"] >= checks[1]["stamp_after"]
@@ -236,6 +256,9 @@ def check_result(result):
                 or row["target_verified"] != (row["scope"] in ("explicit", "automatic"))
                 or row["scope"] == "automatic" and evidence["solid_count"] != 1):
             raise ValueError("inconsistent actual scope")
+    if "configuration_checks" in evidence and evidence["intent"] == "replace-profiles":
+        verify_unchanged_sections(first["profiles"], last["profiles"],
+                                  evidence["intersections_before_mm"], evidence["intersections_after_mm"])
     if evidence["intent"] == "replace-guides" and len(first["guides"]) != len(last["guides"]):
         if first["profiles"] != last["profiles"] or first["scope"] != "explicit" or last["scope"] != "explicit":
             raise ValueError("guide count change requires unchanged profiles and explicit target")
