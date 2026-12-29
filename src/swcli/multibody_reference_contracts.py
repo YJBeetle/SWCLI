@@ -197,6 +197,8 @@ def result_fields():
 
 def validate_result(name, result):
     if not result["ok"]:
+        if any(k in result for k in ("reference", "bodies", "correspondence", "added_members")):
+            raise ValueError("failed topology observation exposed partial results")
         return
     observation = result["observation"]
     state = observation["after"]

@@ -99,6 +99,10 @@ class LargeTopologyTests(MultibodyFixture):
         self.assertFalse(failed["ok"])
         self.assertNotIn("added_members", failed)
         self.assertNotIn("correspondence", failed)
+        from swcli.result_schemas import validate_operation_result
+        for key in ("added_members", "correspondence", "bodies"):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(COMPARE, dict(failed, **{key: out[key]}))
 
     def test_additions_are_explicit_and_body_count_is_strict(self):
         ref = self.read()["reference"]

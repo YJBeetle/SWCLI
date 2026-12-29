@@ -338,3 +338,18 @@ for mapping in live["correspondence"]:
 
 - 制样 vdprep23430 SHA-256 为 `a7964948a2b036447973586213f4a244432b0d4bf37135df9e2e64d4692c871f`。
 - SDK vdmulti23431 SHA-256 为 `83dad840b2c66734520b57542a158cf7c90edd1724df7d6b41be96c82f373cf2`。
+
+## 局部新增面边后的引用重定位
+
+开发版 `entity.reference-compare` 默认仍要求完整一一对应。若预计局部修改只增加面或边，可以在大件只读模式下明确允许新增。先用原模型捕获 `swref3.` 快照，重建后重新获取当前文档 ID 和更新戳。文件路径、配置以及实体集合必须保持一致。
+
+```sh
+swcli entity reference-compare --large-topology --allow-added-members \
+  --reference-file snapshot.json --document "$DOC" --if-update-stamp "$STAMP" --json
+```
+
+SDK 的 `client.entity.reference_compare` 和 MCP 使用 `large_topology=True` 和 `allow_added_members=True`。按原快照的实体顺序配对读取 `correspondence` 和 `added_members`。每行的 `body` 是当前实体索引，`faces` 和 `edges` 是该实体内从零开始的当前索引。前者按旧成员顺序定位，后者升序列出未由原引用覆盖的成员，无新增时为空列表。两组必须互斥且覆盖所有当前成员。策略字段为 `original-members-plus-additions`。
+
+旧成员必须全部原生解析成功且一一对应，所属实体必须一致。丢失、冲突、实体数量变化或读取期间文档状态变化均拒绝。对应关系仅代表原生引用解析结果，不能证明形状未变、推断分裂谱系或直接用作写入句柄。
+
+实测 `ede9cdcc` 的公开 SDK，SOLIDWORKS 2025 SP5。同一路径依次只读打开阵列创建前后的圆盘副本，关闭后才更换文件。默认比较拒绝，显式允许新增后找回原 6 面和 8 边，另有 18 个圆柱孔壁和 36 条圆边，总计 24 面、44 边。按孔位、半径和两侧高度复核，文件摘要不变。归档 vdlocal23504 SHA-256 为 `d89de7139da415f92e9c8900ea718f11e047bcaa4800c0558625fd7b11b24f9e`。

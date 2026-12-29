@@ -193,7 +193,7 @@
 | `entity.surfaces` | 只读 | 可可禁 | 当前配置按实体读取面面积及平面、圆柱面参数，无编辑句柄 | — | 双实体 18 面只读复核 |
 | `entity.inspect` | 只读 | 可可禁 | 按类型与句柄检查实体 | CLI | — |
 | `entity.list` | 只读 | 可可禁 | 单实体完整枚举面或边，每类最多 64 项，重建后重新发现 | CLI | [面数限制](verification/profile-extrusion.md#只读复核完整面数上限) |
-| `entity.reference-compare` | 只读 | 可可禁 | 比较持久引用和当前实体 | — | — |
+| `entity.reference-compare` | 只读 | 可可禁 | 比较持久引用和当前实体，开发版大件模式可显式报告新增面边 | — | [增量比对](verification/entity-counts.md#局部新增面边后的引用重定位) |
 | `entity.reference-create` | 只读 | 可可禁 | 创建引用令牌，不修改模型几何 | — | — |
 | `entity.reference-resolve` | 只读 | 可可禁 | 从引用重新定位，歧义时拒绝 | — | — |
 | `entity.reference-snapshot` | 只读 | 可可禁 | 记录实体引用快照 | — | — |
