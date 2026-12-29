@@ -172,6 +172,14 @@ def result_fields():
         "faces": _array({**index, "maximum": LARGE_LIMITS["faces"] - 1}, 1, LARGE_LIMITS["faces"]),
         "edges": _array({**index, "maximum": LARGE_LIMITS["edges"] - 1}, 1, LARGE_LIMITS["edges"]),
     })
+    count = {"type": "integer", "minimum": 1, "maximum": max(LARGE_LIMITS.values())}
+    diagnostic = _object({
+        "body_index": {**index, "maximum": MAX_BODIES - 1},
+        "kind": {"type": "string", "enum": list(LARGE_LIMITS)},
+        "reason": {"type": "string", "enum": ["count_increased", "count_decreased",
+                                              "unresolved", "identity_unverified", "many_to_one"]},
+        "stored_count": count, "current_count": count, "stored_indices": _array(index, 0, 2),
+    })
     added = deepcopy(mapping)
     for kind in ("faces", "edges"):
         added["properties"][kind]["minItems"] = 0
@@ -189,6 +197,7 @@ def result_fields():
     return {
         SNAPSHOT: ({**common, "reference": READ_TOKEN}, (*required, "reference")),
         COMPARE: ({**common, "topology_policy": {"type": "string", "enum": [POLICY, ADDITIONS]},
+                   "topology_diagnostic": diagnostic,
                    "added_members": _array(added, 1, MAX_BODIES),
                    "correspondence": _array(mapping, 1, MAX_BODIES)},
                   (*required, "correspondence", "native_status")),
@@ -196,6 +205,21 @@ def result_fields():
 
 
 def validate_result(name, result):
+    if "topology_diagnostic" in result:
+        d = result["topology_diagnostic"]
+        old, new, indices = d["stored_count"], d["current_count"], d["stored_indices"]
+        reason = d["reason"]
+        count_only = reason in ("count_increased", "count_decreased")
+        observation = result.get("observation", {})
+        if (name != COMPARE or result["ok"] or observation.get("unchanged") is not True
+                or not observation.get("before") or observation["before"] != observation.get("after")
+                or any(type(i) is not int for i in (old, new, d["body_index"], *indices))
+                or max(old, new) > LARGE_LIMITS[d["kind"]]
+                or len(indices) != (0 if count_only else 2 if reason == "many_to_one" else 1)
+                or indices != sorted(set(indices)) or any(i >= old for i in indices)
+                or (reason == "count_decreased") != (old > new)
+                or (reason == "count_increased" and old >= new)):
+            raise ValueError("invalid topology failure diagnostic")
     if not result["ok"]:
         if any(k in result for k in ("reference", "bodies", "correspondence", "added_members")):
             raise ValueError("failed topology observation exposed partial results")
@@ -357,9 +381,20 @@ def validate_reply(name, response, request):
     validate_operation_result(name, result)
     if result["ok"] is not response["success"]:
         raise ValueError("snapshot status mismatch")
-    if not result["ok"]:
-        return
     params = request["parameters"]
+    if not result["ok"]:
+        if "topology_diagnostic" in result:
+            d = result["topology_diagnostic"]
+            rows = decode_snapshot(params["reference"], large=True)["bodies"]
+            if (params.get("large_topology") is not True or d["body_index"] >= len(rows)
+                    or len(rows[d["body_index"]][d["kind"]]) != d["stored_count"]
+                    or (d["current_count"] > d["stored_count"]
+                        and (d["reason"] == "count_increased") == bool(params.get("allow_added_members")))
+                    or result.get("session_id") != request["session_id"]
+                    or result.get("document", {}).get("document_id") != request["document_id"]
+                    or result["observation"]["before"]["update_stamp"] != request["expected_update_stamp"]):
+                raise ValueError("topology failure diagnostic differs from request")
+        return
     doc = result["document"]
     if (result.get("session_id") != request["session_id"]
             or params.get("large_topology") is not True or result.get("large_topology") is not True

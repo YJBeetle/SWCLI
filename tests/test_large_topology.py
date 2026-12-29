@@ -162,6 +162,40 @@ class LargeTopologyTests(MultibodyFixture):
         with self.assertRaises(ValueError):
             encode_snapshot(payload, large=True)
 
+    def test_diagnostic_reports_count_direction_without_claiming_lineage(self):
+        from swcli.result_schemas import OperationResultInvalid
+        b = self.body1
+        ref = self.read()["reference"]
+        edge = b.edges.pop()
+        shorter = self.read()["reference"]
+        for added in (False, True):
+            result = self.read(ref, allow_added_members=added)
+            d = result["topology_diagnostic"]
+            self.assertEqual(d, dict(body_index=0, kind="edges", reason="count_decreased",
+                                     current_count=len(b.edges), stored_count=len(b.edges)+1, stored_indices=[]))
+            req = dict(request_id="test", session_id="reader", parameters=dict(
+                reference=ref, large_topology=True, allow_added_members=added), **self.ctx)
+            reply = dict(api_version="swcli/v1", request_id="test", success=False, duration_ms=1, error=dict(code="Error", message="changed"), result=result)
+            validate_reply(COMPARE, reply, req)
+            with self.assertRaises(ValueError):
+                validate_reply(COMPARE, reply, dict(req, expected_update_stamp=13))
+            for altered in (dict(reason="count_increased"), dict(stored_indices=[0]), dict(body_index=True)):
+                with self.assertRaises(OperationResultInvalid):
+                    validate_reply(COMPARE, dict(reply, result=dict(result, topology_diagnostic=dict(d, **altered))), req)
+        b.edges.append(edge)
+        self.assertEqual(self.read(shorter)["topology_diagnostic"]["reason"], "count_increased")
+        self.assertNotIn("topology_diagnostic", self.read(shorter, allow_added_members=True))
+
+    def test_unresolved_is_not_proof_of_deletion(self):
+        ref = self.read()["reference"]
+        self.compare_resolution.side_effect = lambda ext, raw: (
+            (None, 2) if raw == self.body1.faces[3].reference else self.resolve_native(ext, raw))
+        result = self.read(ref)
+        self.assertEqual(result["native_status"], 2)
+        self.assertEqual(result["topology_diagnostic"]["reason"], "unresolved")
+        self.assertEqual(result["topology_diagnostic"]["stored_indices"], [3])
+        self.assertNotIn("correspondence", result)
+
     def test_stored_aliases_require_unique_native_matches(self):
         payload = decode_snapshot(self.read()["reference"], large=True)
         row, = payload["bodies"]
@@ -174,7 +208,10 @@ class LargeTopologyTests(MultibodyFixture):
         self.objects[alias] = self.body1.edges[0]
         self.assertTrue(self.read(ref)["ok"])
         self.objects[alias] = self.body1.edges[1]
-        self.assertIn("multiple stored", self.read(ref)["error"]["message"])
+        failed = self.read(ref)
+        self.assertIn("multiple stored", failed["error"]["message"])
+        self.assertEqual(failed["topology_diagnostic"]["reason"], "many_to_one")
+        self.assertEqual(failed["topology_diagnostic"]["stored_indices"], [0, 1])
         # A current byte key alone cannot identify an unrelated object.
         self.objects[alias] = type(self.body1)(reference=self.body1.edges[0].reference)
         self.assertIn("unverified", self.read(ref)["error"]["message"])

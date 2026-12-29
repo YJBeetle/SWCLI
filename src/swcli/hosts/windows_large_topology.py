@@ -55,12 +55,35 @@ class _Index:
         _same(self.app, self.members[i], member, "indexed member")
         return i
 
-    def match(self, stored, *, allow_added=False):
+    def match(self, stored, *, allow_added=False, body_index=None, kind=None):
+        from .windows_topology_references import PersistentReferenceNativeState
+
+        def diagnose(exc, reason, *old_indices):
+            if kind is not None:
+                exc.topology_diagnostic = dict(body_index=body_index, kind=kind, reason=reason,
+                                               stored_count=len(stored), current_count=len(self.members),
+                                               stored_indices=list(old_indices))
+
         if len(stored) > len(self.members) or (not allow_added and len(stored) != len(self.members)):
-            raise Changed("complete topology counts changed")
-        matches = [self.find(_resolve(self.extension, ref)) for ref in stored]
-        if len(set(matches)) != len(matches):
-            raise Changed("multiple stored references resolve to one member")
+            error = Changed("complete topology counts changed")
+            diagnose(error, "count_decreased" if len(stored) > len(self.members) else "count_increased")
+            raise error
+        matches, first = [], {}
+        for i, ref in enumerate(stored):
+            try:
+                position = self.find(_resolve(self.extension, ref))
+            except PersistentReferenceNativeState as exc:
+                diagnose(exc, "unresolved", i)
+                raise
+            except Changed as exc:
+                diagnose(exc, "identity_unverified", i)
+                raise
+            if position in first:
+                error = Changed("multiple stored references resolve to one member")
+                diagnose(error, "many_to_one", first[position], i)
+                raise error
+            first[position] = i
+            matches.append(position)
         return matches
 
 
@@ -110,11 +133,13 @@ def observe_large(app, document, extension, payload, *, allow_added_members=Fals
     stored = payload["bodies"]
     order = bodies.match([b["body"] for b in stored])
     mapping = []
-    for old, index in zip(stored, order):
+    for old_index, (old, index) in enumerate(zip(stored, order)):
         faces, edges = indices[index]
         mapping.append(dict(body=index,
-                            faces=faces.match(old["faces"], allow_added=allow_added_members),
-                            edges=edges.match(old["edges"], allow_added=allow_added_members)))
+                            faces=faces.match(old["faces"], allow_added=allow_added_members,
+                                              body_index=old_index, kind="faces"),
+                            edges=edges.match(old["edges"], allow_added=allow_added_members,
+                                              body_index=old_index, kind="edges")))
     return rows, mapping
 
 

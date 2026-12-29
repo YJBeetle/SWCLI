@@ -15,6 +15,7 @@ def multibody_reference_operation(context, values, *, with_document):
     app = context.app
     before = path = None
     staged = {}
+    diagnostic = None
     try:
         before, edit, foreground = _state(app, document)
         result["observation"] = {"before": before, "unchanged": False}
@@ -62,6 +63,7 @@ def multibody_reference_operation(context, values, *, with_document):
             confirm_census(app, current, observe_census(app, document))
     except Exception as exc:
         result["error"] = _error(exc)
+        diagnostic = getattr(exc, "topology_diagnostic", None)
         if type(getattr(exc, "native_status", None)) is int:
             result["native_status"] = exc.native_status
     finally:
@@ -80,6 +82,8 @@ def multibody_reference_operation(context, values, *, with_document):
                         "code": "reference-final-state-check-failed", "message": str(exc)})
                 else:
                     result["error"] = _error(exc)
+    if diagnostic and result["observation"]["unchanged"]:
+        result["topology_diagnostic"] = diagnostic
     if "error" not in result:
         result.update(ok=True, **staged)
     try:

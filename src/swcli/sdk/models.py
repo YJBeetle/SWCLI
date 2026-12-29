@@ -8842,6 +8842,15 @@ class EntityReferenceCompareParameters(_EntityReferenceCompareParametersRequired
     allow_added_members: bool
 
 
+class EntityReferenceCompareResultTopologyDiagnostic(TypedDict):
+    body_index: int
+    kind: Literal['faces', 'edges']
+    reason: Literal['count_increased', 'count_decreased', 'unresolved', 'identity_unverified', 'many_to_one']
+    stored_count: int
+    current_count: int
+    stored_indices: List[int]
+
+
 class EntityReferenceCompareResultAddedMembersItem(TypedDict):
     body: int
     faces: List[int]
@@ -8871,6 +8880,7 @@ class EntityReferenceCompareResult(_EntityReferenceCompareResultRequired, total=
     bodies: List[EntityReferenceSnapshotResultBodiesItem]
     observation: FeatureListResultObservation
     native_status: int
+    topology_diagnostic: EntityReferenceCompareResultTopologyDiagnostic
     added_members: List[EntityReferenceCompareResultAddedMembersItem]
     correspondence: List[EntityReferenceCompareResultCorrespondenceItem]
 
