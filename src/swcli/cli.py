@@ -1327,7 +1327,7 @@ def build_parser() -> argparse.ArgumentParser:
         reference_input.add_argument("--reference-file", help="client JSON containing a captured reference")
     for command in (entity_reference_snapshot, entity_reference_compare):
         command.add_argument("--large-topology", action="store_true",
-                             help="read-only complete census of 1-4 solids, up to 512 faces and 1536 edges total; requires document and stamp")
+                             help="read-only complete census of 1-4 solids, up to 1024 faces and 3072 edges total; requires document and stamp")
     for command in (entity_reference_resolve, entity_reference_compare, entity_reference_snapshot,
                     entity_counts, entity_surfaces, closest):
         add_document_selector(command)

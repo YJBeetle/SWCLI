@@ -72,10 +72,10 @@ class LargeTopologyTests(MultibodyFixture):
     def test_oversized_and_missing_census(self):
         b = self.body1
         b.GetFaces = mock.Mock(side_effect=AssertionError)
-        b.GetEdgeCount = lambda: 1537
-        self.assertIn("1537", self.read()["error"]["message"])
-        b.GetFaceCount = lambda: 513
-        self.assertIn("513", self.read()["error"]["message"])
+        b.GetEdgeCount = lambda: 3073
+        self.assertIn("3073", self.read()["error"]["message"])
+        b.GetFaceCount = lambda: 1025
+        self.assertIn("1025", self.read()["error"]["message"])
         b.GetFaces.assert_not_called()
 
     def test_reject_duplicate_wrong_owner_and_drift(self):
@@ -97,7 +97,7 @@ class LargeTopologyTests(MultibodyFixture):
         from swcli.topology_references import _b64
         payload = decode_snapshot(self.read()["reference"], large=True)
         body, = payload["bodies"]
-        body["edges"] = [_b64(i.to_bytes(4, "big") + bytes(500)) for i in range(1536)]
+        body["edges"] = [_b64(i.to_bytes(4, "big") + bytes(500)) for i in range(3072)]
         token = encode_snapshot(payload, large=True)
         self.assertTrue(2**20 < len(token) <= LARGE_TOKEN_CHARS)
         validate_operation_request(COMPARE, dict(reference=token, large_topology=True), **self.ctx)
