@@ -1524,6 +1524,8 @@ def build_parser() -> argparse.ArgumentParser:
             radial.add_argument("feature_id", help="registered circular pattern")
         radial.add_argument("--axis-id", required=True, help="RefAxis feature or outer cylinder face")
         radial.add_argument("--seed-id", action="append", dest="seed_ids", required=True)
+        radial.add_argument("--stationary-id", action="append", dest="stationary_ids",
+                            help="registered through-all Cut to leave fixed; repeat for each non-seed Cut")
         radial.add_argument("--total-instances", type=int, required=True)
         radial.add_argument("--geometry-pattern", choices=("on", "off"), required=True)
         add_document_selector(radial, require_stamp=True, require_id=True)
@@ -2957,6 +2959,8 @@ def _typed_operation(
     if args.command == "feature" and args.feature_command in ("radial-pattern", "verify-radial-pattern"):
         params = dict(axis_id=args.axis_id, seed_ids=args.seed_ids, total_instances=args.total_instances,
                       geometry_pattern=args.geometry_pattern == "on")
+        if args.stationary_ids is not None:
+            params["stationary_ids"] = args.stationary_ids
         if args.feature_command == "verify-radial-pattern":
             params["feature_id"] = args.feature_id
         return ("feature." + args.feature_command, params, args.as_json,

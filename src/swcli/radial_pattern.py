@@ -11,9 +11,12 @@ PARAMETERS = {
     "geometry_pattern": {"type": "boolean"},
     "total_instances": {"type": "integer", "minimum": 2, "maximum": 60},
 }
+OPTIONS = {"stationary_ids": PARAMETERS["seed_ids"]}
 DESCRIPTION = ("Full turn on one cylindrical disk. Axis is a registered RefAxis parallel to the holes "
                "or the outer cylindrical face. Supply 1–8 distinct through-all Cut seeds, 2–60 "
-               "instances including seeds, maximum 60 holes. Explicit geometry pattern switch. ")
+               "instances including seeds. Explicitly list up to 8 other through-all Cuts in stationary_ids "
+               "to keep their holes fixed. Account for every Cut; maximum 60 holes including fixed holes. "
+               "Explicit geometry pattern switch. ")
 DESCRIPTIONS = {
     CREATE: DESCRIPTION + "Create once on the active writable part. Save separately.",
     VERIFY: DESCRIPTION + "Verify the supplied existing pattern and expected options. Selection access "
@@ -33,6 +36,9 @@ PROOF = {
     "seed_ids": PARAMETERS["seed_ids"], "axis_id": PARAMETERS["axis_id"],
     "released": {"const": True}, "equal_spacing": {"const": True},
 }
+PROOF_OPTIONS = {
+    **OPTIONS, "stationary_holes": {"type": "array", "minItems": 1, "maxItems": 8, "items": _HOLE},
+}
 FLAGS = ("attempted", "creation_returned", "selection_access_attempted", "may_have_changed")
 
 
@@ -44,13 +50,16 @@ def require(condition, message):
 def check_request(values):
     n, seeds = values["total_instances"], values["seed_ids"]
     require(type(seeds) is list and all(type(s) is str for s in seeds), "expected seed ID list")
-    require(type(n) is int and 2 <= n <= 60 and 1 <= len(seeds) <= 8 and len(seeds)*n <= 60,
-            "expected 2–60 instances and at most 60 holes")
-    keys = [values["axis_id"], *seeds]
+    fixed = values.get("stationary_ids", [])
+    require(type(fixed) is list and ("stationary_ids" not in values or 1 <= len(fixed) <= 8),
+            "expected 1–8 stationary Cut IDs when supplied")
+    require(type(n) is int and 2 <= n <= 60 and 1 <= len(seeds) <= 8 and len(seeds)*n + len(fixed) <= 60,
+            "expected 2–60 instances and at most 60 holes including stationary holes")
+    keys = [values["axis_id"], *seeds, *fixed]
     if "feature_id" in values:
         keys.append(values["feature_id"])
     require(all(type(k) is str for k in keys) and len(set(keys)) == len(keys) and type(values["geometry_pattern"]) is bool,
-            "distinct axis, seeds and pattern and boolean geometry_pattern required")
+            "distinct axis, seeds, stationary cuts and pattern and boolean geometry_pattern required")
 
 
 def dot(a, b):
@@ -72,15 +81,26 @@ def plan(proof):
     axis = proof["axis_mm"]
     disk = proof["disk_mm"]
     seeds = proof["seeds"]
-    points = [axis, disk, n, *(s["center_mm"] for s in seeds)]
+    fixed = proof.get("stationary_holes", [])
+    sources = [*seeds, *fixed]
+    points = [axis, disk, n, *(s["center_mm"] for s in sources)]
     require(all(len(p) == 3 and all(math.isfinite(v) for v in p) for p in points)
             and abs(math.hypot(*n) - 1) <= 1e-8
             and all(abs(dot(delta(p, disk), n)) <= 1e-6 for p in [axis, *points[3:]]),
             "axis, disk and seeds must lie on one normal plane")
     require(all(math.isfinite(v) and v > 1e-5 for v in
-                [proof["depth_mm"], proof["radius_mm"], *(s["radius_mm"] for s in seeds)]),
+                [proof["depth_mm"], proof["radius_mm"], *(s["radius_mm"] for s in sources)]),
             "invalid disk dimensions")
-    expected = []
+    occupied = []
+
+    def add(p, r):
+        require(math.dist(p, disk)+r+1e-5 < proof["radius_mm"], "hole crosses disk edge")
+        require(all(math.dist(p, h["center_mm"]) > r+h["radius_mm"]+1e-5 for h in occupied),
+                "pattern holes overlap or touch")
+        occupied.append(dict(center_mm=p, radius_mm=r))
+
+    for item in fixed:
+        add(item["center_mm"], item["radius_mm"])
     x, y, z = n
     count = proof["total_instances"]
     for seed in seeds:
@@ -91,15 +111,14 @@ def plan(proof):
         for i in range(count):
             theta = i * math.tau/count
             p = [u + v*math.cos(theta) + w*math.sin(theta) for u, v, w in zip(axis, d, cross)]
-            require(math.dist(p, disk)+r+1e-5 < proof["radius_mm"], "hole crosses disk edge")
-            require(all(math.dist(p, h["center_mm"]) > r+h["radius_mm"]+1e-5 for h in expected),
-                    "pattern holes overlap or touch")
-            expected.append(dict(center_mm=p, radius_mm=r))
-    return expected
+            add(p, r)
+    return occupied[len(fixed):]
 
 
 def area(proof, holes):
-    return math.pi*(proof["radius_mm"]**2 - sum(h["radius_mm"]**2 for h in holes))
+    """Disk end area with the supplied pattern holes and all stationary holes."""
+    all_holes = [*holes, *proof.get("stationary_holes", [])]
+    return math.pi*(proof["radius_mm"]**2 - sum(h["radius_mm"]**2 for h in all_holes))
 
 
 def compare(actual, expected):
@@ -123,6 +142,11 @@ def validate_result(name, result):
     if not result["ok"]:
         return
     proof = result["verification"]
+    fixed = "stationary_ids" in result
+    require(fixed == ("stationary_ids" in proof) == ("stationary_holes" in proof)
+            and (not fixed or (proof["stationary_ids"] == result["stationary_ids"]
+                               and len(proof["stationary_holes"]) == len(result["stationary_ids"]))),
+            "stationary hole evidence differs")
     require(result["axis_id"] != result["feature_id"] and result["feature_id"] not in result["seed_ids"]
             and all(proof[k] == result[k] for k in PARAMETERS)
             and type(proof["total_instances"]) is int and len(proof["seeds"]) == len(result["seed_ids"])
@@ -151,6 +175,7 @@ def validate_reply(name, response, request):
     result = response["result"]
     validate_operation_result(name, result)
     require(result["ok"] is response["success"] and result["session_id"] == request["session_id"]
+            and ("stationary_ids" in result) == ("stationary_ids" in request["parameters"])
             and all(result[k] == v for k, v in request["parameters"].items()), "wrong pattern reply")
     if result["ok"] or "document" in result:
         require(result["document"]["document_id"] == request["document_id"], "wrong pattern document")

@@ -4,7 +4,7 @@
 
 ## 创建与核验
 
-先从同一活动零件的 `feature list` 取得所有贯穿切除特征 ID。从 `feature list --reference-axes` 取得基准轴 ID，也可以用 `entity list --kind face` 返回的外圆柱面 ID。轴由原生对象身份确定，不能用名称、坐标或其他同轴面替代。每次操作都必须显式提供文档 ID、当前更新戳和本会话租约。
+先从同一活动零件的 `feature list` 取得所有贯穿切除特征 ID，区分要阵列的种子和保留原位的孔。从 `feature list --reference-axes` 取得基准轴 ID，也可以用 `entity list --kind face` 返回的外圆柱面 ID。轴由原生对象身份确定，不能用名称、坐标或其他同轴面替代。每次操作都必须显式提供文档 ID、当前更新戳和本会话租约。
 
 ```sh
 swcli feature radial-pattern --axis-id "$axis" --seed-id "$cut1" --seed-id "$cut2" \
@@ -17,9 +17,18 @@ swcli feature radial-pattern --axis-id "$axis" --seed-id "$cut1" --seed-id "$cut
 SDK 为 `client.feature.radial_pattern` 和 `client.feature.verify_radial_pattern`。MCP 的 `execute` 分别使用 `feature.radial-pattern` 和 `feature.verify-radial-pattern`。两者都传 `axis_id`、`seed_ids`、`total_instances`、布尔值 `geometry_pattern`。核验另传 `feature_id`。
 
 - 限 Windows SOLIDWORKS 33.5.0、单配置、单实体圆盘、无活动编辑和选区。拒绝方程、设计表、目标已压缩、冻结或回退等情况。
-- 基准轴可偏心，方向可相对全局坐标倾斜，但必须平行于盘轴。1 至 8 个不同的单向贯穿 Cut，每个特征独占一个圆柱孔壁。各孔可不同径。2 至 60 个位置，含原种子所在位置，总孔数不超过 60。不支持任意形状特征、局部角度、跳过实例、跨实体阵列或阵列编辑。
+- 基准轴可偏心，方向可相对全局坐标倾斜，但必须平行于盘轴。1 至 8 个不同的单向贯穿 Cut，每个特征独占一个圆柱孔壁。各孔可不同径。2 至 60 个位置，含原种子所在位置，总孔数（含保留孔）不超过 60。不支持任意形状特征、局部角度、跳过实例、跨实体阵列或阵列编辑。
 - 写前基于当前完整面集合按空间旋转预测所有孔位，拒绝与外壁相切或越界、孔间相切或重叠。写后强制重建，读回完整孔位、两端面积、各圆柱壁面积及体积。回执为模型坐标，中心均取轴与同一端面的交点，长度 mm，体积 mm³。法向最大绝对分量取正，选择沿该法向投影较低的端面。
 - `mutation.attempted` 专指创建调用，`selection_access_attempted` 单列定义访问。若 `may_have_changed` 为真或通道中断，停止写入并重新观察。保留首错和 `cleanup_errors`，不自动重试。
+
+## 指定保留孔（开发版）
+
+圆盘上已有一个中心孔和两个偏心孔时，可以只阵列两个偏心孔。对上面的创建命令和后续核验命令都加 `--stationary-id "$center_cut"`。保留多个孔时逐个重复该选项。SDK 与 MCP 传 `stationary_ids=[center_cut]`，使用贯穿切除特征 ID，不能传圆柱面 ID。
+
+- 省略该参数时仍要求每个 Cut 都是种子。显式指定时允许 1 至 8 个保留孔，必须与 1 至 8 个种子一起完整覆盖模型中所有 Cut。重复、未登记、同一特征的别名和共用孔壁均拒绝。总孔数为种子数乘位置数加保留孔数。
+- 创建前核对所有 Cut 的原生身份、单向贯穿条件和各自唯一孔壁，预测每个旋转位置与盘边、其他孔的间距。保留孔不参与原生阵列选择，读回定义时要求种子集合精确匹配。创建前后按各自特征核对保留孔的孔心和半径。两端面积和体积计入全部孔。
+- `verification.holes` 仅列阵列孔，含原种子。指定保留孔时，顶层返回 `stationary_ids`，`verification.stationary_holes` 按 `verification.stationary_ids` 顺序逐项给出 `center_mm` 和 `radius_mm`。重开后需重新登记所有 ID。核验仅证明当前文档的定义和几何，跨进程比较需调用方对照保存前回执。
+- 此扩展已有离线正负测试。下方批次 151 的原生记录不含保留孔。
 
 ## 隔离验收
 

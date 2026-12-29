@@ -2571,12 +2571,12 @@ _RESULT_FIELDS["feature.circular-pattern"] = (_CIRCULAR_FIELDS, tuple(_CIRCULAR_
 _RADIAL_FIELDS = {
     **radial_pattern.PARAMETERS, "feature_id": radial_pattern.FEATURE,
     "mutation": _object(dict.fromkeys(radial_pattern.FLAGS, BOOL), radial_pattern.FLAGS),
-    "verification": _object(radial_pattern.PROOF, tuple(radial_pattern.PROOF)),
+    "verification": _object({**radial_pattern.PROOF, **radial_pattern.PROOF_OPTIONS}, tuple(radial_pattern.PROOF)),
     **{key: _PATTERN_FIELDS[key] for key in (
         "cleanup_errors", "before_volume_mm3", "after_volume_mm3", "rebuilt", "diagnostics")},
 }
 for _radial in radial_pattern.OPERATIONS:
-    _RESULT_FIELDS[_radial] = (_RADIAL_FIELDS, ("document", *_RADIAL_FIELDS))
+    _RESULT_FIELDS[_radial] = ({**_RADIAL_FIELDS, **radial_pattern.OPTIONS}, ("document", *_RADIAL_FIELDS))
 
 _FULL_FIELDS = {
     **{k: v for k, v in _PATTERN_FIELDS.items() if k not in ("pitch_mm", "verification")},

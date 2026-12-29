@@ -1304,12 +1304,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     radial_pattern.CREATE: _operation(
-        radial_pattern.CREATE, radial_pattern.PARAMETERS, required=tuple(radial_pattern.PARAMETERS),
+        radial_pattern.CREATE, {**radial_pattern.PARAMETERS, **radial_pattern.OPTIONS},
+        required=tuple(radial_pattern.PARAMETERS),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=radial_pattern.DESCRIPTIONS[radial_pattern.CREATE],
     ),
     radial_pattern.VERIFY: _operation(
-        radial_pattern.VERIFY, dict(radial_pattern.PARAMETERS, feature_id=radial_pattern.FEATURE),
+        radial_pattern.VERIFY, {**radial_pattern.PARAMETERS, **radial_pattern.OPTIONS, "feature_id": radial_pattern.FEATURE},
         required=(*radial_pattern.PARAMETERS, "feature_id"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=radial_pattern.DESCRIPTIONS[radial_pattern.VERIFY],

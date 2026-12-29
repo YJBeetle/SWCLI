@@ -72,6 +72,55 @@ class Radial(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_operation_request("feature.list", dict(reference_axes=True, circular_patterns=True))
 
+    def test_stationary_ids_are_explicit_distinct_and_bounded(self):
+        ids = ["f-000005", "f-000006"]
+        for op in radial.OPERATIONS:
+            values = dict(BASE, total_instances=29)
+            if op == radial.VERIFY:
+                values["feature_id"] = "f-000004"
+            validate_operation_request(op, dict(values, stationary_ids=ids), **CONTEXT)
+            for bad in (None, [], [None], ["e-000005"], ["f-000001"], ["f-000003"],
+                        ids*2, ids+["f-000007"], ["f-%06d" % i for i in range(10,19)]):
+                with self.subTest(op=op, ids=bad), self.assertRaises(ValueError):
+                    validate_operation_request(op, dict(values, stationary_ids=bad), **CONTEXT)
+        with self.assertRaises(ValueError):
+            validate_operation_request(radial.VERIFY, dict(values, stationary_ids=["f-000004"]), **CONTEXT)
+
+    def test_stationary_geometry_clearance(self):
+        p = proof()
+        for center in ([29,0,0], [11,0,0], [0,1,0], [0,0,math.inf]):
+            with self.subTest(center=center), self.assertRaises(ValueError):
+                radial.plan(dict(p, stationary_holes=[dict(center_mm=center, radius_mm=1)]))
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            radial.plan(dict(p, stationary_holes=[dict(center_mm=[x,0,0], radius_mm=1) for x in (-1,1)]))
+
+    def test_stationary_reply_binding_and_volume(self):
+        for op in radial.OPERATIONS:
+            request, reply = example(op)
+            original = deepcopy(request)
+            result = reply["result"]
+            ids = ["f-000005"]
+            request["parameters"]["stationary_ids"] = ids
+            result["stationary_ids"] = ids
+            result["verification"].update(stationary_ids=ids,
+                                          stationary_holes=[dict(center_mm=[0,0,0], radius_mm=2)])
+            with self.assertRaises(OperationResultInvalid):
+                radial.validate_reply(op, reply, request)
+            for key in ("before_volume_mm3", "after_volume_mm3"):
+                result[key] -= math.pi * 4 * 6
+            radial.validate_reply(op, reply, request)
+            with self.assertRaisesRegex(ValueError, "wrong pattern reply"):
+                radial.validate_reply(op, reply, original)
+            for bad in (dict(stationary_ids=["f-000006"]), dict(stationary_holes=[]),
+                        dict(stationary_holes=[dict(center_mm=[10,0,0], radius_mm=2)])):
+                changed = deepcopy(reply)
+                changed["result"]["verification"].update(bad)
+                with self.assertRaises(OperationResultInvalid):
+                    radial.validate_reply(op, changed, request)
+            del result["verification"]["stationary_holes"]
+            with self.assertRaises(OperationResultInvalid):
+                radial.validate_reply(op, reply, request)
+
     def test_binding(self):
         for op in radial.OPERATIONS:
             req, reply = example(op)
@@ -89,13 +138,16 @@ class Radial(unittest.TestCase):
 
     def test_routes(self):
         for op in radial.OPERATIONS:
-            for switch in (True, False):
+            for switch, fixed in ((True, False), (False, False), (True, True)):
                 name = op.split(".")[1]
                 params = dict(BASE, geometry_pattern=switch)
                 argv = ["--request-id", REQUEST_ID, "feature", name]
                 if op == radial.VERIFY:
                     params["feature_id"] = "f-000004"
                     argv.append(params["feature_id"])
+                if fixed:
+                    params["stationary_ids"] = ["f-000005", "f-000006"]
+                    argv += ["--stationary-id", "f-000005", "--stationary-id", "f-000006"]
                 argv += ["--axis-id", BASE["axis_id"], "--seed-id", BASE["seed_ids"][0],
                          "--seed-id", BASE["seed_ids"][1], "--geometry-pattern", "on" if switch else "off",
                          "--total-instances", "7", "--document", CONTEXT["document_id"], "--if-update-stamp", "12",
@@ -108,6 +160,8 @@ class Radial(unittest.TestCase):
                         elif route == "mcp":
                             DaemonBridge().call("execute", dict(operation=op, parameters=params,
                                                                request_id=REQUEST_ID, **CONTEXT))
+                        elif fixed:
+                            Client().execute(op, params, **CONTEXT, request_id=REQUEST_ID)
                         else:
                             getattr(Client().feature, name.replace("-", "_"))(**params, **CONTEXT, request_id=REQUEST_ID)
                         wire.assert_called_once()
@@ -162,6 +216,7 @@ class HostLifecycle(unittest.TestCase):
                        GetSkippedItemCount=0, GetPatternFeatureCount=2, GetPatternFaceCount=0, GetPatternBodyCount=0,
                        Axis=self.axis, PatternFeatureArray=self.seeds[::-1])
         self.feature = NS(GetTypeName2="CirPattern", GetDefinition=self.data)
+        self.fixed = []
         self.tree = self.seeds.copy()
         self.registry = dict(zip(BASE["seed_ids"], self.seeds))
         self.registry["f-000004"] = self.feature
@@ -208,19 +263,31 @@ class HostLifecycle(unittest.TestCase):
     def holes(self):
         return radial.plan(self.p) if self.manager.CreateFeature.called else self.p["seeds"]
 
+    def add_stationary(self, center=(0, 0, 0), radius=2.):
+        key = "f-%06d" % (5+len(self.fixed))
+        cut = NS(GetTypeName2="Cut", GetFaces=[object()], GetFaceCount=1, Select2=Mock(),
+                 GetDefinition=NS(GetEndCondition=lambda _: 1, BothDirections=False))
+        self.fixed.append(cut)
+        self.tree.insert(0, cut)
+        self.registry[key] = cut
+        self.values.setdefault("stationary_ids", []).append(key)
+        self.p.setdefault("stationary_holes", []).append(dict(center_mm=list(center), radius_mm=radius))
+        return cut
+
     def observe(self, *_):
         holes = self.holes()
+        stationary = self.p.get("stationary_holes", [])
         rows, handles = [], []
         for sign, z in ((-1, 0), (1, 6)):
             rows.append(dict(surface_kind="plane", area_mm2=radial.area(self.p, holes),
                              surface_geometry=dict(plane=dict(point_mm=[0,0,z], outward_normal=[0,0,sign]))))
             handles.append(NS(face=object()))
-        for i, item in enumerate([dict(center_mm=[0,0,0],radius_mm=30), *holes]):
+        for i, item in enumerate([dict(center_mm=[0,0,0],radius_mm=30), *stationary, *holes]):
             rows.append(dict(surface_kind="cylinder", area_mm2=math.tau*item["radius_mm"]*6,
                              surface_geometry=dict(cylinder=dict(axis_point_mm=item["center_mm"], axis_direction=[0,0,-1],
                                                                  radius_mm=item["radius_mm"]))))
             face = self.axis if not i else object()
-            for seed, h in zip(self.seeds, self.p["seeds"]):
+            for seed, h in zip(self.seeds+self.fixed, self.p["seeds"]+stationary):
                 if item == h:
                     face = seed.GetFaces[0]
             handles.append(NS(face=face,body=self.body))
@@ -233,7 +300,7 @@ class HostLifecycle(unittest.TestCase):
             return r
         return host.execute(self.ctx, self.values, finish)
 
-    def test_write_and_read(self):
+    def write_and_read(self):
         result = self.invoke()
         self.assertTrue(result["ok"], result)
         self.assertEqual(len(result["verification"]["holes"]), 14)
@@ -250,6 +317,72 @@ class HostLifecycle(unittest.TestCase):
         self.assertEqual(self.ctx.entry.entities.retire_scope.call_count, 2)
         self.manager.CreateFeature.assert_called_once()
         self.doc.ForceRebuild3.assert_called_once_with(False)
+        return result, verified
+
+    def test_write_and_read(self):
+        result, verified = self.write_and_read()
+        for receipt in (result, verified):
+            self.assertNotIn("stationary_ids", receipt)
+            self.assertNotIn("stationary_holes", receipt["verification"])
+
+    def test_stationary_cut_excluded_from_pattern_and_preserved_on_verify(self):
+        cut = self.add_stationary()
+        for result in self.write_and_read():
+            self.assertEqual(result["verification"]["stationary_holes"], [dict(center_mm=[0,0,0], radius_mm=2.)])
+            self.assertAlmostEqual(result["after_volume_mm3"], math.pi * (900-7*3.25-4)*6)
+        cut.Select2.assert_not_called()
+
+    def test_undeclared_cut_remains_forbidden(self):
+        self.add_stationary()
+        del self.values["stationary_ids"]
+        result = self.invoke()
+        self.assertIn("unexpected cuts", result["error"]["message"])
+        self.assertFalse(any(result["mutation"].values()))
+        self.manager.CreateFeature.assert_not_called()
+
+    def test_duplicate_feature_and_wall_refused_before_selection(self):
+        cut = self.add_stationary()
+        self.registry["f-000005"] = self.seeds[0]
+        self.assertIn("duplicate native cuts", self.invoke()["error"]["message"])
+        self.registry["f-000005"] = cut
+        snapshot = self.observe()
+        cut.GetFaces = self.seeds[0].GetFaces
+        with patch.object(host, "observe_part_faces_with_handles", return_value=snapshot):
+            self.assertIn("duplicate cut wall", self.invoke()["error"]["message"])
+        self.manager.CreateFeature.assert_not_called()
+        self.assertFalse(self.selection)
+
+    def test_predicted_copy_touches_fixed_hole_before_selection(self):
+        self.add_stationary((13*math.cos(math.tau/7), 13*math.sin(math.tau/7), 0))
+        result = self.invoke()
+        self.assertIn("overlap", result["error"]["message"])
+        self.assertFalse(any(result["mutation"].values()))
+        self.manager.CreateFeature.assert_not_called()
+
+    def test_stationary_cut_in_definition_is_not_a_seed(self):
+        cut = self.add_stationary()
+        self.data.PatternFeatureArray = [cut, self.seeds[1]]
+        result = self.invoke()
+        self.assertIn("expected one exact native match", result["error"]["message"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.data.ReleaseSelectionAccess.assert_called_once()
+        self.manager.CreateFeature.assert_called_once()
+
+    def test_swap_of_equal_stationary_holes_fails_after_one_creation(self):
+        a = self.add_stationary((-3,0,0))
+        b = self.add_stationary((3,0,0))
+        def swapped(*_):
+            self.p["stationary_holes"].reverse()
+            return True
+        self.data.AccessSelections.side_effect = swapped
+        result = self.invoke()
+        self.assertFalse(result["ok"], result)
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertIn("missing or ambiguous", result["error"]["message"])
+        self.manager.CreateFeature.assert_called_once()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+        a.Select2.assert_not_called()
+        b.Select2.assert_not_called()
 
     def test_reference_axis_reaches_creation(self):
         axis = NS(GetTypeName2="RefAxis", GetSpecificFeature2=NS(GetRefAxisParams=[0.,0.,0.,0.,0.,.012]))

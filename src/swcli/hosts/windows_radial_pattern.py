@@ -45,7 +45,7 @@ def _parallel(a, b):
     require(min(math.dist(a, b), math.dist(a, [-v for v in b])) <= 1e-8, "nonparallel cylinder or axis")
 
 
-def _disk(app, doc, values, seeds, axis, binding, volume, *, complete, original=False):
+def _disk(app, doc, values, seeds, stationary, axis, binding, volume, *, complete, original=False):
     observed, handles = observe_part_faces_with_handles(app, doc)
     require(observed["ok"], observed.get("error", {}).get("message", "face census failed"))
     rows = observed["faces"]
@@ -55,7 +55,7 @@ def _disk(app, doc, values, seeds, axis, binding, volume, *, complete, original=
         require(kind in ("cylinder", "plane"), "unsupported disk face")
         group = walls if kind == "cylinder" else ends
         group.append((row["surface_geometry"][kind], handle, row["area_mm2"]))
-    n = len(seeds)*(values["total_instances"] if complete else 1)
+    n = len(stationary) + len(seeds)*(values["total_instances"] if complete else 1)
     require(len(ends) == 2 and len(walls) == n+1 and len(rows) == len(handles) == n+3,
             "expected one cylindrical disk and only the requested holes")
     walls.sort(key=lambda w: w[0]["radius_mm"], reverse=True)
@@ -85,16 +85,22 @@ def _disk(app, doc, values, seeds, axis, binding, volume, *, complete, original=
     holes = [dict(center_mm=project(c["axis_point_mm"], normal, low), radius_mm=c["radius_mm"])
              for c, _, _ in walls[1:]]
     indices = []
-    for seed in seeds:
-        require(_integer(get(seed, "GetFaceCount"), "seed face count") == 1, "one wall per seed required")
-        wall, = _sequence(get(seed, "GetFaces"), "seed faces")
+    for cut in (*seeds, *stationary):
+        require(_integer(get(cut, "GetFaceCount"), "cut face count") == 1, "one wall per cut required")
+        wall, = _sequence(get(cut, "GetFaces"), "cut faces")
         indices.append(_unique(app, wall, [h.face for _, h, _ in walls[1:]]))
-    require(len(set(indices)) == len(seeds), "duplicate seed wall")
+    require(len(set(indices)) == len(indices), "duplicate cut wall")
+    # Partition by exact native ownership, never by dimensions or face order.
+    fixed = indices[len(seeds):]
+    pattern_holes = [hole for i, hole in enumerate(holes) if i not in fixed]
     proof = dict(axis_mm=center, disk_mm=disk, normal=normal, depth_mm=depth, radius_mm=outer["radius_mm"],
-                 seeds=[holes[i] for i in indices], holes=holes, **{k: values[k] for k in PARAMETERS})
+                 seeds=[holes[i] for i in indices[:len(seeds)]], holes=pattern_holes,
+                 **{k: values[k] for k in PARAMETERS})
+    if stationary:
+        proof.update(stationary_ids=values["stationary_ids"], stationary_holes=[holes[i] for i in fixed])
     expected = plan(proof)
-    compare(holes, expected if complete else proof["seeds"])
-    planar = area(proof, holes)
+    compare(pattern_holes, expected if complete else proof["seeds"])
+    planar = area(proof, pattern_holes)
     require(abs(volume-planar*depth) <= 1e-4 and all(abs(a-planar) <= 1e-4 for _, _, a in ends),
             "volume or planar area differs")
     return proof
@@ -105,30 +111,33 @@ def _unchanged(before, after):
         require(math.dist(before[key], after[key]) <= 1e-6, "disk or axis moved")
     for key in ("depth_mm", "radius_mm"):
         require(abs(before[key]-after[key]) <= 1e-6, "disk dimensions changed")
-    for previous, current in zip(before["seeds"], after["seeds"]):
-        compare([current], [previous])
+    for key in ("seeds", "stationary_holes"):
+        old, new = before.get(key, []), after.get(key, [])
+        require(len(old) == len(new), "cut membership changed")
+        for previous, current in zip(old, new):
+            compare([current], [previous])
     compare(after["holes"], plan(before))
 
 
-def _sources(app, doc, seeds, axis_feature, pattern):
+def _sources(app, doc, sources, axis_feature, pattern):
     tree = [(item, _types(item)[1]) for item in _list_features(app, doc)]
     cuts = [item for item, kind in tree if kind == "Cut"]
     patterns = [item for item, kind in tree if kind == "CirPattern"]
-    require(len(cuts) == len(seeds) and len(patterns) == int(pattern is not None), "unexpected cuts or patterns")
-    require(len({_unique(app, s, cuts) for s in seeds}) == len(seeds), "duplicate native seeds")
+    require(len(cuts) == len(sources) and len(patterns) == int(pattern is not None), "unexpected cuts or patterns")
+    require(len({_unique(app, s, cuts) for s in sources}) == len(sources), "duplicate native cuts")
     if axis_feature is not None:
         _unique(app, axis_feature, [item for item, kind in tree if kind == "RefAxis"])
     if pattern is not None:
         _match(app, pattern, patterns[0], "pattern")
         _match(app, pattern, tree[-1][0], "last feature")
-    for item in (*seeds, axis_feature, pattern):
+    for item in (*sources, axis_feature, pattern):
         if item is None:
             continue
         controls = _controls(app, doc, item)
         require(not any(controls[k] for k in ("suppressed", "frozen", "rolled_back", "equation_count",
                                                "has_design_table", "view_only")), "unsupported feature state")
-    for seed in seeds:
-        cut = get(seed, "GetDefinition")
+    for item in sources:
+        cut = get(item, "GetDefinition")
         require(_integer(cut.GetEndCondition(True), "cut end") == THROUGH_ALL and get(cut, "BothDirections") is False,
                 "single-direction through-all Cut required")
 
@@ -268,6 +277,8 @@ def _run(ctx, values, result):
     require(_count(selection) == 0, "empty selection required")
     _healthy(doc)
     seeds = [registry.resolve_feature(entry, key) for key in values["seed_ids"]]
+    stationary = [registry.resolve_feature(entry, key) for key in values.get("stationary_ids", [])]
+    sources = [*seeds, *stationary]
     feature = None if create else registry.resolve_feature(entry, values["feature_id"])
     binding = None
     key = values["axis_id"]
@@ -281,9 +292,10 @@ def _run(ctx, values, result):
         axis = registry.resolve_feature(entry, key)
         reference = capture_verified_reference(app, extension, axis)
     axis_feature = axis if binding is None else None
-    _sources(app, doc, seeds, axis_feature, feature)
+    _sources(app, doc, sources, axis_feature, feature)
     result["before_volume_mm3"] = _volume(doc, ctx.operation)
-    before = _disk(app, doc, values, seeds, axis, binding, result["before_volume_mm3"], complete=not create, original=True)
+    before = _disk(app, doc, values, seeds, stationary, axis, binding, result["before_volume_mm3"],
+                   complete=not create, original=True)
     settings = dict(_settings(False, 360, values["total_instances"]), EqualSpacing=True,
                     GeometryPattern=values["geometry_pattern"])
     guard(True)
@@ -301,12 +313,12 @@ def _run(ctx, values, result):
     require(not create or current["modified"] and current["update_stamp"] != initial["update_stamp"],
             "pattern creation did not dirty and advance the model")
     result["diagnostics"] = _healthy(doc)
-    _sources(app, doc, seeds, axis_feature, feature)
+    _sources(app, doc, sources, axis_feature, feature)
     resolved = resolve_verified_reference(extension, reference)
     if axis_feature is not None:
         _match(app, axis_feature, resolved, "reference axis")
     result["after_volume_mm3"] = _volume(doc, ctx.operation)
-    after = _disk(app, doc, values, seeds, resolved, binding, result["after_volume_mm3"], complete=True)
+    after = _disk(app, doc, values, seeds, stationary, resolved, binding, result["after_volume_mm3"], complete=True)
     _unchanged(before, after)
     require(guard(False) == current and _count(selection) == 0, "state changed during readback")
     result["verification"] = dict(after, released=True, equal_spacing=True)
