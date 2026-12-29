@@ -1844,7 +1844,8 @@ OPERATION_CATALOG[volume_diff.OP] = _operation(
     volume_diff.OP, {**volume_diff.PARAMETERS, **volume_diff.ROTATION}, required=tuple(volume_diff.PARAMETERS),
     document_id="required", expected_update_stamp="required",
     description="Compare solid volumes in two open parts. Optionally rotate copies of B about a unit axis and pivot, then translate by "
-                "XYZ mm. Includes hidden solids. Zero intersection does not prove clearance.",
+                "XYZ mm. Each part requires 1-4 solids including hidden bodies, no sheets and at most 2048 faces total. "
+                "Zero intersection does not prove clearance.",
 )
 
 from . import sample_comparison

@@ -7,7 +7,9 @@ from .native_trace import native_call
 from .windows import _com_value, _error
 from .windows_feature_inspection import _same, _state
 from .windows_edge_geometry import observe_edge_geometry
-from .windows_entity_observation import _geometry, _identical, _integer, _sequence
+from .windows_entity_observation import (
+    _geometry, _identical, _integer, _sequence, confirm_face_chain, solid_face_member,
+)
 from .windows_entity_references import _resolve_native, capture_verified_reference
 from .windows_topology_references import (
     PersistentReferenceNativeState, PersistentReferenceScopeMismatch,
@@ -172,6 +174,35 @@ def observe_census(app, document, *, faces_only=False):
     return census
 
 
+# Volume comparisons keep faces only for the lifetime of the request.
+# Persistent snapshots and operations that expose faces retain MAX_MEMBERS.
+MAX_VOLUME_FACES = 2048
+
+
+def _volume_member(obj, method):
+    return solid_face_member(obj, method, "volume-diff", PersistentReferenceTopologyChanged)
+
+
+def observe_volume_census(app, document):
+    solids = _solid_bodies(app, document, 1)
+    counts = _counts(solids, "Face", MAX_VOLUME_FACES)
+    result = []
+    for body, count in zip(solids, counts):
+        if count <= MAX_MEMBERS:
+            faces = _read_members(app, body, "Face", count)
+        else:
+            faces = _sequence(_volume_member(body, "GetFaces"), "GetFaces")
+            if len(faces) != count:
+                raise PersistentReferenceTopologyChanged("incomplete volume face census")
+            confirm_face_chain(app, body, faces, "volume", _volume_member, PersistentReferenceTopologyChanged)
+            for face in faces:
+                owner = _volume_member(face, "GetBody")
+                if not _identical(app, body, owner) or not _identical(app, owner, body):
+                    raise PersistentReferenceTopologyChanged("volume face owner mismatch")
+        result.append(BodyCensus(body, faces, ()))
+    return result
+
+
 def capture_census(app, extension, census):
     def capture(obj):
         return _b64(capture_verified_reference(app, extension, obj))
@@ -225,6 +256,22 @@ def _permutation(app, previous, current, label):
     if len(set(indices)) != len(current):
         raise PersistentReferenceTopologyChanged(f"multiple observed {label} map to one native object")
     return indices
+
+
+def confirm_volume_census(app, before, after):
+    order = _permutation(app, [row.body for row in before], [row.body for row in after], "solid body")
+    for row, index in zip(before, order):
+        old, new = row.faces, after[index].faces
+        if len(old) != len(new):
+            raise PersistentReferenceTopologyChanged("faces count changed during observation")
+        if len(old) <= MAX_MEMBERS:
+            _permutation(app, old, new, "faces")
+            continue
+        # Both enumerations already matched their respective native chains.
+        # Reject order changes rather than falling back to a quadratic match.
+        for pos, (first, second) in enumerate(zip(old, new)):
+            if not _identical(app, first, second) or not _identical(app, second, first):
+                raise PersistentReferenceTopologyChanged(f"volume face changed at index {pos}")
 
 
 def confirm_census(app, before, after):

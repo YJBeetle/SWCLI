@@ -1226,7 +1226,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     entity_commands = entity_parser.add_subparsers(dest="entity_command", required=True)
     volume_diff = entity_commands.add_parser(
-        "volume-diff", help="measure intersection and material added/removed on temporary solid copies")
+        "volume-diff", help="measure intersection and material added/removed on temporary solid copies",
+        description="Compare two parts with 1-4 solids including hidden bodies, no sheets and at most 2048 faces per part.")
     add_document_selector(volume_diff, require_id=True, require_stamp=True)
     volume_diff.add_argument("--other-document", dest="other_document_id", required=True)
     volume_diff.add_argument("--other-update-stamp", type=int, required=True)

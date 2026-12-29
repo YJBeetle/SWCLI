@@ -99,6 +99,41 @@ def face_dispatch(face, name, stage, error=EntityObservationUnavailable):
     return native_call("read", name, lambda: raw.InvokeTypes(member, 0, 1, (9, 0), ()))
 
 
+# SOLIDWORKS 2025 dual interfaces. Keep the raw dispatch results for IsSame
+# and closest-point binding instead of asking for type info on every object.
+_IBODY2 = "{3A075BFD-9962-4431-8321-7AF4903C55AD}"
+_SCAN_METHODS = {
+    "GetFaces": (_IBODY2, 185, 12),  # VT_VARIANT containing the face array
+    "GetFirstFace": (_IBODY2, 1, 9),  # VT_DISPATCH
+}
+
+
+def solid_face_member(native, name, stage, error):
+    import pythoncom
+    from pywintypes import IID
+
+    if name in ("GetBody", "GetNextFace"):
+        return face_dispatch(native, name, stage, error)
+    iid, member, result_type = _SCAN_METHODS[name]
+    raw = getattr(native, "_oleobj_", native)
+    queried = native_call(stage, "QueryInterface." + name,
+                          lambda: raw.QueryInterface(IID(iid), pythoncom.IID_IDispatch))
+    return native_call("read", name, lambda: queried.InvokeTypes(member, 0, 1, (result_type, 0), ()))
+
+
+def confirm_face_chain(app, body, faces, scope, read, error):
+    # A deterministic native successor chain that terminates exactly at
+    # GetFaceCount cannot revisit a face. Cross-check the independent SAFEARRAY
+    # in both directions. Never use Python wrapper identity as native proof.
+    current = read(body, 'GetFirstFace')
+    for index, face in enumerate(faces):
+        if current is None or not _same(app, current, face) or not _same(app, face, current):
+            raise error(f"{scope} face chain disagrees with enumeration at index {index}")
+        current = read(current, "GetNextFace")
+    if current is not None:
+        raise error(scope + " face chain exceeds reported count")
+
+
 def _surface(face: Any) -> Tuple[Any, str]:
     return classify_surface(_com_value(face, "GetSurface"))
 

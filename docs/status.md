@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 大件体积差异
+
+从 `8c4d5994` 开始单独扩大 `entity.volume-diff` 的零件面数范围。验证两次完整遍历、实体归属、体积和文件不变性，保留完整持久引用的现有限制。原生结果待核。
+
 ## v0.6.1 装配引用与工程图关停
 
 [v0.6.1 已发布](https://github.com/YJBeetle/SWCLI/releases/tag/v0.6.1)。`e0e79517` 通过主线[普通 CI #1418](https://github.com/YJBeetle/SWCLI/actions/runs/52175062635)及[完整 CI #1419](https://github.com/YJBeetle/SWCLI/actions/runs/52175080724)。[标签任务 #1420](https://github.com/YJBeetle/SWCLI/actions/runs/52462412375)复用了 #1419 的安装包、源码包和 25 份原生回执。已核对 5 份公开附件的摘要与来源，两个分发包均与原始产物逐字节一致。

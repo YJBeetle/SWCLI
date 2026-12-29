@@ -15,7 +15,7 @@ from typing import Any
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_entity_geometry import _numbers, _direction
-from .windows_entity_observation import _geometry, face_dispatch
+from .windows_entity_observation import _geometry, solid_face_member, confirm_face_chain
 from .windows_entity_references import _reference_bytes
 from .windows_feature_inspection import _same
 
@@ -276,26 +276,8 @@ class AssemblyTargetCensus:
     bindings: tuple
 
 
-# SOLIDWORKS 2025 dual interfaces. Keep the raw dispatch results for IsSame
-# and closest-point binding instead of asking for type info on every object.
-_IBODY2 = "{3A075BFD-9962-4431-8321-7AF4903C55AD}"
-_SCAN_METHODS = {
-    "GetFaces": (_IBODY2, 185, 12),  # VT_VARIANT containing the face array
-    "GetFirstFace": (_IBODY2, 1, 9),  # VT_DISPATCH
-}
-
-
 def _scan_member(native, name):
-    import pythoncom
-    from pywintypes import IID
-
-    if name in ("GetBody", "GetNextFace"):
-        return face_dispatch(native, name, "assembly-targets", AssemblyTargetObservationError)
-    iid, member, result_type = _SCAN_METHODS[name]
-    raw = getattr(native, "_oleobj_", native)
-    queried = native_call("assembly-targets", "QueryInterface." + name,
-                          lambda: raw.QueryInterface(IID(iid), pythoncom.IID_IDispatch))
-    return native_call("read", name, lambda: queried.InvokeTypes(member, 0, 1, (result_type, 0), ()))
+    return solid_face_member(native, name, "assembly-targets", AssemblyTargetObservationError)
 
 
 def _bounded_faces(body, scope, limit, *, scan_limit=None):
@@ -315,15 +297,7 @@ PAIRWISE_FACE_LIMIT = 128
 def _confirm_face_chain(app, body, faces, scope, *, include_small=False, pairwise_limit=PAIRWISE_FACE_LIMIT, read=value):
     if not include_small and len(faces) <= pairwise_limit:
         return
-    # A deterministic native successor chain that terminates exactly at
-    # GetFaceCount cannot revisit a face. Cross-check the independent SAFEARRAY
-    # in both directions. Never use Python wrapper identity as native proof.
-    current = read(body, 'GetFirstFace')
-    for index, face in enumerate(faces):
-        require(current is not None and _same(app, current, face) and _same(app, face, current),
-                f'{scope} face chain disagrees with enumeration at index {index}')
-        current = read(current, 'GetNextFace')
-    require(current is None, scope + ' face chain exceeds reported count')
+    confirm_face_chain(app, body, faces, scope, read, AssemblyTargetObservationError)
 
 
 def instance_identity(source, state, component, expected):

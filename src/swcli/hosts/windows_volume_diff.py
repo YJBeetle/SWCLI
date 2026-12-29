@@ -9,7 +9,7 @@ from .windows import _com_value, _dispatch, _error
 from .windows_dimensions import _variant
 from .windows_entity_observation import _identical, _integer, _sequence
 from .windows_feature_inspection import _same, _state
-from .windows_multibody_references import confirm_census, observe_census
+from .windows_multibody_references import confirm_volume_census, observe_volume_census
 
 
 def _mass(body, temporary):
@@ -109,11 +109,11 @@ def _source(app, doc, stamp):
     if (before["editing"] or before["update_stamp"] != stamp
             or _integer(_com_value(doc, "GetType"), "GetType") != 1):
         raise ValueError("an unchanged part outside sketch edit is required")
-    census = observe_census(app, doc, faces_only=True)
+    census = observe_volume_census(app, doc)
     masses = [_mass(row.body, False) for row in census]
 
     def check():
-        confirm_census(app, census, observe_census(app, doc, faces_only=True))
+        confirm_volume_census(app, census, observe_volume_census(app, doc))
         for row, mass in zip(census, masses):
             _verify(_mass(row.body, False), mass)
         state, current, foreground = _state(app, doc)
