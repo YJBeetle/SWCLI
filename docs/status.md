@@ -4,6 +4,8 @@
 
 ## v0.6.1 装配引用与工程图关停
 
+[v0.6.1 已发布](https://github.com/YJBeetle/SWCLI/releases/tag/v0.6.1)。`e0e79517` 通过主线[普通 CI #1418](https://github.com/YJBeetle/SWCLI/actions/runs/52175062635)及[完整 CI #1419](https://github.com/YJBeetle/SWCLI/actions/runs/52175080724)。[标签任务 #1420](https://github.com/YJBeetle/SWCLI/actions/runs/52462412375)复用了 #1419 的安装包、源码包和 25 份原生回执。已核对 5 份公开附件的摘要与来源，两个分发包均与原始产物逐字节一致。
+
 [装配引用](verification/assembly-reference-diagnostics.md)的 Windows 原生对照包括缺件、LFS 指针、冲突标记、还原、主动压缩及嵌套装配。`9609cd9f` 的三实例装配能复现 `matches_request=true` 且 `api_errors=2`。SDK、CLI 入口与 MCP 桥接读取同一会话，整机覆盖不完整，指定组件对已加载。`lost22903` 的清理失败单独保留。分支 CI 发现 SDK 类型标注和 Python 3.9 测试补丁两个问题，分别在 `9609cd9f` 和 `4ac50eee` 修正。
 
 [工程图默认环境对照](verification/drawing-shutdown-215.md#默认设置下的独立对照)在同一工作区复现了直接开图和 SDK 开图后 CAD 退出 1，单独打开零件退出 0。文件未变。用户配置未调整，保留进程退出限制。
