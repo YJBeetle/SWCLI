@@ -2,6 +2,13 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 双配置截面替换、圆角阵列与面追溯
+
+开发版，未发布。Windows SOLIDWORKS 2025 SP5 合成件两次制样及五轮专项均正常退出，无强制清理。集成后 447 项定向测试通过。CLI 和 MCP 仅离线验证。
+
+- `d978c980` 通过公开 SDK [等量替换截面](verification/loft-edit-130.md#双配置等量替换截面)并保存，独立原生脚本只读复查两个配置。[贯穿切除与孔口圆角](verification/radial-pattern.md#贯穿切除与孔口圆角)通过公开 SDK 创建和独立重开核验，另一个孔不参与阵列。
+- `dbe749d2` 在同一路径的两个保存版本上通过公开 SDK [见证点只读追溯](verification/entity-counts.md#见证点只读追溯)。矩形面分裂、合并和边界拒绝均符合预期。两次构建的 wheel SHA-256 分别为 `0c0ea57421a160ef0459c423a90fc50b9a80efbaf1178733f173b4caf8d8b09e` 和 `30a8860c77c83d7b3e82684992a1b7fb0cb605f0c041f042dd469c66b18dfdae`。
+
 ## 放样增补、组合阵列和分裂合并追溯
 
 开发版 `0b0ce2d8`，未发布。Windows SOLIDWORKS 2025 SP5 合成件五轮正常退出。413 项定向测试通过。CLI 与 MCP 仅离线验证。

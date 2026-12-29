@@ -4,6 +4,8 @@
 
 ## 当前进度
 
+开发版共 234 项操作，222 项直接 CLI 命令。新增[双配置等量替换截面](verification/loft-edit-130.md#双配置等量替换截面)、[切除与孔口圆角共同阵列](verification/radial-pattern.md#贯穿切除与孔口圆角)和[矩形面见证点追溯](verification/entity-counts.md#见证点只读追溯)。
+
 **v0.6.1 增加[装配引用诊断](verification/assembly-reference-diagnostics.md)和[工具改进](#p2--工具与使用体验)。** 仍有 233 项公开操作、221 个直接 CLI 命令。单独核对整机和指定组件对的加载情况后，再决定是否可以扫描。开发版已验证[两件各 2048 面的体积差异](verification/volume-diff.md#部分重叠与净变化为零)。开发版已实测[区域选面和整组边映射](verification/entity-counts.md#球形选区与完整边映射)，保留[放样件求交超差](verification/volume-diff.md#曲面件对照)作为待查项。
 
 **v0.6.0 的一份计划已能执行改参、拉伸、显式保存和独立只读核验。** [21 项验收清单](verification/modeling-progress.md)列出三组场景的实测范围与遗留问题。[审查后的专项复核](verification/review-210.md)已验证未保存零件试改和应用。[工程图退出异常](verification/drawing-shutdown-215.md)与该工作区的 WPF 触笔输入设置有关，默认设置下仍可复现。[放样自动范围](verification/loft-edit-130.md)尚未证实可写，v0.6.0 提前拒绝。圆柱扫描在求交结果矛盾时提供[接触诊断](verification/assembly-motion.md#圆柱交集矛盾时的诊断)。已安装版本以运行中的 daemon 公布的能力为准。
@@ -59,7 +61,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 ## 复杂零件的后续回归
 
 - [零件体积差异](verification/volume-diff.md#读数与限制)在 v0.6.1 仍要求每件合计不超过 64 面。开发版已用[自建台阶件](verification/volume-diff.md#开发版大件对照)验证每件上限 2048 面，2049 面拒绝。锥面、圆角和放样件共 41 个局部采样通过。继续排查放样件部分重叠超差和完全重合时的体积异常。
-- 全量引用与扫描使用不同预算。开发版新增[大件完整只读快照](verification/entity-counts.md#大件完整拓扑快照)，最多 1024 面、3072 边，已实测 762 面、2247 边台阶件。2048 面扫描预算单独计算。已核对[锥面、圆角、阵列放样及百孔板](verification/entity-counts.md#曲面件的完整引用重开对照)重开后的全部引用。已验证[四实体放样面重排](verification/entity-counts.md#四实体放样面重排)。[新增面边重定位](verification/entity-counts.md#局部新增面边后的引用重定位)已实测，默认仍严格比对。[成员减少与引用冲突](verification/entity-counts.md#成员减少与引用冲突)可报告数量变化和冲突索引。[平面分裂和合并](verification/entity-counts.md#切槽分裂与删除合并的原生引用)已私有实测，旧引用可指向单片或共同指向恢复面。后续验证自由曲面和局部目标追溯。
+- 全量引用与扫描使用不同预算。开发版新增[大件完整只读快照](verification/entity-counts.md#大件完整拓扑快照)，最多 1024 面、3072 边，已实测 762 面、2247 边台阶件。2048 面扫描预算单独计算。已核对[锥面、圆角、阵列放样及百孔板](verification/entity-counts.md#曲面件的完整引用重开对照)重开后的全部引用。已验证[四实体放样面重排](verification/entity-counts.md#四实体放样面重排)。[新增面边重定位](verification/entity-counts.md#局部新增面边后的引用重定位)已实测，默认仍严格比对。[成员减少与引用冲突](verification/entity-counts.md#成员减少与引用冲突)可报告数量变化和冲突索引。[平面分裂和合并](verification/entity-counts.md#切槽分裂与删除合并的原生引用)已补公开 SDK 只读验证，旧引用可指向单片或共同指向恢复面。后续验证自由曲面和局部目标追溯。
 - 已实测[四引导指定实体放样切除](verification/guided-loft.md#四引导指定实体切除)和[两种子阵列保留中心孔](verification/radial-pattern.md#公开-sdk-保留孔实测)。已用 SDK 实测[已有放样四条引导线减至两条再恢复](verification/loft-edit-130.md#增减引导线的原生对照)。公开 SDK 已验证[混合种子创建及重开](verification/radial-pattern.md#公开-sdk-混合创建及重开)和[已有放样修改后的四实例阵列](verification/loft-edit-130.md#带下游圆周阵列的专项入口)。公开 SDK 已实测[切除与倒角组合](verification/radial-pattern.md#公开-sdk-倒角组合阵列)和[双配置放样移除引导线](verification/loft-edit-130.md#双配置公开-sdk-编辑与独立重开)。本轮已公开验证[双配置按序增补](verification/loft-edit-130.md#双配置按序增补)和[双切除与关联倒角](verification/radial-pattern.md#双切除与一个关联倒角)的 SDK 路径。后续验证更多配置、种子组合和下游重建。
 - 扫描继续报告调用方给定姿态的原生观测、未知结果和采样间隔。齿隙、传动误差和参数搜索依赖使用方选定的几何基准与工程假设，由调用方计算。
 
