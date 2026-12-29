@@ -6335,6 +6335,7 @@ class _FeatureRadialPatternParametersRequired(TypedDict):
 
 class FeatureRadialPatternParameters(_FeatureRadialPatternParametersRequired, total=False):
     stationary_ids: List[str]
+    simple_hole_id: str
 
 
 class FeatureRadialPatternResultMutation(TypedDict):
@@ -6347,6 +6348,13 @@ class FeatureRadialPatternResultMutation(TypedDict):
 class FeatureRadialPatternResultVerificationSeedsItem(TypedDict):
     center_mm: List[float]
     radius_mm: float
+
+
+class FeatureRadialPatternResultVerificationSimpleHole(TypedDict):
+    feature_id: str
+    diameter_mm: float
+    scope_body_count: Literal[1]
+    released: Literal[True]
 
 
 class _FeatureRadialPatternResultVerificationRequired(TypedDict):
@@ -6368,6 +6376,7 @@ class _FeatureRadialPatternResultVerificationRequired(TypedDict):
 class FeatureRadialPatternResultVerification(_FeatureRadialPatternResultVerificationRequired, total=False):
     stationary_ids: List[str]
     stationary_holes: List[FeatureRadialPatternResultVerificationSeedsItem]
+    simple_hole: FeatureRadialPatternResultVerificationSimpleHole
 
 
 class _FeatureRadialPatternResultRequired(TypedDict):
@@ -6393,6 +6402,7 @@ class FeatureRadialPatternResult(_FeatureRadialPatternResultRequired, total=Fals
     rebuilt: bool
     diagnostics: DocumentCreateResultDiagnostics
     stationary_ids: List[str]
+    simple_hole_id: str
 
 
 class _FeatureVerifyRadialPatternParametersRequired(TypedDict):
@@ -6405,35 +6415,6 @@ class _FeatureVerifyRadialPatternParametersRequired(TypedDict):
 
 class FeatureVerifyRadialPatternParameters(_FeatureVerifyRadialPatternParametersRequired, total=False):
     stationary_ids: List[str]
-
-
-class FeatureVerifyRadialPatternResultVerificationSimpleHole(TypedDict):
-    feature_id: str
-    diameter_mm: float
-    scope_body_count: Literal[1]
-    released: Literal[True]
-
-
-class _FeatureVerifyRadialPatternResultVerificationRequired(TypedDict):
-    axis_mm: List[float]
-    normal: List[float]
-    disk_mm: List[float]
-    depth_mm: float
-    radius_mm: float
-    seeds: List[FeatureRadialPatternResultVerificationSeedsItem]
-    holes: List[FeatureRadialPatternResultVerificationSeedsItem]
-    geometry_pattern: bool
-    total_instances: int
-    seed_ids: List[str]
-    axis_id: str
-    released: Literal[True]
-    equal_spacing: Literal[True]
-
-
-class FeatureVerifyRadialPatternResultVerification(_FeatureVerifyRadialPatternResultVerificationRequired, total=False):
-    stationary_ids: List[str]
-    stationary_holes: List[FeatureRadialPatternResultVerificationSeedsItem]
-    simple_hole: FeatureVerifyRadialPatternResultVerificationSimpleHole
 
 
 class _FeatureVerifyRadialPatternResultRequired(TypedDict):
@@ -6453,7 +6434,7 @@ class FeatureVerifyRadialPatternResult(_FeatureVerifyRadialPatternResultRequired
     document: DocumentState
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    verification: FeatureVerifyRadialPatternResultVerification
+    verification: FeatureRadialPatternResultVerification
     before_volume_mm3: float
     after_volume_mm3: float
     rebuilt: bool

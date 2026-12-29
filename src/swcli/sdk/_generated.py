@@ -1869,7 +1869,7 @@ class FeatureOperations:
         return cast("Response[models.FeatureLinearPatternResult]", self._client._execute('feature.linear-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def radial_pattern(self, *, axis_id: str, seed_ids: List[str], geometry_pattern: bool, total_instances: int, stationary_ids: Union[List[str], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureRadialPatternResult]:
+    def radial_pattern(self, *, axis_id: str, seed_ids: List[str], geometry_pattern: bool, total_instances: int, stationary_ids: Union[List[str], Unset] = UNSET, simple_hole_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureRadialPatternResult]:
         """feature.radial-pattern; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['axis_id'] = axis_id
@@ -1878,6 +1878,8 @@ class FeatureOperations:
         parameters['total_instances'] = total_instances
         if stationary_ids is not UNSET:
             parameters['stationary_ids'] = stationary_ids
+        if simple_hole_id is not UNSET:
+            parameters['simple_hole_id'] = simple_hole_id
         return cast("Response[models.FeatureRadialPatternResult]", self._client._execute('feature.radial-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
