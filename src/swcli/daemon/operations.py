@@ -1848,7 +1848,8 @@ def _motion_scan(context, values, operation, scanner):
 def entity_volume_diff(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_volume_diff import compare
 
-    return _with_document(compare(context, values), context.documents, context.entry, session_id=context.session_id)
+    return _with_document(compare(context, values, large_parts=True), context.documents, context.entry,
+                          session_id=context.session_id)
 
 
 @_register_handler

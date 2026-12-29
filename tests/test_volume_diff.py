@@ -163,6 +163,24 @@ class VolumeDiffTests(MultibodyFixture):
         self.assertEqual((r["intersection_mm3"], r["net_mm3"], r["added_mm3"], r["removed_mm3"]),
                          (0., 2., 12., 10.))
 
+    def test_only_public_volume_operation_opts_in_to_large_parts(self):
+        from swcli.hosts import windows_volume_diff, windows_multibody_references as refs
+
+        body = self.bodies[0]
+        faces = [SimpleNamespace(GetBody=lambda: body) for _ in range(65)]
+        for i, face in enumerate(faces):
+            face.GetNextFace = lambda i=i: faces[i + 1] if i < 64 else None
+        body.GetFaces = lambda: faces
+        body.GetFirstFace = lambda: faces[0]
+        body.GetFaceCount = lambda: len(faces)
+        with self.assertRaisesRegex(refs.PersistentReferenceUnsupportedScope, "limit=64"):
+            windows_volume_diff._source(self.app, self.doc, 12)
+        body.Copy.assert_not_called()
+        with mock.patch.object(refs, "_volume_member", side_effect=lambda obj, name: getattr(obj, name)()):
+            result = self.run_case()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["intersection_mm3"], 6.)
+
     def test_wrong_scope_stops_before_copy(self):
         self.assertFalse(self.run_case(other_update_stamp=13)["ok"])
         for b in self.bodies:

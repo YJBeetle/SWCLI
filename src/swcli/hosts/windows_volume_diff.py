@@ -9,7 +9,9 @@ from .windows import _com_value, _dispatch, _error
 from .windows_dimensions import _variant
 from .windows_entity_observation import _identical, _integer, _sequence
 from .windows_feature_inspection import _same, _state
-from .windows_multibody_references import confirm_volume_census, observe_volume_census
+from .windows_multibody_references import (
+    confirm_census, confirm_volume_census, observe_census, observe_volume_census,
+)
 
 
 def _mass(body, temporary):
@@ -104,16 +106,21 @@ def _intersections(modeler, a, b, *, details=None, observe_face=None, check_piec
     return masses
 
 
-def _source(app, doc, stamp):
+def _source(app, doc, stamp, *, large_parts=False):
     before, edit, active = _state(app, doc)
     if (before["editing"] or before["update_stamp"] != stamp
             or _integer(_com_value(doc, "GetType"), "GetType") != 1):
         raise ValueError("an unchanged part outside sketch edit is required")
-    census = observe_volume_census(app, doc)
+    # Preview and apply paths retain the original scope, including for dirty copies.
+    def observe():
+        return observe_volume_census(app, doc) if large_parts else observe_census(app, doc, faces_only=True)
+
+    confirm = confirm_volume_census if large_parts else confirm_census
+    census = observe()
     masses = [_mass(row.body, False) for row in census]
 
     def check():
-        confirm_volume_census(app, census, observe_volume_census(app, doc))
+        confirm(app, census, observe())
         for row, mass in zip(census, masses):
             _verify(_mass(row.body, False), mass)
         state, current, foreground = _state(app, doc)
@@ -123,7 +130,7 @@ def _source(app, doc, stamp):
     return before["configuration"], census, masses, check
 
 
-def compare(context, params):
+def compare(context, params, *, large_parts=False):
     app = context.app
     checks = []
     result = dict(action=OP, ok=False)
@@ -131,9 +138,11 @@ def compare(context, params):
         other = context.documents.resolve(params["other_document_id"], session_id=context.session_id)
         if _same(app, context.entry.document, other.document):
             raise ValueError("distinct documents required")
-        left, source, masses, check = _source(app, context.entry.document, context.expected_update_stamp)
+        left, source, masses, check = _source(
+            app, context.entry.document, context.expected_update_stamp, large_parts=large_parts)
         checks.append(check)
-        right, target, other_masses, check = _source(app, other.document, params["other_update_stamp"])
+        right, target, other_masses, check = _source(
+            app, other.document, params["other_update_stamp"], large_parts=large_parts)
         checks.append(check)
         moving = any(params["translation_mm"]) or bool(params.get("angle_deg"))
         transform = _transform(app, params) if moving else None
