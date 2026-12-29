@@ -25,6 +25,9 @@ class Configurations(test_loft_edit.LoftEditFixture):
         self.stamps = {"Peer": 240}
         self.app.GetDocumentCount = 1
         self.app.Visible = False
+        for feature in [self.cut, *self.profiles, *self.guides]:
+            feature.reference = feature.Name.encode()
+            self.objects[feature.reference] = feature
         self.doc.Extension.HasDesignTable = False
         self.doc.GetConfigurationByName = lambda n: Obj(Name=n, GetParent=None)
         self.doc.GetConfigurationCount = 2
@@ -48,6 +51,31 @@ class Configurations(test_loft_edit.LoftEditFixture):
     def edit_owned(self):
         with open_modes_host_scope(True):
             return self.run_edit()
+
+    def test_peer_rebuilt_handles_require_original_reference(self):
+        def rebuild(top):
+            if self.doc.ConfigurationManager.ActiveConfiguration.Name == "Peer":
+                from copy import copy
+                fresh = copy(self.cut)
+                prior = self.doc.FeatureByName
+                self.doc.FeatureByName = lambda name: fresh if name == fresh.Name else prior(name)
+                self.objects[fresh.reference] = fresh
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.edit_owned()
+        self.assertTrue(result["ok"], result.get("error"))
+
+    def test_peer_conflicting_cut_reference(self):
+        def rebuild(top):
+            if self.doc.ConfigurationManager.ActiveConfiguration.Name == "Peer":
+                self.objects[self.cut.reference] = self.guides[0]
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("cut reference changed", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.cut.ModifyDefinition.assert_called_once()
 
     def test_both_configs(self):
         validate_operation_request(OP, self.plan, **self.ctx)

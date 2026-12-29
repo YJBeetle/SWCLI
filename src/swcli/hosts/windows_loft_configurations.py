@@ -5,6 +5,7 @@ from .. import loft_edit
 from ..topology_references import document_path
 from . import windows_loft_edit as loft
 from .windows import _com_value as read
+from .windows_entity_references import capture_verified_reference, resolve_verified_reference
 from .windows_feature_depth import _running_command
 from .windows_loft_scope import require, same
 from .windows_loft_selection import _private
@@ -32,14 +33,22 @@ def _initial(app, doc, frame, plan):
     registry = {}
     hits = loft._bind(app, doc, frame, plan["profiles"], plan["guides"], registry)
     masses = loft._inventory(app, doc, originals, 0, snapshot)
-    return snapshot, originals, cut, registry, hits, masses
+    # Capture while this configuration is active. A different configuration's
+    # rebuild may invalidate even the feature wrappers retained by this one.
+    extension = read(doc, "Extension")
+    refs = {name: capture_verified_reference(app, extension, obj)
+            for name, obj in [(plan["feature_name"], cut), *registry.items()]}
+    return snapshot, originals, refs, hits, masses
 
 
 def _rebind(app, doc, frame, plan, baseline, edited):
-    snapshot, originals, cut, registry, hits, masses = baseline
+    snapshot, originals, refs, hits, masses = baseline
+    extension = read(doc, "Extension")
+    registry = {name: resolve_verified_reference(extension, ref) for name, ref in refs.items()}
+    cut = registry.pop(plan["feature_name"])
     current, entry = loft._resolve(app, doc, frame, plan["feature_name"], "BlendCut")
-    require(entry["index"] == plan["feature_index"] and same(app, cut, current),
-            "cut changed across configuration switch")
+    require(entry["index"] == plan["feature_index"], "cut index changed across configuration switch")
+    require(same(app, cut, current), "cut reference changed across configuration switch")
     bodies = loft.bind_after_cut(app, doc, current, originals, 0, snapshot, "rebuilt", {})
     if not edited:
         census = loft.observe_census(app, doc)
