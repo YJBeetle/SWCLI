@@ -33,6 +33,22 @@ def desired(plan):
     return profiles, guides, scope
 
 
+def _ordered_resize(old, new):
+    # A size change is either pure insertion or pure removal. Preserve the
+    # relative order of every retained reference, including non-adjacent ones.
+    shorter, longer = sorted((old, new), key=len)
+    return bool(shorter) and [name for name in longer if name in shorter] == shorter
+
+
+def verify_retained(old, new, before, after):
+    if not _ordered_resize(old, new):
+        raise ValueError("guide count change requires ordered insertion or removal")
+    for name in set(old).intersection(new):
+        first, last = before[old.index(name)], after[new.index(name)]
+        if len(first) != len(last) or any(math.dist(p, q) > 1e-6 for p, q in zip(first, last)):
+            raise ValueError("retained guide intersections changed")
+
+
 def validate(plan, snapshot):
     intent, scope = plan["intent"], plan["expected_scope"]
     profiles, guides = plan["profiles"], plan["guides"]
@@ -49,7 +65,10 @@ def validate(plan, snapshot):
     old = profiles if intent == "replace-profiles" else guides
     if replacing:
         new = plan["replacement"]
-        if len(old) != len(new) or set(old) == set(new):
+        if intent == "replace-guides" and len(old) != len(new):
+            if not _ordered_resize(old, new):
+                raise ValueError("guide count change requires ordered insertion or removal")
+        elif len(old) != len(new) or set(old) == set(new):
             raise ValueError("replace references with distinct sketches preserving source count")
     all_names = [plan["feature_name"], *profiles, *guides]
     for name in plan.get("replacement", ()):
@@ -184,6 +203,11 @@ def check_result(result):
                 or row["target_verified"] != (row["scope"] in ("explicit", "automatic"))
                 or row["scope"] == "automatic" and evidence["solid_count"] != 1):
             raise ValueError("inconsistent actual scope")
+    if evidence["intent"] == "replace-guides" and len(first["guides"]) != len(last["guides"]):
+        if first["profiles"] != last["profiles"] or first["scope"] != "explicit" or last["scope"] != "explicit":
+            raise ValueError("guide count change requires unchanged profiles and explicit target")
+        verify_retained(first["guides"], last["guides"],
+                        evidence["intersections_before_mm"], evidence["intersections_after_mm"])
 
 
 def classify(raw):

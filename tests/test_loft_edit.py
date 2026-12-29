@@ -87,11 +87,75 @@ class LoftEditTests(MultibodyFixture):
         return result
 
     def test_replacements_and_clients(self):
+        self.check_replacements_and_clients()
+
+    def prepare_resize(self, old, new):
+        handles = {g.Name: g for g in self.guides}
+        self.plan.update(guides=list(old), replacement=list(new))
+        validate_operation_request(OP, self.plan, **self.ctx)
+        self.data.GuideCurves = [handles[n] for n in old]
+        self.data.GetGuideCurvesCount = lambda: len(self.data.GuideCurves)
+
+    def test_insert_guide_between_retained_guides(self):
+        self.prepare_resize("GH", "GKH")
+        self.check_replacements_and_clients()
+
+    def test_remove_nonadjacent_guides_without_deleting_sketches(self):
+        self.prepare_resize("GHK", "H")
+        self.check_replacements_and_clients()
+
+    def test_retained_guide_drifts_before_access(self):
+        self.prepare_resize("GHK", "GK")
+        self.pierce.side_effect = [[[x, i, 0] for i in range(2)] for x in (1, 2, 3, 1, 4)]
+        result = self.run_edit()
+        self.assertIn("retained guide", result["error"]["message"])
+        self.assertFalse(result["attempted"])
+        self.data.AccessSelections.assert_not_called()
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_wrong_native_guide_count_after_commit(self):
+        self.prepare_resize("GH", "GKH")
+        self.data.GetGuideCurvesCount = 2
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.assertIn("definition counts", result["error"]["message"])
+        self.cut.ModifyDefinition.assert_called_once()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_detached_guide_changed_after_commit(self):
+        self.prepare_resize("GHK", "GK")
+        lookup = self.doc.FeatureByName
+        replacement = Obj(Name="H", GetTypeName2="3DProfileFeature", _oleobj_=object())
+        self.doc.FeatureByName = lambda n: replacement if n == "H" and self.stamp >= 14 else lookup(n)
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("detached guide", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_resize_invalid_request(self):
+        for changes in (dict(replacement=[]), dict(replacement=["H", "K", "G"]),
+                        dict(guides=["G", "H", "K"], replacement=["K", "H"]),
+                        dict(replacement=["G", "X", "Y"]), dict(replacement=["H", "H", "K"]),
+                        dict(intent="replace-profiles", replacement=["P3", "P4", "P5"])):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.plan, **changes), **self.ctx)
+
+    def test_resize_forged_retained_intersections(self):
+        self.prepare_resize("GHK", "GK")
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        result["loft_edit"]["intersections_after_mm"][1][0][0] += 1
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, result)
+
+    def check_replacements_and_clients(self):
         result = self.run_edit()
         self.assertTrue(result["ok"], result)
         self.cut.ModifyDefinition.assert_called_once()
         self.data.ReleaseSelectionAccess.assert_called_once()
-        self.assertEqual(result["loft_edit"]["after"]["guides"], ["G", "K"])
+        self.assertEqual(result["loft_edit"]["after"]["guides"], self.plan["replacement"])
         command = ["document", "edit-loft", "--document", self.ctx["document_id"], "--if-update-stamp", "12",
                    "--lease", self.ctx["lease_id"], "--plan", json.dumps(self.plan)]
         self.assertEqual(_typed_operation(build_parser().parse_args(command)),
@@ -100,7 +164,7 @@ class LoftEditTests(MultibodyFixture):
         with patch("swcli.sdk.client.call_daemon", return_value=reply):
             client = Client(session_id="writer")
             client.document.edit_loft(**self.plan, **self.ctx, request_id="id").require_result()
-            bad = dict(self.plan, replacement=["K", "H"])
+            bad = dict(self.plan, replacement=["K"] if len(self.plan["guides"]) == 3 else ["K", "H"])
             with self.assertRaises(ProtocolError):
                 client.document.edit_loft(**bad, **self.ctx, request_id="id")
         with patch("swcli.mcp.call_daemon", return_value=reply):

@@ -320,6 +320,9 @@ def execute(app, doc, prior, plan, guard, inspect, result):
     desired = loft_edit.desired(plan)
     proof["intersections_before_mm"] = _bind(app, doc, frame, *expected[:2], registry)
     hits = _bind(app, doc, frame, *desired[:2], registry) if desired[:2] != expected[:2] else None
+    resize = len(expected[1]) != len(desired[1])
+    if resize:
+        loft_edit.verify_retained(expected[1], desired[1], proof["intersections_before_mm"], hits)
     for name in plan.get("replacement", ()):
         if name not in plan["profiles"] + plan["guides"]:
             require(read(registry[name], "GetOwnerFeature") is None, "replacement already consumed")
@@ -364,6 +367,14 @@ def execute(app, doc, prior, plan, guard, inspect, result):
         require(_matrix(app, rebuilt_bodies, final_bodies, "loft edit release") == list(range(len(originals))),
                 "rebuilt body identity changed across selection release")
     actual = proof["intersections_after_mm"] = _bind(app, doc, end, *desired[:2], registry)
+    if resize:
+        loft_edit.verify_retained(expected[1], desired[1], proof["intersections_before_mm"], actual)
+        # Detach only the reference. Never silently accept deletion, suppression
+        # or identity replacement of the source sketch.
+        for name in expected[1]:
+            if name not in desired[1]:
+                detached, _ = _resolve(app, doc, end, name, "3DProfileFeature")
+                require(same(app, registry[name], detached), "detached guide identity changed")
     wanted = hits if hits is not None else proof["intersections_before_mm"]
     require(all(math.dist(a, b) <= TOL for row, row2 in zip(actual, wanted)
                 for a, b in zip(row, row2)), "loft intersections changed")
