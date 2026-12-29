@@ -99,3 +99,10 @@ CLI 接受 `swcli feature guided-loft --plan "$PLAN" --document "$DOC" --if-upda
 | 切除首次失败 | 158 | 1 | `5dce92cd83efb7cfb803c21ec1249749242239ff9d0a8b06dd49c294d38269c4` |
 | 切除写入 | 167 | 0 | `9cddf24b3a8851432cb5e1ba7135d2be9d1ffaa21df6eb1617ec844cad24daf3` |
 | 切除重开 | 167 | 0 | `ed46a9d4c6be6806d51a1b222684ab40e7960498ab83511d0f89d51f1ac4fa55` |
+
+
+## 四引导指定实体切除
+
+Windows SOLIDWORKS 2025 SP5，`fc034826`，公开 SDK。自建双实体零件上，三个矩形截面共用四条通过相应角点的三维方程引导线。写入时核对选择顺序、原生定义、目标范围和重建。保存后由另一个 CAD 进程只读重开，核对切除放样、特征健康、两实体体积及对照实体面积。目标剩余 2318.394490 mm³，对照体积 60π mm³。读回没有重新访问定义或重新验证四条引导线的身份。已有放样的编辑与范围核验接口仍按各自原有限制执行。
+
+制样、写入、读回均正常退出，保存件 SHA-256 为 `8c8d77bf7a621479afdf2bc0e5546c94f0312906c10941b2fb49c83e2fbb9b3e`。写入和读回归档分别为 `3a24976eafad87ff9192647cdbbebd72bee5be6bafef9eae4859206d5a3fcbb7` 和 `0409fec31a8df85fb151967c83d86cf595138bd621449345785a5266f109e2c2`。

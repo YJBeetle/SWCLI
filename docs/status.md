@@ -2,9 +2,19 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 大件快照、引导放样与阵列
+
+基于 `2899b4c6`。开发版已用 Windows SOLIDWORKS 2025 SP5 和公开 Python SDK 分别验证以下能力，尚未发版。
+
+- `bc73df50` 的[只读完整快照](verification/entity-counts.md#大件完整拓扑快照)覆盖 762 面、2247 边合成件，同一会话关闭重开后全部比对通过。写入所用的旧引用格式及数量限制不变。
+- `fc034826` 的[四引导切除](verification/guided-loft.md#四引导指定实体切除)完成双实体指定目标创建与保存，独立重开确认特征及几何。
+- `47796910` 的[两种子阵列](verification/radial-pattern.md#公开-sdk-保留孔实测)在独立只读重开后核对 14 个阵列孔和 1 个保留孔。
+
+整合回归在 Python 3.9 和 3.14 各通过 339 项。组装后只读拓扑路径调整了容量及跟踪标签，放样和阵列验证未重复计作整包回归。
+
 ## 曲面与大件局部核验
 
-开发版 `eb97a2a3` 和 `96311b2a` 已在 Windows SDK 验证[球形区域选面、边映射和超限预检](verification/entity-counts.md#球形选区与完整边映射)。[曲面件对照](verification/volume-diff.md#曲面件对照)的 41 个采样通过，放样件部分重叠超差，完全重合时按原限制拒绝。完整引用仍限单实体、面和边各 64。
+开发版 `eb97a2a3` 和 `96311b2a` 已在 Windows SDK 验证[球形区域选面、边映射和超限预检](verification/entity-counts.md#球形选区与完整边映射)。[曲面件对照](verification/volume-diff.md#曲面件对照)的 41 个采样通过，放样件部分重叠超差，完全重合时按原限制拒绝。单实体短期 ID 映射仍限面和边各 64。
 
 ## 大件体积差异
 

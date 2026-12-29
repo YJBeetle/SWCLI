@@ -256,3 +256,60 @@ if hit is not None:
 在已保存的单实体零件上，调用 `entity.reference-create` 时指定 `kind="edge"`、当前边 ID 和 `include_edge_map=True`。重开后用返回的 `reference` 调用 `entity.reference-resolve`，再次指定 `include_edge_map=True`。两次都需显式传入各自的文档 ID 和更新戳。CLI 两步均可加 `--include-edge-map`。在结果中用 `edge_map.edge_ids[edge_map.target_index]` 取目标。其他 ID 同样按捕获时的顺序返回。任一成员缺失或身份有歧义就拒绝，不能沿用关闭前的 ID，也不授予写权限。
 
 `96311b2a` 在同一 CAD 会话关闭重开 7 面 14 边件，逐边核对映射和几何，目标下标 12。一次解析复用全部面的身份核验和全部边的匹配结果。完整引用仍限面、边各 64。64 面 186 边件先读两个计数就拒绝，跟踪中该请求没有读取面边数组或持久引用。归档 SHA-256 为 `099d3898e14604432cd5e0f444eed5e9f47aa1e41c16214313cdbb587e00ecd7`。
+
+
+## 大件完整拓扑快照
+
+开发版的 `entity.reference-snapshot` 与 `entity.reference-compare` 增加 `large_topology=True`。适用于已保存的单配置零件，包含隐藏实体，要求 1–4 个实体且没有曲面体。文件路径及配置必须相同。每次都要显式提供相应会话里的文档 ID 和当前更新戳。读回时允许沿用保存好的快照，旧文档 ID 和旧短期面边 ID 不能跨重开使用。
+
+| 场景 | 建议入口 | 边界 |
+| --- | --- | --- |
+| 只测部分区域 | `surface-page`、`edge-page` | 逐页读取，不发完整引用 |
+| 重开后恢复一组短期 ID | `reference-create`、`reference-resolve` | 单实体，面、边各 64 |
+| 原有多实体引用 | 默认 `reference-snapshot`、`reference-compare` | 2–4 个实体，面、边合计分别不超过 64，`swref2.` |
+| 大件完整只读比对 | 两步都加 `--large-topology` | 每件合计最多 1024 面、3072 边，`swref3.` 最长 4 MiB |
+
+```sh
+swcli entity reference-snapshot --large-topology --document "$DOC" --if-update-stamp "$STAMP" --json > snapshot.json
+# 重开原路径，重新获取 DOC 和 STAMP
+swcli entity reference-compare --large-topology --reference-file snapshot.json --document "$DOC" --if-update-stamp "$STAMP" --json
+```
+
+CLI 引用文件限制为 8 MiB。使用完整 JSON 回执时注意重定向编码，也可以仅保存含 `reference` 的 JSON 对象。SDK 可直接传入令牌。
+
+```python
+saved = client.entity.reference_snapshot(
+    large_topology=True, document_id=doc_id, expected_update_stamp=stamp,
+).require_result()
+# 重开后刷新文档及更新戳
+live = client.entity.reference_compare(
+    large_topology=True, reference=saved["reference"],
+    document_id=reopened_id, expected_update_stamp=reopened_stamp,
+).require_result()
+for mapping in live["correspondence"]:
+    body = live["bodies"][mapping["body"]]
+    for old_index, new_index in enumerate(mapping["edges"]):
+        print(old_index, body["edges"][new_index])
+```
+
+快照记录所有实体、面和边。比较结果按旧实体顺序列出对应的当前实体下标，每个实体内再分别列出面和边的当前下标。原生引用能唯一解析并不保证尺寸没变，调用方仍应按映射核对需要保护的几何量。这个令牌不授予编辑权限，不能传给放样等写操作。
+
+执行时先读计数，再用原生面链复核面数组。按两侧邻面对边分组，同一对邻面最多允许 64 条边，组内核对重复身份。持久引用的字节只用于查找当前候选和排除歧义，命中仍需 SOLIDWORKS 双向身份一致。两次请求之间允许重新排序。单次读取中若枚举顺序变化、成员缺失、归属不明或终态不一致，就不返回成功快照。数量在限额内仍可能因引用过长、几何描述不可用或无法证明一一对应而拒绝。
+
+### Windows SDK 实测
+
+自建单实体台阶件在 SOLIDWORKS 2025 SP5 中只读捕获，关闭后在同一 CAD 会话重开，再比对所有面边的排列和几何。表中为单次 SDK 业务请求耗时，不含 CAD 启动和打开文件。
+
+| 候选 | 面 | 边 | 引用字符数 | 捕获 | 重开后比对 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `47796910` | 64 | 186 | 226675 | 8.51 s | 11.02 s |
+| `e476985e` | 463 | 1362 | 1763970 | 45.57 s | 58.74 s |
+| `bc73df50` | 762 | 2247 | 2923139 | 64.18 s | 67.99 s |
+
+在 `e476985e` 的 512 面限制下，762 面样件在 0.125 s 内读取计数后拒绝，未读取成员数组或持久引用。`bc73df50` 提高上限后，另一份相同字节的样件完成 3010 个对象的原生捕获及重开比对，源件与副本摘要均未改变。三轮均正常退出，未出现实际重排。重排、别名误绑、邻面对超限及跨体错绑另由离线测试覆盖。当前尚未在 1024 面或 3072 边极值、实际复杂曲面件和多实体大件上验证。CLI 与 MCP 是离线契约测试。
+
+按表格顺序，原始归档的 SHA-256 如下。
+
+- `16322bdc37ec9d6f2e1c6d1b6d1f0ee2e144adab0638ed0a80122c19c0e1fff7`
+- `afc1fb5c025dc79f100a9aaa83838faa477010dea647351a1cd56cb40387cda2`
+- `4d7dbdd24c22653d7119e66c52b069333d7f0d772708d55fb9ae2916dc3a5531`
