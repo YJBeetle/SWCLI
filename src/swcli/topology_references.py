@@ -93,12 +93,13 @@ def decode_reference(value: Any) -> Dict[str, Any]:
 
 
 def reference_result_fields(entity_schema, observation_schema):
-    face_map = {"type": "object", "additionalProperties": False, "required": ["face_ids", "target_index"],
+    def mapping(kind):
+        return {"type": "object", "additionalProperties": False, "required": [kind + "_ids", "target_index"],
                 "properties": {"target_index": {"type": "integer", "minimum": 0, "maximum": 63},
-                               "face_ids": {"type": "array", "minItems": 1, "maxItems": 64,
+                               kind + "_ids": {"type": "array", "minItems": 1, "maxItems": 64,
                                             "uniqueItems": True,
                                             "items": {"type": "string", "pattern": "^e-[a-z0-9]{6}$"}}}}
-    common = {"face_map": face_map, "reference_scope": SCOPE_SCHEMA, "topology_policy": {"const": POLICY},
+    common = {"face_map": mapping("face"), "edge_map": mapping("edge"), "reference_scope": SCOPE_SCHEMA, "topology_policy": {"const": POLICY},
               "kind": {"enum": ["face", "edge"]},
               "captured_update_stamp": {"type": "integer"},
               "face_count": {"type": "integer", "minimum": 1, "maximum": 64},
@@ -129,17 +130,19 @@ def validate_reference_result(name, result):
             or scope["configuration"] != state["configuration"]
             or scope["document_path"] != document_path(document["path"])):
         raise ValueError("inconsistent persistent reference scope/state")
-    if "face_map" in result:
-        ids = result["face_map"]["face_ids"]
-        index = result["face_map"]["target_index"]
-        target = result["entity_id"] if name == "entity.reference-create" else result["entity"]["entity_id"]
-        if (result["kind"] != "face" or len(set(ids)) != len(ids) or len(ids) != result["face_count"]
-                or not 0 <= index < len(ids) or ids[index] != target):
-            raise ValueError("inconsistent face mapping")
+    for kind in ("face", "edge"):
+        if kind + "_map" in result:
+            ids = result[kind + "_map"][kind + "_ids"]
+            index = result[kind + "_map"]["target_index"]
+            target = result["entity_id"] if name == "entity.reference-create" else result["entity"]["entity_id"]
+            if (result["kind"] != kind or len(set(ids)) != len(ids) or len(ids) != result[kind + "_count"]
+                    or not 0 <= index < len(ids) or ids[index] != target):
+                raise ValueError(f"inconsistent {kind} mapping")
     if name == "entity.reference-create":
         payload = decode_reference(result["reference"])
-        if "face_map" in result and result["face_map"]["target_index"] != payload["target_index"]:
-            raise ValueError("face mapping does not identify the captured target")
+        key = payload["kind"] + "_map"
+        if key in result and result[key]["target_index"] != payload["target_index"]:
+            raise ValueError("topology mapping does not identify the captured target")
         if (payload["document_path"] != scope["document_path"]
                 or payload["configuration"] != scope["configuration"]
                 or payload["kind"] != result["kind"]
@@ -158,3 +161,45 @@ def validate_reference_result(name, result):
             "ok": True, "document": document, "scope": "single-solid-part-" + kind + "s",
             "observation": result["observation"], "entity": result["entity"],
         })
+
+
+def validate_reply(name, response, request):
+    """Bind an optional complete mapping to the specific capture or resolve request."""
+    from jsonschema import Draft202012Validator
+    from .protocol import load_schema
+    from .result_schemas import validate_operation_result
+
+    Draft202012Validator(load_schema("response")).validate(response)
+    if response["request_id"] != request["request_id"]:
+        raise ValueError("topology request ID mismatch")
+    if "result" not in response:
+        return
+    result = response["result"]
+    validate_operation_result(name, result)
+    if result["ok"] is not response["success"]:
+        raise ValueError("topology status mismatch")
+    if not result["ok"]:
+        return
+    params = request["parameters"]
+    doc = result["document"]
+    if (result.get("session_id") != request["session_id"]
+            or doc["document_id"] != request["document_id"]
+            or doc["update_stamp"] != request["expected_update_stamp"]):
+        raise ValueError("topology mapping scope mismatch")
+    for key in ("face_map", "edge_map"):
+        if (params.get("include_" + key) is True) != (key in result):
+            raise ValueError("topology mapping mode mismatch")
+    if name == "entity.reference-create":
+        if result["entity_id"] != params["entity_id"] or result["kind"] != params.get("kind", "face"):
+            raise ValueError("topology capture target mismatch")
+        return
+    payload = decode_reference(params["reference"])
+    scope = result["reference_scope"]
+    if (result["kind"] != payload["kind"]
+            or scope["document_path"] != payload["document_path"]
+            or scope["configuration"] != payload["configuration"]
+            or result["captured_update_stamp"] != payload["captured_update_stamp"]
+            or result["face_count"] != len(payload["faces"])
+            or result["edge_count"] != len(payload["edges"])
+            or result[payload["kind"] + "_map"]["target_index"] != payload["target_index"]):
+        raise ValueError("topology resolution differs from captured target")

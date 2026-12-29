@@ -164,6 +164,34 @@ class ReferenceOperationTests(unittest.TestCase):
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(failure["action"], dict(failure, face_map=expected))
 
+    def test_edge_map_capture_resolve_and_reply_scope(self):
+        from swcli.reply_contracts import for_reply
+        original = self.capture("edge")
+        target = original["entity_id"]
+        ctx = dict(document_id=self.entry.document_id, expected_update_stamp=12)
+        for action, params in (
+                ("entity.reference-create", dict(entity_id=target, kind="edge", include_edge_map=True)),
+                ("entity.reference-resolve", dict(reference=original["reference"], include_edge_map=True))):
+            validate_operation_request(action, params, **ctx)
+            for invalid in ({}, dict(ctx, expected_update_stamp=None)):
+                with self.assertRaises(ValueError):
+                    validate_operation_request(action, params, **invalid)
+            with self.assertRaises(ValueError):
+                validate_operation_request(action, dict(params, include_face_map=True), **ctx)
+            result = self.call_reference(action, params, expected_update_stamp=12)
+            self.assertEqual(result["edge_map"], dict(target_index=0, edge_ids=[target]))
+            request = dict(ctx, parameters=params, session_id="reader", request_id="test")
+            response = dict(api_version="swcli/v1", success=True, request_id="test", duration_ms=1, result=result)
+            check = for_reply(action, params, response).validate_reply
+            check(action, response, request)
+            with self.assertRaises(ValueError):
+                check(action, response, dict(request, expected_update_stamp=13))
+            with self.assertRaises(ValueError):
+                check(action, response, dict(request, parameters=dict(params, include_edge_map=False)))
+            del result["edge_map"]
+            with self.assertRaises(ValueError):
+                check(action, response, request)
+
     def test_face_map_requires_explicit_scope_and_face_kind(self):
         for kind in ("face", "edge"):
             ref = self.capture(kind)
@@ -367,6 +395,14 @@ class ReferenceEnvelopeTests(unittest.TestCase):
             self.assertEqual(verify_reference(app, object(), original, faces=swapped, edges=edges,
                                               include_face_map=True), (1, [1, 0]))
             self.assertEqual(resolve.call_count, 3)
+        e2 = object()
+        original = {**payload, "kind": "edge", "edges": [*payload["edges"], "b3RoZXI"]}
+        swapped = [EdgeBinding(e2, body, b"other"), *edges]
+        with mock.patch("swcli.hosts.windows_topology_references._resolve_native",
+                        side_effect=[(e1, 0), (f1, 0), (e2, 0)]) as resolve:
+            self.assertEqual(verify_reference(app, object(), original, faces=faces, edges=swapped,
+                                              include_edge_map=True), (1, [1, 0]))
+            self.assertEqual(resolve.call_count, 3)
         # Counts stay the same but two old faces resolve to one current face.
         payload["faces"].append("b3RoZXI")
         faces.append(FaceBinding(f2, body, b"other"))
@@ -375,8 +411,13 @@ class ReferenceEnvelopeTests(unittest.TestCase):
                 verify_reference(app, object(), payload, faces=faces, edges=edges)
             self.assertEqual(native.call_count, 2)
 
-    def test_face_map_clients(self):
-        reference = encode_reference(self.payload())
+    def test_map_clients(self):
+        for kind in ("face", "edge"):
+            with self.subTest(kind=kind):
+                self.check_map_clients(kind)
+
+    def check_map_clients(self, kind):
+        reference = encode_reference(dict(self.payload(), kind=kind))
         ctx = dict(document_id="d-ab12cd", expected_update_stamp=12)
         failure = dict(api_version="swcli/v1", success=False, request_id="id", duration_ms=1,
                        error={"code": "NativeFailure", "message": "original"})
@@ -384,8 +425,11 @@ class ReferenceEnvelopeTests(unittest.TestCase):
                 ("reference-create", ["e-ab12cd"], dict(entity_id="e-ab12cd")),
                 ("reference-resolve", ["--reference", reference], dict(reference=reference))):
             op = "entity." + command
-            params["include_face_map"] = True
-            parsed = build_parser().parse_args(["entity", command, *args, "--include-face-map",
+            if kind == "edge" and command == "reference-create":
+                args.extend(["--kind", kind])
+                params["kind"] = kind
+            params[f"include_{kind}_map"] = True
+            parsed = build_parser().parse_args(["entity", command, *args, f"--include-{kind}-map",
                                                 "--document", "d-ab12cd", "--if-update-stamp", "12"])
             self.assertEqual(_typed_operation(parsed)[:2], (op, params))
             with mock.patch("swcli.sdk.client.call_daemon", return_value=failure) as wire:

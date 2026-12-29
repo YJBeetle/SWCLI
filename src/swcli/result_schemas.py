@@ -3086,7 +3086,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                             "properties": {"unchanged": {"const": True}}},
         }
         schema["else"]["not"] = {"anyOf": [{"required": [key]} for key in
-                                           ("reference", "entity_id", "entity", "resolution", "topology_verified", "face_map")]}
+                                           ("reference", "entity_id", "entity", "resolution", "topology_verified", "face_map", "edge_map")]}
     if name in _DOCUMENT_PREFERENCE_OPERATIONS:
         schema["then"]["properties"] = {"document": {"properties": {"update_stamp": INTEGER}}}
     if name in _DOCUMENT_PREFERENCE_OPERATIONS and name.endswith("-set"):

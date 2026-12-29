@@ -15,7 +15,7 @@ def reference_operation(context, values, *, observe, register, with_document):
     registry = context.entry.entities
     document = context.entry.document
     bindings = None
-    include_map = values.get("include_face_map", False)
+    include_map = values.get("include_face_map", False) or values.get("include_edge_map", False)
     try:
         before, edit_before, foreground_before = _state(context.app, document)
         result["observation"] = {"before": before, "unchanged": False}
@@ -54,12 +54,13 @@ def reference_operation(context, values, *, observe, register, with_document):
                           captured_update_stamp=before["update_stamp"])
             if include_map:
                 captured_index = decode_reference(reference)["target_index"]
-                face_order = range(len(faces))
+                member_order = range(len(all_bindings[kind]))
         else:
             verified = verify_reference(context.app, _com_value(document, "Extension"), payload,
-                                        faces=faces, edges=edges, include_face_map=include_map)
+                                        faces=faces, edges=edges, include_face_map=include_map and kind == "face",
+                                        include_edge_map=include_map and kind == "edge")
             if include_map:
-                index, face_order = verified
+                index, member_order = verified
                 captured_index = payload["target_index"]
             else:
                 index = verified
@@ -99,8 +100,8 @@ def reference_operation(context, values, *, observe, register, with_document):
             result["entity"] = {**observed["entities"][index], "entity_id": tokens[index]}
         if include_map:
             if bindings is None:
-                tokens = register(context, observations["face"], faces, "face")
-            result["face_map"] = {"target_index": captured_index, "face_ids": [tokens[i] for i in face_order]}
+                tokens = register(context, observations[kind], all_bindings[kind], kind)
+            result[kind + "_map"] = {"target_index": captured_index, kind + "_ids": [tokens[i] for i in member_order]}
         result["ok"] = True
     try:
         return with_document(result, context.documents, context.entry, session_id=context.session_id)

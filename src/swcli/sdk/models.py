@@ -3584,12 +3584,18 @@ class _EntityReferenceCreateParametersRequired(TypedDict):
 
 class EntityReferenceCreateParameters(_EntityReferenceCreateParametersRequired, total=False):
     include_face_map: bool
+    include_edge_map: bool
     kind: Literal['face', 'edge']
 
 
 class EntityReferenceCreateResultFaceMap(TypedDict):
     target_index: int
     face_ids: List[str]
+
+
+class EntityReferenceCreateResultEdgeMap(TypedDict):
+    target_index: int
+    edge_ids: List[str]
 
 
 class EntityReferenceCreateResultReferenceScope(TypedDict):
@@ -3608,6 +3614,7 @@ class EntityReferenceCreateResult(_EntityReferenceCreateResultRequired, total=Fa
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     face_map: EntityReferenceCreateResultFaceMap
+    edge_map: EntityReferenceCreateResultEdgeMap
     reference_scope: EntityReferenceCreateResultReferenceScope
     topology_policy: Literal['complete-face-edge-bijection']
     kind: Literal['face', 'edge']
@@ -3626,6 +3633,7 @@ class _EntityReferenceResolveParametersRequired(TypedDict):
 
 class EntityReferenceResolveParameters(_EntityReferenceResolveParametersRequired, total=False):
     include_face_map: bool
+    include_edge_map: bool
 
 
 class _EntityReferenceResolveResultRequired(TypedDict):
@@ -3639,6 +3647,7 @@ class EntityReferenceResolveResult(_EntityReferenceResolveResultRequired, total=
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     face_map: EntityReferenceCreateResultFaceMap
+    edge_map: EntityReferenceCreateResultEdgeMap
     reference_scope: EntityReferenceCreateResultReferenceScope
     topology_policy: Literal['complete-face-edge-bijection']
     kind: Literal['face', 'edge']

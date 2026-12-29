@@ -66,4 +66,10 @@ def for_reply(operation: str, parameters: Mapping[str, object], response: object
         payload = response.get("result") if isinstance(response, dict) else None
         if parameters.get(key) or (isinstance(payload, dict) and field in payload):
             return document_diagnostic_replies
+    if operation in ("entity.reference-create", "entity.reference-resolve"):
+        from . import topology_references
+        payload = response.get("result") if isinstance(response, dict) else None
+        for key in ("face_map", "edge_map"):
+            if parameters.get("include_" + key) or (isinstance(payload, dict) and key in payload):
+                return topology_references
     return CONTRACTS.get(operation)
