@@ -1256,6 +1256,8 @@ def build_parser() -> argparse.ArgumentParser:
     volume_diff.add_argument("--rotation-axis", type=_strict_json, help="right-handed unit axis [x,y,z]")
     volume_diff.add_argument("--pivot-mm", type=_strict_json, help="rotation center [x,y,z] before translation")
     volume_diff.add_argument("--angle-deg", type=float, help="rotation angle in degrees")
+    volume_diff.add_argument("--max-order-delta-mm3", type=float,
+                             help="check both native operand orders against an absolute volume limit per pair and total")
     volume_diff.add_argument("--json", action="store_true", dest="as_json")
     compare_samples = entity_commands.add_parser(
         "compare-samples", help="compare sampled face regions of two aligned parts in both directions")
@@ -2809,9 +2811,9 @@ def _typed_operation(
                 parameters["samples_only"] = True
             return "entity.surface-page", parameters, args.as_json, args.document_id, args.expected_update_stamp, None
         if args.entity_command == "volume-diff":
-            from .volume_diff import OP, PARAMETERS, ROTATION
+            from .volume_diff import OP, PARAMETERS, ROTATION, ORDER
             params = {k: getattr(args, k) for k in PARAMETERS}
-            params.update({k: getattr(args, k) for k in ROTATION if getattr(args, k) is not None})
+            params.update({k: getattr(args, k) for k in (*ROTATION, *ORDER) if getattr(args, k) is not None})
             return (OP, params, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
         if args.entity_command == "compare-samples":

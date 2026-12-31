@@ -62,6 +62,12 @@ for _contract in (assembly_mechanism, assembly_motion_contract, assembly_pose, b
 
 def for_reply(operation: str, parameters: Mapping[str, object], response: object) -> Optional[ModuleType]:
     """Apply the extra diagnostics contract only to requests or results using it."""
+    if operation == "entity.volume-diff":
+        payload = response.get("result") if isinstance(response, dict) else None
+        if "max_order_delta_mm3" in parameters or (
+                isinstance(payload, dict) and ("max_order_delta_mm3" in payload or "reverse_intersections" in payload)):
+            from . import volume_diff
+            return volume_diff
     if operation == "feature.list":
         payload = response.get("result") if isinstance(response, dict) else None
         if parameters.get("loft_cuts") or (isinstance(payload, dict) and payload.get("scope") == "part-loft-cuts"):

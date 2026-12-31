@@ -10481,6 +10481,7 @@ class EntityVolumeDiffParameters(_EntityVolumeDiffParametersRequired, total=Fals
     rotation_axis: List[float]
     pivot_mm: List[float]
     angle_deg: float
+    max_order_delta_mm3: float
 
 
 class EntityVolumeDiffResultBodiesItem(TypedDict):
@@ -10521,6 +10522,8 @@ class EntityVolumeDiffResult(_EntityVolumeDiffResultRequired, total=False):
     rotation_axis: List[float]
     pivot_mm: List[float]
     angle_deg: float
+    max_order_delta_mm3: float
+    reverse_intersections: List[EntityVolumeDiffResultIntersectionsItem]
 
 
 class _EntityCompareSamplesParametersRequired(TypedDict):

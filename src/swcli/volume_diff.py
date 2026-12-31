@@ -1,5 +1,6 @@
 """Read-only solid-volume differences in a common model frame."""
 import math
+import sys
 
 from .entity_contracts import _object
 from .multibody_reference_contracts import MAX_BODIES
@@ -10,6 +11,10 @@ PARAMETERS = {
     "other_document_id": DOC, "other_update_stamp": {"type": "integer", "minimum": 0},
     "translation_mm": {**XYZ, "items": {"type": "number", "minimum": -1e6, "maximum": 1e6}},
 }
+ORDER = {"max_order_delta_mm3": {
+    "type": "number", "minimum": 0,
+    "description": "Repeat intersection with native arguments reversed. Maximum absolute volume difference per body pair and overall (mm³).",
+}}
 ROTATION = {
     "rotation_axis": {**XYZ, "items": {"type": "number", "minimum": -1, "maximum": 1}},
     "pivot_mm": PARAMETERS["translation_mm"],
@@ -18,6 +23,10 @@ ROTATION = {
 
 
 def validate_rotation(params):
+    if "max_order_delta_mm3" in params:
+        limit = params["max_order_delta_mm3"]
+        if type(limit) not in (float, int) or not 0 <= limit <= sys.float_info.max:
+            raise ValueError("expected a finite nonnegative order limit")
     keys = ROTATION.keys() & params.keys()
     if keys and (keys != ROTATION.keys() or abs(math.hypot(*params["rotation_axis"]) - 1.) > 1e-10):
         raise ValueError("supply a unit rotation axis, pivot in mm and angle in degrees together")
@@ -91,10 +100,58 @@ def totals(left, right, pieces, *, excesses=None):
                 removed_mm3=max(0., a-shared), net_mm3=b-a)
 
 
+def check_order(pieces, reverse_pieces, limit):
+    """Check counts and summed native volumes without assuming a piece enumeration order."""
+    def group(rows):
+        by_pair = {}
+        for row in rows:
+            pair = row["body_index"], row["other_body_index"]
+            by_pair.setdefault(pair, []).append(row["volume_mm3"])
+        return by_pair
+
+    def compare(label, first, second):
+        a, b = math.fsum(first), math.fsum(second)
+        if len(first) != len(second) or abs(a-b) > limit:
+            raise ValueError(f"intersection order mismatch {label}: counts={len(first)}/{len(second)}, "
+                             f"forward={a!r}, reverse={b!r}, delta={abs(a-b)!r}, limit={limit!r} mm3")
+
+    forward, reverse = group(pieces), group(reverse_pieces)
+    for pair in sorted(forward.keys() | reverse.keys()):
+        compare(pair, forward.get(pair, []), reverse.get(pair, []))
+    compare("total", [r["volume_mm3"] for r in pieces], [r["volume_mm3"] for r in reverse_pieces])
+
+
 def validate_result(result):
     validate_rotation(result)
     if result["document"]["document_id"] == result["other_document_id"]:
         raise ValueError("expected distinct documents")
+    if ("reverse_intersections" in result) != ("max_order_delta_mm3" in result):
+        raise ValueError("missing order limit or reverse measurements")
+    if "reverse_intersections" in result:
+        totals(result["bodies"], result["translated_bodies"], result["reverse_intersections"])
+        check_order(result["intersections"], result["reverse_intersections"], result["max_order_delta_mm3"])
     expected = totals(result["bodies"], result["translated_bodies"], result["intersections"])
     if any(not math.isclose(result[k], v, rel_tol=1e-12) for k, v in expected.items()):
         raise ValueError("inconsistent solid-volume differences")
+
+
+def validate_reply(name, response, request):
+    from jsonschema import Draft202012Validator
+    from .protocol import load_schema
+    from .result_schemas import validate_operation_result
+
+    Draft202012Validator(load_schema("response")).validate(response)
+    if response["request_id"] != request["request_id"]:
+        raise ValueError("volume comparison request mismatch")
+    if "result" not in response:
+        return
+    result = response["result"]
+    validate_operation_result(name, result)
+    if result["ok"] is not response["success"]:
+        raise ValueError("volume comparison status mismatch")
+    if result["ok"]:
+        inputs = {k: result[k] for k in (*PARAMETERS, *ROTATION, *ORDER) if k in result}
+        if (inputs != request["parameters"] or result.get("session_id") != request["session_id"]
+                or result["document"].get("document_id") != request["document_id"]
+                or result["document"].get("update_stamp") != request["expected_update_stamp"]):
+            raise ValueError("volume comparison inputs or document mismatch")

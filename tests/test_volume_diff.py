@@ -325,6 +325,45 @@ class VolumeDiffTests(MultibodyFixture):
             with self.assertRaises(ValueError):
                 validate_operation_request(OP, dict(p, **override), **self.ctx)
 
+    def test_order_limits_are_per_pair_and_overall(self):
+        from swcli.volume_diff import check_order
+        def parts(a, b):
+            return [dict(body_index=i, other_body_index=0, volume_mm3=v) for i, v in enumerate((a, b))]
+        check_order(parts(1, 2), parts(1, 2)[::-1], 0)
+        with self.assertRaisesRegex(ValueError, "total"):
+            check_order(parts(1, 2), parts(1.125, 2.125), .125)
+        with self.assertRaisesRegex(ValueError, "order mismatch"):
+            check_order(parts(1, 2), parts(1.25, 1.75), .125)
+        with self.assertRaisesRegex(ValueError, "counts"):
+            check_order(parts(1, 2), parts(1, 2)[:1], 100)
+
+    def test_order_option_is_bound_to_the_request(self):
+        from swcli.reply_contracts import for_reply
+        params = dict(self.params, max_order_delta_mm3=0.)
+        for invalid in (False, -1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(params, max_order_delta_mm3=invalid), **self.ctx)
+        args = ["entity", "volume-diff", "--document", self.entry.document_id, "--if-update-stamp", "12",
+                "--other-document", self.other.document_id, "--other-update-stamp", "12",
+                "--translation-mm", "[0,0,1]", "--max-order-delta-mm3", "0", "--json"]
+        self.assertEqual(_typed_operation(build_parser().parse_args(args))[1], params)
+        request = dict(self.ctx, parameters=params, request_id="order", session_id="reader")
+        result = self.run_case(max_order_delta_mm3=0.)
+        self.assertTrue(result["ok"], result)
+        reply = dict(api_version="swcli/v1", request_id="order", duration_ms=5, success=True, result=result)
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=reply) as sdk, \
+             mock.patch("swcli.mcp.call_daemon", return_value=reply) as mcp:
+            Client(session_id="reader").entity.volume_diff(**params, **self.ctx, request_id="order")
+            DaemonBridge(session_id="reader").call("execute", dict(operation=OP, **request))
+        for transport in (sdk, mcp):
+            self.assertEqual(transport.call_args.args, (OP, params))
+        for bad in (dict(result, max_order_delta_mm3=1.), dict(result, reverse_intersections=[]),
+                    dict(result, other_update_stamp=10), dict(result, translation_mm=[0., 0., 0.]),
+                    {k: v for k, v in result.items() if k not in ("reverse_intersections", "max_order_delta_mm3")}):
+            response = dict(reply, result=bad)
+            with self.assertRaises((ValueError, OperationResultInvalid)):
+                for_reply(OP, params, response).validate_reply(OP, response, request)
+
     def test_clients(self):
         self.params.update(rotation_axis=[0., 0., 1.], pivot_mm=[0., 0., 0.], angle_deg=90.)
         args = ["entity", "volume-diff", "--document", self.entry.document_id, "--if-update-stamp", "12",

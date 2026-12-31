@@ -1612,7 +1612,7 @@ class EntityOperations:
         return cast("Response[models.EntityClosestPointsResult]", self._client._execute('entity.closest-points', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def volume_diff(self, *, other_document_id: str, other_update_stamp: int, translation_mm: List[float], rotation_axis: Union[List[float], Unset] = UNSET, pivot_mm: Union[List[float], Unset] = UNSET, angle_deg: Union[float, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntityVolumeDiffResult]:
+    def volume_diff(self, *, other_document_id: str, other_update_stamp: int, translation_mm: List[float], rotation_axis: Union[List[float], Unset] = UNSET, pivot_mm: Union[List[float], Unset] = UNSET, angle_deg: Union[float, Unset] = UNSET, max_order_delta_mm3: Union[float, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntityVolumeDiffResult]:
         """entity.volume-diff; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['other_document_id'] = other_document_id
@@ -1624,6 +1624,8 @@ class EntityOperations:
             parameters['pivot_mm'] = pivot_mm
         if angle_deg is not UNSET:
             parameters['angle_deg'] = angle_deg
+        if max_order_delta_mm3 is not UNSET:
+            parameters['max_order_delta_mm3'] = max_order_delta_mm3
         return cast("Response[models.EntityVolumeDiffResult]", self._client._execute('entity.volume-diff', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 

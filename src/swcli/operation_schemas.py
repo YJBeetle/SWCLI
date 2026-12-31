@@ -1862,7 +1862,7 @@ for _experiment in experiments.OPERATIONS:
 
 from . import volume_diff
 OPERATION_CATALOG[volume_diff.OP] = _operation(
-    volume_diff.OP, {**volume_diff.PARAMETERS, **volume_diff.ROTATION}, required=tuple(volume_diff.PARAMETERS),
+    volume_diff.OP, {**volume_diff.PARAMETERS, **volume_diff.ROTATION, **volume_diff.ORDER}, required=tuple(volume_diff.PARAMETERS),
     document_id="required", expected_update_stamp="required",
     description="Compare solid volumes in two open parts. Optionally rotate copies of B about a unit axis and pivot, then translate by "
                 "XYZ mm. Each part requires 1-4 solids including hidden bodies, no sheets and at most 2048 faces total. "

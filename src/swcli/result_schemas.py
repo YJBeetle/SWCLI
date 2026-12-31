@@ -2415,7 +2415,9 @@ _PREVIEW_FIELDS = {
 }
 _RESULT_FIELDS[parametric_edits.PREVIEW] = (
     {**_PREVIEW_FIELDS, "preview_id": parametric_edits.PREVIEW_ID}, ("document", *_PREVIEW_FIELDS))
-_RESULT_FIELDS[volume_diff.OP] = ({**volume_diff.FIELDS, **volume_diff.ROTATION}, ("document", *volume_diff.FIELDS))
+_RESULT_FIELDS[volume_diff.OP] = (
+    {**volume_diff.FIELDS, **volume_diff.ROTATION, **volume_diff.ORDER,
+     "reverse_intersections": volume_diff.FIELDS["intersections"]}, ("document", *volume_diff.FIELDS))
 from . import sample_comparison
 _RESULT_FIELDS[sample_comparison.OP] = (
     {**sample_comparison.FIELDS, **sample_comparison.PAIRING, **sample_comparison.COVERAGE_OPTION,
@@ -5406,7 +5408,8 @@ def validate_operation_result(name: str, result: Any) -> None:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in ("entity.list", "entity.inspect"):
         _validate_entity_semantics(name, result)
-    if name == volume_diff.OP and not result["ok"] and set(result).intersection(volume_diff.FIELDS):
+    if name == volume_diff.OP and not result["ok"] and set(result).intersection(
+            set(volume_diff.FIELDS) | set(volume_diff.ORDER) | {"reverse_intersections"}):
         raise OperationResultInvalid("failed volume analysis must not publish partial measurements")
     if name in experiments.OPERATIONS:
         try:

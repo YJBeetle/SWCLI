@@ -3,7 +3,7 @@ import math
 from itertools import combinations
 
 from ..assembly_pose_profiles import rigid
-from ..volume_diff import OP, totals, transform_point
+from ..volume_diff import OP, check_order, totals, transform_point
 from .native_trace import native_call
 from .windows import _com_value, _dispatch, _error
 from .windows_dimensions import _variant
@@ -130,10 +130,33 @@ def _source(app, doc, stamp, *, large_parts=False):
     return before["configuration"], census, masses, check
 
 
+def _pair_intersections(app, modeler, source, other, *, reverse=False):
+    # Keep a separate census of native result bodies for each argument order.
+    # Equal volumes and centroids alone cannot identify a duplicate.
+    seen = []
+
+    def check_piece(piece):
+        if len(seen) >= 256:
+            raise ValueError("too many intersections")
+        for previous in seen:
+            if piece is previous or _identical(app, piece, previous) or _identical(app, previous, piece):
+                raise ValueError("duplicate or asymmetric intersection body identity")
+        seen.append(piece)
+
+    pieces = []
+    for i, first in enumerate(source):
+        for j, second in enumerate(other):
+            operands = (second, first) if reverse else (first, second)
+            for mass in _intersections(modeler, *operands, check_piece=check_piece):
+                pieces.append(dict(mass, body_index=i, other_body_index=j))
+    return pieces
+
+
 def compare(context, params, *, large_parts=False):
     app = context.app
     checks = []
     excesses = []
+    reverse_pieces = None
     result = dict(action=OP, ok=False)
     try:
         other = context.documents.resolve(params["other_document_id"], session_id=context.session_id)
@@ -157,24 +180,12 @@ def compare(context, params, *, large_parts=False):
             for x, y in combinations(group, 2):
                 if _intersections(modeler, x, y):
                     raise ValueError("overlapping bodies within a part would double count volume")
-        # Retain native objects across all body pairs in this comparison.
-        # Equal volumes and centroids alone cannot identify a duplicate.
-        seen = []
-
-        def check_piece(piece):
-            if len(seen) >= 256:
-                raise ValueError("too many intersections")
-            for previous in seen:
-                if piece is previous or _identical(app, piece, previous) or _identical(app, previous, piece):
-                    raise ValueError("duplicate or asymmetric intersection body identity")
-            seen.append(piece)
-
-        pieces = []
-        for i, x in enumerate(a):
-            for j, y in enumerate(b):
-                for mass in _intersections(modeler, x, y, check_piece=check_piece):
-                    pieces.append(dict(mass, body_index=i, other_body_index=j))
+        pieces = _pair_intersections(app, modeler, a, b)
         metrics = totals(first, second, pieces, excesses=excesses if large_parts else None)
+        if large_parts and "max_order_delta_mm3" in params:
+            reverse_pieces = _pair_intersections(app, modeler, a, b, reverse=True)
+            totals(first, second, reverse_pieces, excesses=excesses)
+            check_order(pieces, reverse_pieces, params["max_order_delta_mm3"])
     except Exception as exc:
         result["error"] = _error(exc)
         for row in excesses:
@@ -195,4 +206,6 @@ def compare(context, params, *, large_parts=False):
         result.update(params, ok=True, coordinate_system="part-model", configuration=left,
                       other_configuration=right, bodies=first, translated_bodies=second,
                       intersections=pieces, **metrics)
+        if reverse_pieces is not None:
+            result["reverse_intersections"] = reverse_pieces
     return result
