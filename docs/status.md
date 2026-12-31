@@ -2,6 +2,17 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 样条面追溯、双配置多截面和非圆切除组合
+
+开发版，未发布。Windows SOLIDWORKS 2025 SP5 分阶段验证，使用自建样件。
+517 项集成定向测试通过。下表列每项实际验证的提交与 wheel SHA-256 前缀，CLI 与 MCP 仅离线检查。
+
+| 范围 | 提交 | wheel | 实机覆盖 |
+| --- | --- | --- | --- |
+| [双向弯曲的样条面](verification/entity-counts.md#双向弯曲的样条面) | `c348111e` | `e10f593d49d6` | SDK 只读采集、分裂、合并和拒绝对照 |
+| [双配置多截面](verification/loft-edit-130.md#同时替换首尾截面与分步增减引导线) | `16f07817` | `eac46f607150` | SDK 原位替换首尾截面、引导线 2 → 4 → 2，独立原生只读重开 |
+| [非圆组合阵列](verification/radial-pattern.md#非圆贯穿切除与放样切除共同阵列) | `a048ab15` | `5a4ab1ec01a4` | 内部原生试验，矩形孔和放样切除共同阵列及独立重开 |
+
 ## 截面替换联动、三种孔口阵列和双向曲率
 
 开发提交 `163a2f88439b278f2e33fba1832610eb55dae288`，未发布。502 项定向测试通过。
