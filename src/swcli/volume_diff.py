@@ -61,20 +61,29 @@ def totals(left, right, pieces, *, excesses=None):
         if not all(math.isfinite(v) for v in (*row["centroid_mm"], row["volume_mm3"])) or row["volume_mm3"] <= 0:
             raise ValueError("invalid solid properties")
     exceeded = False
-    for bodies, key in ((left, "body_index"), (right, "other_body_index")):
+    sides = (("source", left, "body_index", "other_body_index"),
+             ("other", right, "other_body_index", "body_index"))
+    for side, bodies, key, counterpart_key in sides:
         if any(not 0 <= p[key] < len(bodies) for p in pieces):
             raise ValueError("intersection outside body list")
         for i, body in enumerate(bodies):
-            contributions = [p["volume_mm3"] for p in pieces if p[key] == i]
-            overlap = math.fsum(contributions)
+            contributions = [piece for piece in pieces if piece[key] == i]
+            overlap = math.fsum(piece["volume_mm3"] for piece in contributions)
             limit = body["volume_mm3"] * (1 + 1e-9)
             if overlap > limit:
                 exceeded = True
                 if excesses is not None:
-                    excesses.append(dict(side="other" if key == "other_body_index" else "source",
-                                         body_index=i, copy_mm3=body["volume_mm3"], limit_mm3=limit,
+                    by_counterpart = {}
+                    for piece in contributions:
+                        by_counterpart.setdefault(piece[counterpart_key], []).append(piece["volume_mm3"])
+                    counterpart_contributions = [
+                        dict(body_index=index, piece_count=len(volumes), overlap_mm3=math.fsum(volumes))
+                        for index, volumes in sorted(by_counterpart.items())
+                    ]
+                    excesses.append(dict(side=side, body_index=i, copy_mm3=body["volume_mm3"], limit_mm3=limit,
                                          overlap_mm3=overlap, excess_mm3=overlap-body["volume_mm3"],
-                                         piece_count=len(contributions)))
+                                         piece_count=len(contributions),
+                                         counterpart_contributions=counterpart_contributions))
     if exceeded:
         raise ValueError("intersection larger than its source solid")
     a, b, shared = (math.fsum(row["volume_mm3"] for row in group) for group in (left, right, pieces))

@@ -7,7 +7,7 @@ from swcli.mcp import DaemonBridge
 from swcli.operation_schemas import validate_operation_request
 from swcli.result_schemas import OperationResultInvalid, validate_operation_result
 from swcli.sdk import Client
-from swcli.volume_diff import OP
+from swcli.volume_diff import OP, totals
 from test_multibody_references import MultibodyFixture
 
 
@@ -163,6 +163,7 @@ class VolumeDiffTests(MultibodyFixture):
         self.pieces = [solid(volume=shared)]
         r = self.run_case(translation_mm=[0., 0., 0.])
         self.assertFalse(r["ok"])
+        self.kernel.assert_called_once()
         self.assertEqual(r["error"]["message"], "intersection larger than its source solid")
         self.assertTrue({"bodies", "translated_bodies", "intersections", "intersection_mm3",
                          "added_mm3", "removed_mm3", "net_mm3"}.isdisjoint(r))
@@ -174,6 +175,9 @@ class VolumeDiffTests(MultibodyFixture):
             self.assertAlmostEqual(w["overlap_mm3"], shared)
             self.assertAlmostEqual(w["excess_mm3"], shared - source)
             self.assertAlmostEqual(w["limit_mm3"], source * (1 + 1e-9))
+            self.assertEqual(w["counterpart_contributions"], [
+                dict(body_index=0, piece_count=1, overlap_mm3=w["overlap_mm3"]),
+            ])
 
     def test_only_exceeded_side_reported_across_pieces_and_state_failure(self):
         self.bodies[0].GetMassProperties = solid(volume=12.).GetMassProperties
@@ -186,7 +190,37 @@ class VolumeDiffTests(MultibodyFixture):
         self.assertEqual(r["error"]["message"], "intersection larger than its source solid")
         excess, state = r["warnings"]
         self.assertEqual((excess["side"], excess["piece_count"], excess["overlap_mm3"]), ("other", 2, 11.))
+        self.assertEqual(excess["counterpart_contributions"], [
+            dict(body_index=0, piece_count=2, overlap_mm3=11.),
+        ])
         self.assertEqual(state, dict(code="volume-diff-state", message="drift"))
+
+    def test_excess_diagnostics_aggregate_all_counterparts_without_listing_pieces(self):
+        def mass(volume):
+            return dict(volume_mm3=volume, centroid_mm=[0., 0., 0.])
+
+        left = [mass(100.)]
+        right = [mass(300.) for _ in range(4)]
+        pieces = [dict(mass(float(index + 1)), body_index=0, other_body_index=index)
+                  for index in reversed(range(4)) for _ in range(64)]
+        expected = [dict(body_index=index, piece_count=64, overlap_mm3=64. * (index + 1))
+                    for index in range(4)]
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                excesses = []
+                if reverse:
+                    swapped = [dict(piece, body_index=piece["other_body_index"], other_body_index=piece["body_index"])
+                               for piece in pieces]
+                    first, second, intersections = right, left, swapped
+                else:
+                    first, second, intersections = left, right, pieces
+                with self.assertRaisesRegex(ValueError, "intersection larger than its source solid"):
+                    totals(first, second, intersections, excesses=excesses)
+                warning, = excesses
+                self.assertEqual(warning["side"], "other" if reverse else "source")
+                self.assertEqual(warning["piece_count"], 256)
+                self.assertEqual(warning["overlap_mm3"], 640.)
+                self.assertEqual(warning["counterpart_contributions"], expected)
 
     def test_roundoff_inside_existing_bound_is_not_a_contradiction(self):
         self.pieces = [solid(volume=10. * (1 + 5e-10))]
