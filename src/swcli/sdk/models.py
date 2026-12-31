@@ -2972,6 +2972,8 @@ class DocumentEditLoftResultLoftEditDownstreamThroughCutChecksItem(TypedDict):
     opening_centers_mm: List[List[float]]
     phase: Literal['peer-before', 'primary-before', 'peer-after', 'primary-restored']
     configuration: str
+    raw_type: Literal['Cut', 'ICE']
+    native_type: Literal['Cut']
     wall_area_mm2: float
     stamp: int
 
