@@ -53,6 +53,20 @@ class EquationHostTests(unittest.TestCase):
         self.setter.assert_called_once()
         self.doc.EditRebuild3.assert_called_once_with()
 
+    def test_refreshed_dispatch_still_requires_bidirectional_identity(self):
+        self.ctx.operation = "document.equations"
+        proxy = Obj(**vars(self.doc))
+        def refresh(*args, **kwargs):
+            self.ctx.entry.document = proxy
+            return self.ctx.entry
+        self.ctx.documents.resolve = refresh
+        self.ctx.app.IsSame = lambda a, b: int(a is self.doc or a is b)
+        self.assertFalse(host.execute(self.ctx, {})["ok"])
+        self.ctx.entry.document = self.doc
+        self.ctx.app.IsSame = lambda a, b: 1
+        result = host.execute(self.ctx, {})
+        self.assertTrue(result["ok"], result)
+
     def test_read_only(self):
         self.ctx.operation = "document.equations"
         self.doc.IsOpenedReadOnly = True

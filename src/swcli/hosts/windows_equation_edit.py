@@ -16,7 +16,9 @@ from .windows_parametric_edits import _enabled, require
 def _check(context, doc, stamp, config, path, *, writing=False):
     registry = context.documents
     require(registry.resolve(context.document_id, session_id=context.session_id) is context.entry
-            and context.entry.document is doc and registry.is_active(context.entry), "active document changed")
+            and registry.is_active(context.entry)
+            and _identical(context.app, context.entry.document, doc)
+            and _identical(context.app, doc, context.entry.document), "active document changed")
     require(registry.require_lease(context.entry, session_id=context.session_id,
                                    lease_id=context.lease_id) is not None, "lease expired")
     kind = read(doc, "GetType")
