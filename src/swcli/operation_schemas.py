@@ -1714,7 +1714,7 @@ from . import edge_page, face_trace, reference_planes, surface_page
 OPERATION_CATALOG[face_trace.OP] = _operation(
     face_trace.OP, face_trace.PARAMETERS, required=face_trace.REQUIRED,
     document_id="required", expected_update_stamp="required",
-    description="Trace a planar face split or merge at two distinct model-space points on a 0.001 mm grid. Omit reference to capture.",
+    description="Trace planar split/merge at two model-space points on a 0.001 mm grid. Supply bridge_mm on the removed/restored patch for sampled curved-face evidence only. Omit reference to capture.",
 )
 
 OPERATION_CATALOG[edge_page.OP] = _operation(

@@ -18,15 +18,20 @@ def trace_face_references(app, extension, previous, current):
     for group in (previous, current):
         if any(face.scope != previous[0].scope or face.plane != previous[0].plane for face in group):
             raise ValueError("different scope or oriented plane")
+    return trace_native_faces(app, extension, [f.identity for f in previous], [f.identity for f in current])
+
+
+def trace_native_faces(app, extension, previous, current):
+    """Resolve references only after the caller has verified body identity and geometry."""
     targets = []
     for face in current:
-        obj = resolve_verified_reference(extension, _unb64(face.identity))
+        obj = resolve_verified_reference(extension, _unb64(face))
         if any(_pair(app, obj, other)[0] for other in targets):
             raise ValueError("duplicate current face")
         targets.append(obj)
     links = []
     for face in previous:
-        obj, status = _resolve_native(extension, _unb64(face.identity))
+        obj, status = _resolve_native(extension, _unb64(face))
         if type(status) is not int or status < 0 or (status == 0 and obj is None):
             raise ValueError("invalid native face status")
         pairs = [_pair(app, obj, other) for other in targets] if status == 0 else []

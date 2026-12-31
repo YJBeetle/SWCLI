@@ -1,11 +1,14 @@
 """Read-only witness traces. The portable envelope grants no editing authority."""
 
 import json
+import math
 
-from .entity_contracts import _OBSERVATION
+from .entity_contracts import _OBSERVATION, _object
 from .topology_face_relations import FaceScope, PlanarFace, prove_face_merge, prove_face_rebind
 from .topology_references import MAX_TOKEN_CHARS, _b64, _unb64, document_path
 
+HIT_MM = 1e-5
+CLEAR_MM = 1e-3
 OP = "entity.face-trace"
 OPERATIONS = (OP,)
 REQUIRED = ("witness_mm",)
@@ -18,6 +21,7 @@ def _array(items, low, high):
 
 PARAMETERS = {
     "witness_mm": _array(_array({"type": "number"}, 3, 3), 2, 2),
+    "bridge_mm": _array({"type": "number"}, 3, 3),
     "reference": {"type": "string", "maxLength": MAX_TOKEN_CHARS, "pattern": r"^swface1\.[A-Za-z0-9_-]+$"},
 }
 
@@ -25,12 +29,18 @@ PARAMETERS = {
 def result_fields():
     fields = dict(
         observation=_OBSERVATION, reference=PARAMETERS["reference"],
-        relation={"type": "string", "enum": ["capture", "split", "merge"]},
+        relation={"type": "string", "enum": ["capture", "split", "merge", "sampled-split", "sampled-merge"]},
         face_indices=_array(dict(type="integer", minimum=0, maximum=1), 2, 2),
         native_status=_array(dict(type="integer", minimum=0), 0, 2),
         native_matches=_array(dict(type="integer", minimum=-1, maximum=1), 0, 2),
     )
-    return fields, ("document", *fields)
+    required = ("document", *fields)
+    fields["surface_evidence"] = _object(dict(
+        normals=_array(_array({"type": "number"}, 3, 3), 2, 2),
+        areas_mm2=_array({"type": "number"}, 1, 2),
+        bridge_distance_mm={"type": "number"},
+    ))
+    return fields, required
 
 
 def _grid(points):
@@ -54,20 +64,28 @@ def decode(token):
         if type(token) is not str or len(token) > MAX_TOKEN_CHARS or not token.startswith(_PREFIX):
             raise ValueError
         data = json.loads(_unb64(token[len(_PREFIX):]))
-        if type(data) is not dict or encode(data) != token or set(data) != {
-            "path", "configuration", "stamp", "body", "faces", "bounds", "plane", "witness_mm", "indices"
+        shape = {"bridge_mm", "surface_evidence"} if "bridge_mm" in data else {"plane", "bounds"}
+        if type(data) is not dict or encode(data) != token or set(data) != shape | {
+            "path", "configuration", "stamp", "body", "faces", "witness_mm", "indices"
         }:
             raise ValueError
-        axis, _, sign = data["plane"]
-        faces, bounds, indices = data["faces"], data["bounds"], data["indices"]
+        faces, indices = data["faces"], data["indices"]
         if (document_path(data["path"]) != data["path"] or not isinstance(data["configuration"], str)
                 or not data["configuration"].strip() or type(data["stamp"]) is not int or data["stamp"] < 0
-                or type(faces) is not list or type(bounds) is not list or len(faces) != len(bounds)
-                or type(data["plane"]) is not list or axis not in range(3) or sign not in (-1, 1)
-                or any(type(x) is not int for x in data["plane"] + indices)
+                or type(faces) is not list
+                or type(indices) is not list or any(type(x) is not int for x in indices)
                 or indices not in ([0, 0], [0, 1]) or len(faces) != 1 + indices[1]
                 or len(set(faces)) != len(faces)
                 or any(type(r) is not str or not 1 <= len(_unb64(r)) <= 65536 for r in [data["body"], *faces])):
+            raise ValueError
+        if "bridge_mm" in data:
+            _check_surface(data)
+            return data
+        axis, _, sign = data["plane"]
+        bounds = data["bounds"]
+        if (type(bounds) is not list or len(bounds) != len(faces)
+                or type(data["plane"]) is not list or axis not in range(3) or sign not in (-1, 1)
+                or any(type(x) is not int for x in data["plane"])):
             raise ValueError
         for i, p in zip(indices, _project(data)):
             rect = bounds[i]
@@ -76,7 +94,7 @@ def decode(token):
                     or not (a < p[0] < c and b < p[1] < d)):
                 raise ValueError
         return data
-    except (TypeError, ValueError, IndexError, RecursionError, AttributeError) as exc:
+    except (TypeError, ValueError, IndexError, RecursionError, AttributeError, OverflowError) as exc:
         raise ValueError("invalid witness trace reference") from exc
 
 
@@ -88,10 +106,55 @@ def _project(data):
         yield p[:axis] + p[axis+1:]
 
 
+def _check_points(params):
+    points = params["witness_mm"]
+    _grid(points)
+    if "bridge_mm" in params:
+        for point in points:
+            _grid([point, params["bridge_mm"]])
+
+
+def _check_surface(data):
+    _check_points(data)
+    ev = data["surface_evidence"]
+    if type(ev) is not dict or set(ev) != {"areas_mm2", "normals", "bridge_distance_mm"}:
+        raise ValueError("missing surface evidence")
+    areas, normals, gap = ev["areas_mm2"], ev["normals"], ev["bridge_distance_mm"]
+    def finite(x):
+        return type(x) in (float, int) and math.isfinite(x)
+    if (type(areas) is not list or len(areas) != len(data["faces"])
+            or any(not finite(a) or a <= 0 for a in areas)
+            or type(normals) is not list or len(normals) != 2
+            or any(type(v) is not list or len(v) != 3 or not all(map(finite, v))
+                   or abs(math.hypot(*v) - 1) > 1e-6 for v in normals)
+            or not finite(gap) or gap < 0 or (gap > HIT_MM if len(areas) == 1 else gap < CLEAR_MM)):
+        raise ValueError("invalid sampled surface trace")
+
+
 def validate_request(parameters):
-    _grid(parameters["witness_mm"])
-    if "reference" in parameters and decode(parameters["reference"])["witness_mm"] != parameters["witness_mm"]:
-        raise ValueError("witness points differ from capture")
+    _check_points(parameters)
+    if "reference" in parameters:
+        prior = decode(parameters["reference"])
+        if any(prior.get(k) != parameters.get(k) for k in ("witness_mm", "bridge_mm")):
+            raise ValueError("witness points differ from capture")
+
+
+def _sampled_relation(previous, current):
+    _check_surface(current)
+    if previous is None:
+        return "capture"
+    if any(previous.get(k) != current[k] for k in ("path", "configuration", "witness_mm", "bridge_mm")):
+        raise ValueError("sampled surface scope differs")
+    a, b = previous["surface_evidence"], current["surface_evidence"]
+    if len(a["areas_mm2"]) == len(b["areas_mm2"]):
+        raise ValueError("expected a sampled split or merge")
+    if any(math.dist(u, v) > 1e-5 for u, v in zip(a["normals"], b["normals"])):
+        raise ValueError("witness surface normals changed")
+    split = len(a["areas_mm2"]) == 1
+    whole, parts = (a, b) if split else (b, a)
+    if sum(parts["areas_mm2"]) >= whole["areas_mm2"][0]:
+        raise ValueError("expected a removed surface region")
+    return "sampled-split" if split else "sampled-merge"
 
 
 def _gap(parts):
@@ -106,6 +169,10 @@ def _gap(parts):
 
 def prove(previous, current):
     """The host separately checks native body identity before normalizing scope."""
+    if "bridge_mm" in current:
+        return _sampled_relation(previous, current), (), ()
+    if previous and "bridge_mm" in previous:
+        raise ValueError("surface trace mode differs")
     scope = FaceScope(current["path"], current["configuration"], current["body"])
 
     def group(data):
@@ -138,8 +205,10 @@ def validate_result(result):
     obs, doc = result["observation"], result["document"]
     state = obs["before"]
     ns, nm = result["native_status"], result["native_matches"]
-    count = {"capture": 0, "split": 1, "merge": 2}[result["relation"]]
-    if (not obs["unchanged"] or state != obs["after"] or state["modified"] or state["editing"]
+    count = {"capture": 0, "split": 1, "merge": 2, "sampled-split": 1, "sampled-merge": 2}[result["relation"]]
+    if (result.get("surface_evidence") != data.get("surface_evidence")
+            or (count and result["relation"].startswith("sampled-") != ("bridge_mm" in data))
+            or not obs["unchanged"] or state != obs["after"] or state["modified"] or state["editing"]
             or document_path(doc["path"]) != data["path"]
             or doc["modified"] or doc["type"] != 1 or data["configuration"] != state["configuration"]
             or data["stamp"] != state["update_stamp"] or data["stamp"] != doc["update_stamp"]
@@ -172,5 +241,6 @@ def validate_reply(name, response, request):
                 or result["document"]["document_id"] != request["document_id"]
                 or current["stamp"] != request["expected_update_stamp"]
                 or current["witness_mm"] != params["witness_mm"]
+                or current.get("bridge_mm") != params.get("bridge_mm")
                 or prove(prior, current)[0] != result["relation"]):
             raise ValueError("trace reply differs from request")

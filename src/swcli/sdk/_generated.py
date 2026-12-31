@@ -1511,10 +1511,12 @@ class EntityOperations:
         return cast("Response[models.EntityReferenceCompareResult]", self._client._execute('entity.reference-compare', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def face_trace(self, *, witness_mm: List[List[float]], reference: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntityFaceTraceResult]:
+    def face_trace(self, *, witness_mm: List[List[float]], bridge_mm: Union[List[float], Unset] = UNSET, reference: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntityFaceTraceResult]:
         """entity.face-trace; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['witness_mm'] = witness_mm
+        if bridge_mm is not UNSET:
+            parameters['bridge_mm'] = bridge_mm
         if reference is not UNSET:
             parameters['reference'] = reference
         return cast("Response[models.EntityFaceTraceResult]", self._client._execute('entity.face-trace', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))

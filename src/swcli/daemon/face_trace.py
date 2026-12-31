@@ -4,7 +4,8 @@ from ..face_trace import decode, encode, prove
 from ..hosts.windows import _com_value, _error
 from ..hosts.windows_entity_observation import _identical
 from ..hosts.windows_entity_references import capture_verified_reference, resolve_verified_reference
-from ..hosts.windows_face_lineage import trace_face_references
+from ..hosts.windows_face_lineage import trace_face_references, trace_native_faces
+from ..hosts.windows_surface_trace import observe_surface_samples
 from ..hosts.windows_feature_inspection import _same, _state
 from ..hosts.windows_multibody_references import scoped_path
 from ..hosts.windows_trace_rectangles import observe_rectangles
@@ -23,7 +24,13 @@ def _trace(app, document, values, scope, stamp):
     extension = _com_value(document, "Extension")
     original = (resolve_verified_reference(extension, _unb64(previous["body"]))
                 if previous is not None else None)
-    body, plane, bounds, faces, indices = observe_rectangles(app, document, scope["witness_mm"])
+    if "bridge_mm" in values:
+        body, faces, indices, evidence = observe_surface_samples(
+            app, document, scope["witness_mm"], values["bridge_mm"])
+        shape = dict(bridge_mm=values["bridge_mm"], surface_evidence=evidence)
+    else:
+        body, plane, bounds, faces, indices = observe_rectangles(app, document, scope["witness_mm"])
+        shape = dict(bounds=[list(rect) for rect in bounds], plane=list(plane))
     if previous is not None:
         pair = _identical(app, original, body), _identical(app, body, original)
         if pair != (True, True):
@@ -33,10 +40,16 @@ def _trace(app, document, values, scope, stamp):
         return _b64(capture_verified_reference(app, extension, entity))
 
     current = dict(scope, stamp=stamp, body=capture(body), faces=[capture(face) for face in faces],
-                   bounds=[list(rect) for rect in bounds], plane=list(plane), indices=list(indices))
+                   indices=list(indices), **shape)
     relation, old, new = prove(previous, current)
-    links = trace_face_references(app, extension, old, new) if previous is not None else []
+    links = []
+    if previous is not None:
+        if "bridge_mm" in shape:
+            links = trace_native_faces(app, extension, previous["faces"], current["faces"])
+        else:
+            links = trace_face_references(app, extension, old, new)
     return dict(reference=encode(current), relation=relation, face_indices=list(indices),
+                **({"surface_evidence": evidence} if "bridge_mm" in shape else {}),
                 native_status=[link["status"] for link in links],
                 native_matches=[-1 if link["match"] is None else link["match"] for link in links])
 

@@ -9219,7 +9219,14 @@ class _EntityFaceTraceParametersRequired(TypedDict):
 
 
 class EntityFaceTraceParameters(_EntityFaceTraceParametersRequired, total=False):
+    bridge_mm: List[float]
     reference: str
+
+
+class EntityFaceTraceResultSurfaceEvidence(TypedDict):
+    normals: List[List[float]]
+    areas_mm2: List[float]
+    bridge_distance_mm: float
 
 
 class _EntityFaceTraceResultRequired(TypedDict):
@@ -9234,10 +9241,11 @@ class EntityFaceTraceResult(_EntityFaceTraceResultRequired, total=False):
     error: DocumentCreateResultError
     observation: FeatureListResultObservation
     reference: str
-    relation: Literal['capture', 'split', 'merge']
+    relation: Literal['capture', 'split', 'merge', 'sampled-split', 'sampled-merge']
     face_indices: List[int]
     native_status: List[int]
     native_matches: List[int]
+    surface_evidence: EntityFaceTraceResultSurfaceEvidence
 
 
 class EntityEdgePageParameters(TypedDict, total=False):
