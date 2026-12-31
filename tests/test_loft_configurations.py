@@ -1,10 +1,14 @@
 """Both explicit targets must survive a single shared edit."""
 from copy import deepcopy
+from itertools import cycle
 import json
+import sys
 from types import SimpleNamespace as Obj
 from unittest.mock import Mock, patch
 
 from swcli.cli import _typed_operation, build_parser
+from swcli.daemon.operations import execute_operation
+from swcli.hosts import windows_loft_configurations as configurations
 from swcli.hosts.windows_circular_patterns import _settings
 from swcli.hosts.windows_open_modes import open_modes_host_scope
 from swcli.loft_edit import OP
@@ -13,6 +17,7 @@ from swcli.operation_schemas import validate_operation_request
 from swcli.result_schemas import OperationResultInvalid, validate_operation_result
 from swcli.sdk import Client
 from swcli.sdk.runtime import ProtocolError
+from tests.save_as_fixture import Variant
 import test_loft_edit
 
 
@@ -347,6 +352,112 @@ class Configurations(test_loft_edit.LoftEditFixture):
     def test_replace_profile_in_both(self):
         self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
         self.check_clients()
+
+    def prepare_two_replacements(self):
+        extras = {name: self.native_object(name, Name=name, GetTypeName2="ProfileFeature",
+                                          _oleobj_=object(), GetOwnerFeature=None) for name in ("P6", "P7")}
+        self.data.Profiles = self.profiles[:]
+        self.data.GetProfileCount = 3
+        self.profiles.extend(extras.values())
+        by_name = self.doc.FeatureByName
+        self.doc.FeatureByName = lambda name: extras[name] if name in extras else by_name(name)
+        self.plan.update(intent="replace-profiles", feature_index=8,
+                         profiles=["P3", "P4", "P5"], replacement=["P3", "P6", "P7"])
+        if "expected_downstream_pattern" in self.plan:
+            self.plan["expected_downstream_pattern"]["feature_index"] = 9
+
+    def test_multiple_profile_replacements_then_separate_guide_steps(self):
+        self.prepare_resize("GK", "GHK")
+        self.prepare_changed_profile()
+        self.prepare_two_replacements()
+        self.cut.GetDefinition.side_effect = cycle((self.passive, self.data))
+        dirty = False
+
+        def commit(*args):
+            nonlocal dirty
+            dirty = True
+            return self.commit(*args)
+
+        def save(*args):
+            nonlocal dirty
+            self.assertTrue(dirty)
+            dirty = False
+            self.stamp += 1
+            return True
+
+        self.cut.ModifyDefinition.side_effect = commit
+        self.doc.GetSaveFlag = lambda: dirty
+        self.doc.Save3 = Mock(side_effect=save)
+        result = self.edit_owned()
+        self.assertTrue(result["ok"], result.get("error"))
+        for row in result["loft_edit"]["configuration_checks"][1:]:
+            self.assertEqual(row["profiles"], ["P3", "P6", "P7"])
+            self.assertEqual(row["guides"], ["G", "K"])
+        self.ctx["expected_update_stamp"] = result["document"]["update_stamp"]
+
+        proof = self.plan["expected_downstream_pattern"]
+        proof["seed_wall_points_mm"] = proof.pop("after_seed_wall_points_mm")
+        proof["seed_opening_point_mm"] = proof.pop("after_seed_opening_point_mm")
+        self.plan.update(intent="replace-guides", profiles=["P3", "P6", "P7"], replacement=["G", "H", "K"])
+        rejected = self.edit_owned()
+        self.assertFalse(rejected["attempted"], rejected.get("error"))
+        self.cut.ModifyDefinition.assert_called_once()
+
+        client = Obj(VARIANT=Variant)
+        modules = {"win32com.client": client, "win32com": Obj(client=client),
+                   "pythoncom": Obj(VT_BYREF=0x4000, VT_I4=3)}
+        for old, new in (("GK", "GHK"), ("GHK", "GK")):
+            with patch.dict(sys.modules, modules), patch.object(sys, "platform", "win32"):
+                receipt = execute_operation(self.app, "document.save", {}, documents=self.registry,
+                                            session_id="writer", **self.ctx)
+            validate_operation_result("document.save", receipt)
+            self.assertTrue(receipt["ok"], receipt.get("error"))
+            self.assertFalse(receipt["document_after"]["modified"])
+            self.ctx["expected_update_stamp"] = receipt["document_after"]["update_stamp"]
+            self.plan.update(guides=list(old), replacement=list(new))
+            result = self.edit_owned()
+            self.assertTrue(result["ok"], result.get("error"))
+            for row in result["loft_edit"]["configuration_checks"][1:]:
+                self.assertEqual(row["profiles"], ["P3", "P6", "P7"])
+                self.assertEqual(row["guides"], list(new))
+            self.ctx["expected_update_stamp"] = result["document"]["update_stamp"]
+        self.assertEqual(self.cut.ModifyDefinition.call_count, 3)
+        self.assertEqual(self.doc.Save3.call_count, 2)
+
+    def test_second_replacement_consumed_on_peer_identifies_sketch(self):
+        self.prepare_two_replacements()
+        manager = self.doc.ConfigurationManager
+        self.profiles[-1].GetOwnerFeature = lambda: self.cut if manager.ActiveConfiguration.Name == "Peer" else None
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("replacement already consumed: P7", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_last_primary_preflight_rejects_drift_on_retained_section(self):
+        self.prepare_two_replacements()
+        changed = False
+        original_rebind = configurations._rebind
+
+        def rebind(*args):
+            nonlocal changed
+            pair = original_rebind(*args)
+            if self.doc.ShowConfiguration2.call_count == 2:
+                changed = True
+            return pair
+
+        def pierce(app, feature, eq, sections):
+            drift = .01 if changed and sections == ["P3", "P6", "P7"] else 0
+            return [[ord(feature.Name), 0, drift], [ord(feature.Name), 1, 0], [ord(feature.Name), 2, 0]]
+
+        self.start_patch("windows_loft_edit._section", side_effect=lambda app, doc, feature, stamp: feature.Name)
+        self.start_patch("windows_loft_configurations._rebind", side_effect=rebind)
+        self.pierce.side_effect = pierce
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("retained profile intersections changed", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.cut.ModifyDefinition.assert_not_called()
 
     def test_profile_receipt_drift(self):
         self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])

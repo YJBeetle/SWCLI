@@ -267,9 +267,9 @@ def _access(app, doc, cut, plan, expected, originals, registry, stamp, guard, re
 def _check_new_sources(plan, frame, registry, entry):
     for name in plan.get("replacement", ()):
         if name not in plan["profiles"] + plan["guides"]:
-            require(read(registry[name], "GetOwnerFeature") is None, "replacement already consumed")
+            require(read(registry[name], "GetOwnerFeature") is None, "replacement already consumed: " + name)
             source, = [f for f in frame["features"] if f["name"] == name]
-            require(source["index"] < entry["index"], "replacement must precede the loft")
+            require(source["index"] < entry["index"], "replacement must precede the loft: " + name)
 
 
 def execute(app, doc, prior, plan, guard, inspect, result):
@@ -342,6 +342,8 @@ def _active(app, doc, prior, plan, guard, inspect, result, *, binding_pair=None)
     resize = len(expected[1]) != len(desired[1])
     if resize:
         loft_edit.verify_retained(expected[1], desired[1], proof["intersections_before_mm"], hits)
+    if binding_pair is not None and plan["intent"] == "replace-profiles":
+        loft_edit.verify_unchanged_sections(expected[0], desired[0], proof["intersections_before_mm"], hits)
     _check_new_sources(plan, frame, registry, entry)
     require(state(doc) == (config, stamp, dirty), "state changed during preflight")
     current = _access(app, doc, cut, plan, expected, originals, registry, stamp, bound, result,
