@@ -1,7 +1,7 @@
 """A scoped full-turn pattern of one through loft and one through extrusion cut."""
 import math
 
-from ..combo_pattern import CUT_MAX_WALLS, CUT_MIN_WALLS, LOFT_WALLS, supported_wall_counts
+from ..combo_pattern import CUT_MAX_WALLS, CUT_MIN_WALLS, LOFT_WALLS, check_capacity, supported_wall_counts
 from ..cut_end import THROUGH_ALL
 from ..loft_downstream import rotate
 from ..radial_pattern import CREATE, delta, dot, require
@@ -248,6 +248,7 @@ def run(ctx, values, result, guard, selection, seeds, feature, axis, reference):
     radial._healthy(doc)
     _sources(app, doc, seeds, feature)
     before, target, controls, census, faces, stock = _inspect(app, doc, seeds, feature, axis, values)
+    check_capacity(sum(map(len, faces)), count, sum(len(row.faces) for row in controls))
     control_refs = capture_census(app, extension, controls) if create else None
     volume = result["before_volume_mm3"] = _mass(target)["volume_mm3"]
     expected = combo["expected_after_volume_mm3"]

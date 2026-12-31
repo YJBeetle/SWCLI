@@ -62,6 +62,11 @@ def supported_wall_counts(counts):
     return len(counts) == 2 and counts[0] == LOFT_WALLS and CUT_MIN_WALLS <= counts[1] <= CUT_MAX_WALLS
 
 
+def check_capacity(walls, instances, other_faces):
+    total = 3 + walls*instances + other_faces
+    require(total <= MAX_MEMBERS, f"combo face census exceeds limit (expected={total}, limit={MAX_MEMBERS})")
+
+
 def check_request(values):
     plan = values["combo"]
     require(values["axis_id"] == "outer-cylinder" and values["geometry_pattern"] is True
@@ -105,6 +110,7 @@ def validate_result(result, creating):
     clearance = proof["clearance"]
     counts = [len(group) for group in combo["seed_wall_points_mm"]]
     total_walls = sum(counts)
+    check_capacity(total_walls, n, sum(b["face_count"] for b in proof["control_bodies"]))
     require(all(proof[k] == combo[k] for k in AXIS)
             and proof["seed_kinds"] == ["BlendCut", "Cut"] and len(proof["instances"]) == n
             and proof["target_face_count"] == 3 + total_walls*n

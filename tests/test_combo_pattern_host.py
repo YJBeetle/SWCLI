@@ -241,3 +241,15 @@ class Lifecycle(unittest.TestCase):
         compare.assert_called_once_with(self.app, self.doc.Extension, refs, [], bidirectional=True)
         self.create.assert_called_once()
         self.assertNotIn("verification", self.result)
+
+    def test_control_faces_count_against_capacity_before_any_access(self):
+        self.values["total_instances"] = 6
+        def inspect(*args):
+            proof, target, _, census, _, stock = self.observe(*args)
+            return proof, target, [NS(faces=(1, 2, 3))], census, [range(4), range(6)], stock
+        self.inspect.side_effect = inspect
+        with self.assertRaisesRegex(ValueError, "expected=66, limit=64"):
+            self.run_combo()
+        self.loft_access.assert_not_called()
+        self.create.assert_not_called()
+        self.assertFalse(any(self.result["mutation"].values()))
