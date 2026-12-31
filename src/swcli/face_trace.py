@@ -182,14 +182,18 @@ def _sampled_relation(previous, current):
         raise ValueError("curvature mode differs from capture")
     if a.get(SURFACE_TYPES) != b.get(SURFACE_TYPES):
         raise ValueError("witness native surface type changed")
-    if CURVATURE in a and any(
-            not math.isclose(k, other, rel_tol=1e-5, abs_tol=1e-9)
-            for x, y in zip(a[CURVATURE], b[CURVATURE]) for k, other in zip(x, y)):
-        raise ValueError("witness principal curvature changed")
+    if CURVATURE in a:
+        for i, (old, new) in enumerate(zip(a[CURVATURE], b[CURVATURE])):
+            if any(not math.isclose(k, other, rel_tol=1e-5, abs_tol=1e-9)
+                   for k, other in zip(old, new)):
+                raise ValueError(f"witness principal curvature changed: witness_index={i} "
+                                 f"before_per_mm={old} after_per_mm={new}")
+    for i, (old, new) in enumerate(zip(a["normals"], b["normals"])):
+        if math.dist(old, new) > 1e-5:
+            raise ValueError(f"witness surface normals changed: witness_index={i} "
+                             f"before={old} after={new}")
     if len(a["areas_mm2"]) == len(b["areas_mm2"]):
         raise ValueError("expected a sampled split or merge")
-    if any(math.dist(u, v) > 1e-5 for u, v in zip(a["normals"], b["normals"])):
-        raise ValueError("witness surface normals changed")
     split = len(a["areas_mm2"]) == 1
     whole, parts = (a, b) if split else (b, a)
     if sum(parts["areas_mm2"]) >= whole["areas_mm2"][0]:

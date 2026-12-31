@@ -44,9 +44,10 @@ def observe_surface_samples(app, document, points, bridge, *, require_double_cur
     body = census[0]
     samples = sample_faces(census, points, normals=True, tie_details=True)
     faces, indices, normals, areas = [], [], [], []
-    for row in samples:
+    for i, row in enumerate(samples):
         if row["distance_mm"] > HIT_MM or row["tied_faces"] != 1:
-            raise ValueError("witness is off the surface or ambiguous")
+            raise ValueError(f"witness is off the surface or ambiguous: witness_index={i} "
+                             f"distance_mm={row['distance_mm']} tied_faces={row['tied_faces']}")
         index = row["face_index"]
         face = body.faces[index]
         normals.append(row["outward_normal"])

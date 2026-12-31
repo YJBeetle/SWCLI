@@ -129,3 +129,18 @@ class PrincipalCurvature(TestCase):
             whole["surface_evidence"][trace.SURFACE_TYPES] = bad
             with self.assertRaises(ValueError):
                 trace.decode(trace.encode(whole))
+
+    def test_local_drift_precedes_unchanged_topology_and_identifies_sample(self):
+        old, new = frame(False), frame(False)
+        for state in old, new:
+            state["surface_evidence"].update(native_surface_types=[4006, 4006],
+                principal_curvatures_per_mm=[[.01, .3], [.01, .2]])
+        new["surface_evidence"][trace.CURVATURE][1][0] = .015
+        with self.assertRaisesRegex(ValueError, "curvature changed: witness_index=1 before_per_mm=.*after_per_mm="):
+            trace.prove(old, new)
+        new["surface_evidence"][trace.CURVATURE][1][0] = .01
+        new["surface_evidence"]["normals"][0] = [1, 0, 0]
+        with self.assertRaisesRegex(ValueError, "normals changed: witness_index=0"):
+            trace.prove(old, new)
+        with self.assertRaisesRegex(ValueError, "expected a sampled split or merge"):
+            trace.prove(old, old)
