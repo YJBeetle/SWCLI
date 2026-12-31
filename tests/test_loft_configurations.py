@@ -11,7 +11,7 @@ from swcli.daemon.operations import execute_operation
 from swcli.hosts import windows_loft_configurations as configurations
 from swcli.hosts.windows_circular_patterns import _settings
 from swcli.hosts.windows_open_modes import open_modes_host_scope
-from swcli.loft_edit import OP
+from swcli.loft_edit import OP, digest
 from swcli.mcp import DaemonBridge
 from swcli.operation_schemas import validate_operation_request
 from swcli.result_schemas import OperationResultInvalid, validate_operation_result
@@ -225,6 +225,38 @@ class Configurations(test_loft_edit.LoftEditFixture):
         result = self.edit_owned()
         self.assertFalse(result["ok"])
         self.assertIn("wrong downstream pattern seed", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.pattern_data.ReleaseSelectionAccess.assert_called_once()
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_downstream_opening_on_axis_cannot_witness_every_instance(self):
+        self.prepare_pattern()
+        self.plan["expected_downstream_pattern"]["seed_opening_point_mm"] = [0, 15, 0]
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("opening witnesses overlap across instances", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.pattern_data.ReleaseSelectionAccess.assert_called_once()
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_downstream_opening_overlap_rejected_in_received_proof(self):
+        self.prepare_pattern()
+        result = self.edit_owned()
+        self.assertTrue(result["ok"], result.get("error"))
+        self.plan["expected_downstream_pattern"]["seed_opening_point_mm"] = [0, 15, 0]
+        result["loft_edit"]["plan_sha256"] = digest(self.plan)
+        reply = dict(api_version="swcli/v1", success=True, request_id="id", duration_ms=1, result=result)
+        with patch("swcli.sdk.client.call_daemon", return_value=reply), \
+                self.assertRaisesRegex(ProtocolError, "opening witnesses overlap across instances"):
+            Client(session_id="writer").document.edit_loft(**self.plan, **self.ctx, request_id="id")
+
+    def test_downstream_wall_on_two_equally_close_faces_stops_before_commit(self):
+        self.prepare_pattern()
+        axis = self.pattern_data.Axis
+        axis.GetClosestPointOn = lambda *point: (.0015000000001, .015, 0., 0., 0.)
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("ambiguous downstream instance wall", result["error"]["message"])
         self.assertTrue(result["loft_edit"]["configuration_restored"])
         self.pattern_data.ReleaseSelectionAccess.assert_called_once()
         self.cut.ModifyDefinition.assert_not_called()

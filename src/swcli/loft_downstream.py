@@ -80,6 +80,13 @@ def rotate(point, origin, direction, index, total):
             for o, p, q, u in zip(origin, d, cross, direction)]
 
 
+def opening_positions(point, origin, direction, total, tolerance):
+    positions = [rotate(point, origin, direction, i, total) for i in range(total)]
+    if any(math.dist(a, b) <= 2*tolerance for i, a in enumerate(positions) for b in positions[:i]):
+        raise ValueError("downstream opening witnesses overlap across instances")
+    return positions
+
+
 def check_rows(rows, primary, peer, start, first, checks):
     if ([r["phase"] for r in rows] != list(PHASES)
             or [r["configuration"] for r in rows] != [peer, primary, peer, primary]
@@ -133,6 +140,8 @@ def check_reply(plan, rows, frame):
         walls, opening = witnesses(plan, row["phase"])
         changed = AFTER_WALLS in plan
         cross_check = changed and row["phase"] in PHASES[:2]
+        openings = opening_positions(opening, row["axis_origin_mm"], row["axis_direction"],
+                                     row["total_instances"], plan["wall_tolerance_mm"])
         for instance in row["instances"]:
             def expected(point):
                 return rotate(point, row["axis_origin_mm"], row["axis_direction"],
@@ -142,7 +151,7 @@ def check_reply(plan, rows, frame):
                     or len(instance["walls"]) != len(walls)):
                 raise ValueError("downstream opening or wall count differs from plan")
             if (changed != ("opening_expected_mm" in instance)
-                    or changed and math.dist(expected(opening), instance["opening_expected_mm"]) > 1e-9):
+                    or changed and math.dist(openings[instance["instance"]], instance["opening_expected_mm"]) > 1e-9):
                 raise ValueError("downstream opening point differs from plan")
             if cross_check != ("after_wall_distances_mm" in instance):
                 raise ValueError("wrong downstream replacement wall proof scope")

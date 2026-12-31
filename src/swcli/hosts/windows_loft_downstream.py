@@ -2,7 +2,7 @@
 import math
 import sys
 
-from ..loft_downstream import AFTER_WALLS, PHASES, rotate, witnesses
+from ..loft_downstream import AFTER_WALLS, PHASES, opening_positions, rotate, witnesses
 from . import windows_loft_edit as loft
 from .native_trace import native_call
 from .windows import _com_value as read
@@ -12,11 +12,25 @@ from .windows_entity_references import capture_verified_reference, resolve_verif
 from .windows_feature_selections import _null_dispatch
 from .windows_loft_scope import objects, require, same
 from .windows_parametric import state
-from .windows_quartic_guide import _nearest
 
 
 def _call(label, invoke):
     return native_call("loft-downstream-pattern", label, invoke)
+
+
+def _nearest(faces, point, *, unique=False):
+    candidates = []
+    for index, face in enumerate(faces):
+        raw = _call("IFace2.GetClosestPointOn", lambda: face.GetClosestPointOn(*point))
+        closest = _numbers(raw, 5, "downstream closest XYZ/UV")[:3]
+        distance = math.dist(point, closest)
+        require(math.isfinite(distance), "nonfinite downstream surface distance")
+        candidates.append((distance, index, closest))
+    nearest = min(candidates)
+    if unique:
+        require(all(index == nearest[1] or (distance-nearest[0])*1000 > loft.TOL
+                    for distance, index, _ in candidates), "ambiguous downstream instance wall: two closest faces")
+    return nearest
 
 
 def _census(app, target, cut):
@@ -140,15 +154,15 @@ def _instances(faces, seed, origin, direction, plan, phase):
     count = plan["total_instances"]
     points, opening_point = witnesses(plan, phase)
     require(len(seed) == len(points), "require one witness per native seed wall")
+    openings = opening_positions(opening_point, origin, direction, count, plan["wall_tolerance_mm"])
     used, instances = set(), []
-    for i in range(count):
-        opening = rotate(opening_point, origin, direction, i, count)
+    for i, opening in enumerate(openings):
         clearance = 1000*_nearest(faces, [v/1000 for v in opening])[0]
         require(clearance >= plan["minimum_opening_clearance_mm"], "downstream opening witness is obstructed")
         walls = []
         for point in points:
             expected = rotate(point, origin, direction, i, count)
-            distance, index, closest = _nearest(faces, [v/1000 for v in expected])
+            distance, index, closest = _nearest(faces, [v/1000 for v in expected], unique=True)
             error = distance*1000
             require(index not in used and (index in seed) == (i == 0) and error <= plan["wall_tolerance_mm"],
                     "missing, shifted or duplicated downstream instance wall")
