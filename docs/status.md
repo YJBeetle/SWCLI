@@ -2,6 +2,21 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 方程编辑、孔口联动、曲面投影与体积诊断
+
+基线 `85566931`，开发版未发布。Windows SOLIDWORKS 2025 SP5 合成件实测。
+公开操作 236 项，直接 CLI 224 项。CLI 和 MCP 本轮验证限于离线测试。
+各阶段单独构建，表中为实际使用的提交和 wheel 摘要前缀。
+
+| 场景 | 提交 | wheel | 实测范围 |
+| --- | --- | --- | --- |
+| [曲面投影](verification/entity-counts.md#三点有限重投影) | `9dd89e23` | `ea9c6197a547` | SDK 三点投影，较小限值和共边点拒绝 |
+| [孔口联动](verification/loft-edit-130.md#贯穿孔的单端圆角与倒角) | `aafa0e91` | `a5c3e7e37d0d` | 双配置 SDK 替换两端截面，私有原生只读重开 |
+| [方程](verification/equation-edit.md) | `5e3f192c` | `90659d7ba652` | SDK 活动装配中读取、替换独立全局变量表达式、显式保存、独立重开 |
+| [体积差异](verification/volume-diff.md#公开-sdk-读数与拒绝复核) | `5e3f192c` | `90659d7ba652` | SDK 双侧超量诊断、分离和偏移读数。部分重叠解析超差仍未解决 |
+
+分支普通 CI #1461、#1462 通过。本地隔离环境 7942 项，跳过 41 项，其余通过。早期两次本地运行分别受沙箱回环限制和测试子进程导入路径影响，未用作通过证据。
+
 ## 组合种子、多配置下游特征与曲面重定位
 
 开发版，未发布。基线 `f1e61224`。Windows SOLIDWORKS 2025 SP5 使用合成件。

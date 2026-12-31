@@ -4,7 +4,7 @@
 
 ## 先看结论
 
-安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。[v0.6.0](https://github.com/YJBeetle/SWCLI/blob/v0.6.0/docs/operations.zh-CN.md) 新增 24 项。v0.6.1 沿用全部 233 个操作名和 221 个直接 CLI 命令，为打开与诊断新增可选参数。开发版新增只读 entity.face-trace。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。[v0.6.0](https://github.com/YJBeetle/SWCLI/blob/v0.6.0/docs/operations.zh-CN.md) 新增 24 项。v0.6.1 沿用全部 233 个操作名和 221 个直接 CLI 命令，为打开与诊断新增可选参数。开发版新增只读 `entity.face-trace`、`document.equations` 和限定写入 `document.set-equation`。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
 
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -87,7 +87,7 @@
 | `document.detailing-options` | 只读 | 可可禁 | 枚举支持的出详图字段 | — | — |
 | `document.detailing-part-slot-option-set` | 限定 | 必必必 | 空白第一角 GB A4 背景图，校验八项旧值 | — | — |
 | `document.detailing-part-slot-options` | 只读 | 可可禁 | 读取零件槽选项 | — | — |
-| `document.equations` | 只读 | 必必必 | 持租约读取活动零件或装配当前配置的方程原文、求值、全局变量标志和配置选项 | — | — |
+| `document.equations` | 只读 | 必必必 | 持租约读取活动零件或装配当前配置的方程原文、求值、全局变量标志和配置选项 | — | [单行方程](verification/equation-edit.md) |
 | `document.diagnose` | 只读 | 可可禁 | 诊断文档状态，可用 `--assembly-references` 查活动装配各实例和指定组件对的加载情况，不检查干涉 | CLI、协议 | [整机与组件对](verification/assembly-reference-diagnostics.md) |
 | `document.diameter-precision` | 只读 | 必可禁 | Windows 33.5.0 零件直径主精度 | — | — |
 | `document.diameter-precision-profile` | 只读 | 必可禁 | 读取直径精度配置及相关字段 | — | — |
@@ -128,7 +128,7 @@
 | `document.apply-variables` | 限定 | 必必必 | 凭一次性预览 ID 重放同一变量计划并核对体积，不保存 | — | [四孔板、重复凭据与冲突](verification/variable-preview.md#用一次性凭据应用预览) |
 | `document.preview-variables` | 限定 | 必必必 | 在临时副本上预览变量变更并比较体积，随后丢弃 | — | 隐藏实例中的单配置只读零件 |
 | `document.set-variables` | 限定 | 必必必 | 全配置数值常量，逐项核对原文，强制重建当前配置 | — | 受控双配置件 |
-| `document.set-equation` | 限定 | 必必必 | 已保存、未修改的单配置零件或装配，指定无依赖方程引用的全局变量名，用完整旧方程匹配后替换完整表达式，重建并核对目标求值与其他行，不保存 | — | — |
+| `document.set-equation` | 限定 | 必必必 | 已保存、未修改的单配置零件或装配，指定无依赖方程引用的全局变量名，用完整旧方程匹配后替换完整表达式，重建并核对目标求值与其他行，不保存 | — | [单行方程](verification/equation-edit.md) |
 | `document.set-curve` | 限定 | 必必必 | 原位改 XYZ、多项式和三角函数，单次改参数域或端点锁定，核对变量与下游引用 | — | [双引导线](verification/equation-curve-130.md) |
 | `document.rebuild` | 通用 | 可可可 | 触发重建，可能改变更新戳及几何 | — | — |
 | `document.render` | 通用 | 可可可 | 输出渲染图像，受宿主图形环境影响 | — | — |
@@ -145,7 +145,7 @@
 | `document.units` | 只读 | 可可禁 | 读取单位设置 | CLI | — |
 | `document.units-set` | 限定 | 可可可 | 按允许组合更改单位 | CLI | — |
 | `document.use` | 通用 | 必禁禁 | 选择会话当前文档，要求精确文档 ID | — | — |
-| `document.edit-loft` | 限定 | 必必必 | 回退条位于末端时核验或替换放样切除的截面或引导线，开发版可按序增减引导线，单独设置显式目标。双配置需显式列全，可按序增补或移除引导线，也可一次按原位置等量替换多个截面，增减引导线另行提交。开口重叠或壁点归属不唯一时拒绝。可传 `expected_downstream_pattern` 核验双配置下游圆周阵列，替换截面可另传编辑后壁点与开口点。另可用 `expected_downstream_through_cut` 核验同体下游贯穿孔。v0.6.0 的 `repair-auto` 在选择访问前拒绝，不自动改用显式目标 | — | [放样编辑](verification/loft-edit-130.md) |
+| `document.edit-loft` | 限定 | 必必必 | 回退条位于末端时核验或替换放样切除的截面或引导线，开发版可按序增减引导线，单独设置显式目标。双配置需显式列全，可按序增补或移除引导线，也可一次按原位置等量替换多个截面，增减引导线另行提交。开口重叠或壁点归属不唯一时拒绝。可传 `expected_downstream_pattern` 核验双配置下游圆周阵列，替换截面可另传编辑后壁点与开口点。另可用 `expected_downstream_through_cut` 核验同体下游贯穿孔，嵌套 `mouth` 可检查一个孔口的[圆角或倒角](verification/loft-edit-130.md#贯穿孔的单端圆角与倒角)。v0.6.0 的 `repair-auto` 在选择访问前拒绝，不自动改用显式目标 | — | [放样编辑](verification/loft-edit-130.md) |
 | `document.preview-experiment` | 限定 | 必必必 | 在独占隐藏实例中从活动零件内存生成临时副本，试改并比较几何，按需登记一次性应用凭据 | — | [隔离试改](verification/live-experiments.md) |
 | `document.apply-experiment` | 限定 | 必必必 | 核对文档、活动配置、更新戳、租约与原计划，消耗凭据后在原件内存重放，不自动保存 | — | [隔离试改](verification/live-experiments.md) |
 
@@ -187,13 +187,13 @@
 
 | 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
 | --- | --- | --- | --- | --- | --- |
-| `entity.volume-diff` | 只读 | 必必禁 | 临时实体交集与新增、移除体积 | — | 四孔板移孔及平移 |
+| `entity.volume-diff` | 只读 | 必必禁 | 临时实体交集与新增、移除体积，交集超过任一侧输入体积上限时[拒绝并报告具体读数](verification/volume-diff.md#交集超过输入体积的诊断) | — | 四孔板移孔及平移 |
 | `entity.compare-samples` | 只读 | 必必禁 | 两个已对齐单实体零件的指定面双向采样偏差 | — | 20 实例放样、同件对照与[等体积移槽](verification/mixed-contours.md#等体积移槽与逐面偏差) |
 | `entity.closest-points` | 只读 | 可可禁 | 批量最近点和 UV，可选[并列最近面](verification/mixed-contours.md#并列最近面)和法向投影，单实体可限定候选面 | — | 四孔板与 20 实例放样 |
 | `entity.counts` | 只读 | 可可禁 | 当前配置下 1 至 4 个实体、无曲面体，仅读取面数和边数，按默认上限检查数量 | — | [三份零件 SDK 实测](verification/entity-counts.md) |
 | `entity.surface-page` | 只读 | 必必禁 | 每页 1 至 64 个面，按类型筛选，可选小面、批量最近点或面对应的显示网格 | — | [分页最近点](verification/entity-counts.md#分页最近点)和[网格遗漏](verification/surface-tessellation.md) |
 | `entity.surfaces` | 只读 | 可可禁 | 当前配置按实体读取面面积及平面、圆柱面参数，无编辑句柄 | — | 双实体 18 面只读复核 |
-| `entity.face-trace` | 只读 | 必必禁 | 两个模型空间内部点追溯单实体矩形面的分裂或合并，传 `bridge_mm` 改为曲面三点采样，可选 `require_double_curvature` 核对两个主曲率及原生曲面类型，另报原生引用命中，局部见证偏移或曲率不符时报告首个失败点，可显式启用[形变后只读重定位](verification/entity-counts.md#局部形变后显式重定位) | — | [见证点](verification/entity-counts.md) |
+| `entity.face-trace` | 只读 | 必必禁 | 显式指定 `projection_limit_mm` 可在双曲率形变模式下核验三点微小位移。两个模型空间内部点追溯单实体矩形面的分裂或合并，传 `bridge_mm` 改为曲面三点采样，可选 `require_double_curvature` 核对两个主曲率及原生曲面类型，另报原生引用命中，局部见证偏移或曲率不符时报告首个失败点，可显式启用[形变后只读重定位](verification/entity-counts.md#局部形变后显式重定位) | — | [见证点](verification/entity-counts.md) |
 | `entity.inspect` | 只读 | 可可禁 | 按类型与句柄检查实体 | CLI | — |
 | `entity.list` | 只读 | 可可禁 | 单实体完整枚举面或边，每类最多 64 项，重建后重新发现 | CLI | [面数限制](verification/profile-extrusion.md#只读复核完整面数上限) |
 | `entity.reference-compare` | 只读 | 可可禁 | 比较持久引用和当前实体，开发版大件模式可显式报告新增面边，失败时可诊断数量变化与引用冲突 | — | [增量比对](verification/entity-counts.md#局部新增面边后的引用重定位) |
