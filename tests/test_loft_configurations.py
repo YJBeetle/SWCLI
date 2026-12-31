@@ -63,6 +63,9 @@ class Configurations(test_loft_edit.LoftEditFixture):
             raw = getattr(self, "bore_frame_kind", self.bore.GetTypeName2)
             features.append(dict(name="Bore", kind=raw, index=len(features),
                                  rolled_back=False, suppressed=False))
+        if hasattr(self, "bore_finish"):
+            features.append(dict(name=self.bore_finish.Name, kind=self.bore_finish.GetTypeName2, index=len(features),
+                                 rolled_back=False, suppressed=False))
         return result
 
     def edit_owned(self):
@@ -311,6 +314,96 @@ class Configurations(test_loft_edit.LoftEditFixture):
         body.faces.extend([wall, *self.bore_caps])
         lookup = self.doc.FeatureByName
         self.doc.FeatureByName = lambda name: self.bore if name == "Bore" else lookup(name)
+
+    def prepare_mouth(self, kind, opening_index, size):
+        plan = self.plan[CUT]
+        plan["mouth"] = dict(feature_name="Mouth", feature_index=plan["feature_index"]+1,
+                             kind=kind, opening_index=opening_index, size_mm=size)
+        body = self.scope_body
+        wall = self.bore_wall
+        cap = self.bore_caps[opening_index]
+        outer = wall.GetEdges[opening_index]
+        sign = 2*opening_index-1
+        level = .03*opening_index
+        inner_level = level-sign*size/1000
+        lip = (0., 1., 0.)
+        shape = Obj(IsPlane=False, IsCylinder=False, IsCone=kind == "chamfer", IsTorus=kind == "fillet")
+        if kind == "chamfer":
+            shape.ConeParams2 = [0, inner_level, 0, *lip, .0006, math.pi/4, 0, 0, 0]
+            area = math.pi*(1.2+size)*size*math.sqrt(2)
+        else:
+            shape.TorusParams = [0, inner_level, 0, *lip, (.6+size)/1000, size/1000]
+            area = math.tau*size*((.6+size)*math.pi/2-size)
+        face = self.native_object("mouth-face", _oleobj_=object(), GetBody=lambda: body, GetArea=area/1e6,
+                                  FaceInSurfaceSense=True, GetSurface=shape,
+                                  GetClosestPointOn=lambda *args: ((.6+size)/1000, level, 0., 0., 0.))
+        self.bore_finish = self.native_object("Mouth", Name="Mouth", GetTypeName2=kind.capitalize(),
+                                              IsFrozen=False, GetFaces=[face], GetFaceCount=1)
+        face.GetFeature = self.bore_finish
+        inner_point = (.0006, inner_level, 0.)
+        inner = self.native_object(
+            "mouth-inner", _oleobj_=object(), GetBody=lambda: body, GetTwoAdjacentFaces2=[wall, face],
+            GetCurve=Obj(IsLine=False, IsCircle=True, CircleParams=[0, inner_level, 0, *lip, .0006]),
+            GetCurveParams3=Obj(CurveType=3002, Sense=True, StartPoint=inner_point, EndPoint=inner_point,
+                                UMinValue=0., UMaxValue=math.tau),
+        )
+        outer.GetTwoAdjacentFaces2 = [cap, face]
+        outer_radius = (.6+size)/1000
+        outer.GetCurve.CircleParams[-1] = outer_radius
+        outer.GetCurveParams3.StartPoint = outer.GetCurveParams3.EndPoint = (outer_radius, level, 0.)
+        face.GetEdges, face.GetEdgeCount = [outer, inner], 2
+        wall.GetEdges[opening_index] = inner
+        wall.GetArea = math.pi*1.2*(30-size)/1e6
+        body.faces.append(face)
+        lookup = self.doc.FeatureByName
+        self.doc.FeatureByName = lambda name: self.bore_finish if name == "Mouth" else lookup(name)
+        return face, inner
+
+    def test_downstream_chamfer_and_pattern_survive_profile_replacements(self):
+        self.prepare_changed_profile()
+        self.prepare_two_replacements()
+        self.prepare_bore()
+        self.prepare_mouth("chamfer", 1, .2)
+        result = self.edit_owned()
+        self.assertTrue(result["ok"], result.get("error"))
+        for row in result["loft_edit"][CHECKS]:
+            mouth = row["mouth"]
+            self.assertEqual((mouth["raw_type"], mouth["native_type"]), ("Chamfer", "Chamfer"))
+            self.assertAlmostEqual(mouth["inner_center_mm"][1], 29.8)
+            self.assertEqual(mouth["outer_center_mm"], [0, 30, 0])
+            self.assertAlmostEqual(mouth["outer_radius_mm"], .8)
+            self.assertAlmostEqual(row["wall_area_mm2"], math.pi*1.2*29.8)
+        self.assertEqual(len(result["loft_edit"]["downstream_pattern_checks"]), 4)
+        reply = dict(api_version="swcli/v1", success=True, request_id="id", duration_ms=1, result=result)
+        with patch("swcli.sdk.client.call_daemon", return_value=reply):
+            Client(session_id="writer").execute(OP, self.plan, **self.ctx, request_id="id").require_result()
+        request = dict(operation=OP, parameters=self.plan, request_id="id", **self.ctx)
+        with patch("swcli.mcp.call_daemon", return_value=reply):
+            self.assertTrue(DaemonBridge(session_id="writer").call("execute", request)["success"])
+        command = ["document", "edit-loft", "--document", self.ctx["document_id"], "--if-update-stamp", "12",
+                   "--lease", self.ctx["lease_id"], "--plan", json.dumps(self.plan)]
+        self.assertEqual(_typed_operation(build_parser().parse_args(command)), (OP, self.plan, False, *self.ctx.values()))
+
+        bad = deepcopy(result)
+        bad["loft_edit"][CHECKS][-1]["mouth"]["area_mm2"] *= 2
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, bad)
+
+    def test_downstream_fillet_must_share_the_cut_rim(self):
+        self.prepare_bore()
+        _, inner = self.prepare_mouth("fillet", 1, .15)
+        inner.GetTwoAdjacentFaces2 = [self.bore_wall, self.bore_caps[1]]
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("does not reach the specified mouth finish", result["error"]["message"])
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_downstream_mouth_cannot_consume_entire_cylindrical_wall(self):
+        self.prepare_bore()
+        self.prepare_mouth("chamfer", 1, .2)
+        self.plan[CUT]["mouth"]["size_mm"] = 30
+        with self.assertRaisesRegex(ValueError, "invalid downstream mouth finish size"):
+            validate_operation_request(OP, self.plan, **self.ctx)
 
     def test_pattern_and_through_cut_survive_two_profile_replacements(self):
         self.prepare_changed_profile()
@@ -574,6 +667,7 @@ class Configurations(test_loft_edit.LoftEditFixture):
         self.prepare_changed_profile()
         self.prepare_two_replacements()
         self.prepare_bore()
+        self.prepare_mouth("fillet", 0, .15)
         self.cut.GetDefinition.side_effect = cycle((self.passive, self.data))
         dirty = False
 
@@ -622,6 +716,7 @@ class Configurations(test_loft_edit.LoftEditFixture):
             result = self.edit_owned()
             self.assertTrue(result["ok"], result.get("error"))
             self.assertEqual(len(result["loft_edit"][CHECKS]), 4)
+            self.assertEqual([row["mouth"]["opening_index"] for row in result["loft_edit"][CHECKS]], [0]*4)
             for row in result["loft_edit"]["configuration_checks"][1:]:
                 self.assertEqual(row["profiles"], ["P3", "P6", "P7"])
                 self.assertEqual(row["guides"], list(new))
