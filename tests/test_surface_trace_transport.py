@@ -41,7 +41,10 @@ class SurfaceTraceTransport(unittest.TestCase):
         state = dict(configuration="Default", update_stamp=0, modified=False, editing=False, foreground_present=True)
         doc = dict(document_id=CTX["document_id"], path=r"C:\p.sldprt", title="p.sldprt", type=1,
                    modified=False, update_stamp=0)
-        for requested, evidence in ((True, curved), (True, plain), (False, curved)):
+        incomplete = dict(plain, principal_curvatures_per_mm=curved["principal_curvatures_per_mm"])
+        conflicting = dict(curved, native_surface_types=[4005, 4006])
+        for requested, evidence in ((True, curved), (True, plain), (False, curved),
+                                    (True, incomplete), (True, conflicting)):
             request_params = params if requested else dict(PARAMS, bridge_mm=bridge)
             token = face_trace.encode(dict(path=r"c:\p.sldprt", configuration="Default", stamp=0, body="Yg",
                                            faces=["YQ"], witness_mm=PARAMS["witness_mm"], indices=[0, 0],
