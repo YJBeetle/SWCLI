@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-开发版共 234 项操作，222 项直接 CLI 命令。公开 SDK 已实测[非圆贯穿与放样切除组合阵列](verification/radial-pattern.md#非圆组合阵列公开接口)、[双配置多截面与下游四实例阵列](verification/loft-edit-130.md#双配置多截面与下游四实例阵列)和[局部形变后的引用诊断](verification/entity-counts.md#局部形变与引用追溯)。阵列限两组各四壁的贯穿切除。曲面见证失配时停止，保留失败点信息。
+开发版共 234 项操作，222 项直接 CLI 命令。公开 SDK 已实测[放样切除分别与三角孔、长圆槽组合阵列](verification/radial-pattern.md#多边形孔与长圆槽)，以及[双向弯曲面局部形变后的只读重定位](verification/entity-counts.md#局部形变后显式重定位)。重定位需显式启用，原生引用和三个采样点必须唯一指向同一面。双配置放样编辑可[同时核验下游四实例阵列和独立中心贯穿孔](verification/loft-edit-130.md#双配置放样下游贯穿孔)。
 
 **v0.6.1 增加[装配引用诊断](verification/assembly-reference-diagnostics.md)和[工具改进](#p2--工具与使用体验)。** 仍有 233 项公开操作、221 个直接 CLI 命令。单独核对整机和指定组件对的加载情况后，再决定是否可以扫描。开发版已验证[两件各 2048 面的体积差异](verification/volume-diff.md#部分重叠与净变化为零)。开发版已实测[区域选面和整组边映射](verification/entity-counts.md#球形选区与完整边映射)，保留[放样件求交超差](verification/volume-diff.md#曲面件对照)作为待查项。
 

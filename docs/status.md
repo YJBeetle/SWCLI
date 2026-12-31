@@ -2,6 +2,19 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 组合种子、多配置下游特征与曲面重定位
+
+开发版，未发布。基线 `f1e61224`。Windows SOLIDWORKS 2025 SP5 使用合成件。
+各行记录实际验证的提交和 wheel 摘要前缀。CLI 和 MCP 本轮仅做离线测试。
+
+| 范围 | 提交 | wheel | 实机覆盖 |
+| --- | --- | --- | --- |
+| [曲面重定位](verification/entity-counts.md#局部形变后显式重定位) | `f9be3071` | `dc665cf8b25e` | 公开 SDK 只读，形变和恢复双向唯一匹配，默认拒绝与偏移点拒绝 |
+| [组合阵列](verification/radial-pattern.md#多边形孔与长圆槽) | `05c1378c` | `2da118f9de5a` | 公开 SDK 三角孔、长圆槽分别与放样切除组合，创建、保存、独立只读重开 |
+| [双配置下游贯穿孔](verification/loft-edit-130.md#双配置放样下游贯穿孔) | `8a33ad8a` | `fb7cf609ec80` | 公开 SDK 首尾截面替换、引导线增减，逐配置核对阵列和中心孔 |
+
+本地套件 7910 项，跳过 41 项，其余通过。分支普通 CI #1457、#1458 通过。
+
 ## 组合阵列公开写入、放样联动与局部形变诊断
 
 开发版，未发布。Windows SOLIDWORKS 2025 SP5 自建零件。CLI 和 MCP 本轮仅做离线合同与转发测试。
