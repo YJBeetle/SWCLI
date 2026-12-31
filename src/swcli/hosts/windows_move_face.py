@@ -17,6 +17,7 @@ from .windows_feature_depth import _controls, _running_command
 from .windows_feature_inspection import _integer, _state, _types
 from .windows_feature_selections import _healthy, _null_dispatch
 from .windows_fillets import _supported_chamfer_host
+from . import windows_move_face_tail as tail
 from .windows_move_face_geometry import difference, equal, require, same, source, supports, volume
 from .windows_sketch_inspection import _list_features
 
@@ -213,8 +214,17 @@ def apply(app, doc, result, bindings, check):
                 and (selecting or count(read(doc, "SelectionManager")) == 0), "move state or selection changed")
         check(state["update_stamp"])
 
+    trailing = None
+
     def terminal():
-        last = list(_list_features(app, doc))[-1]
+        tree = list(_list_features(app, doc))
+        if trailing is not None:
+            require(len(tree) >= 2, "missing downstream sketch")
+            check_controls(app, doc, tree[-1], op != contract.VERIFY)
+            tail.observe(app, doc, feature, tree[-1], trailing)
+            last = tree[-2]
+        else:
+            last = tree[-1]
         kind = _types(last)[1]
         require(kind == "MoveFace", f"expected terminal MoveFace, got {kind}")
         require(same(app, last, feature)
@@ -242,9 +252,19 @@ def apply(app, doc, result, bindings, check):
         raw["feature"] = capture_verified_reference(app, ext, feature)
     else:
         raw = contract.decode(p["references"], mode)
-        feature = list(_list_features(app, doc))[-1]
+        tree = list(_list_features(app, doc))
+        feature = tree[-1]
+        if _types(feature)[1] == "ProfileFeature":
+            require(mode == "offset" and p["reverse"] is False and len(tree) >= 2
+                    and _types(tree[-2])[1] == "MoveFace",
+                    "expected only one standalone Front rectangle after an unreversed offset")
+            feature = tree[-2]
+            tail.box(before, before_volume)
+            trailing = tail.observe(app, doc, feature, tree[-1])
         terminal()
         guard(initial)
+        if trailing is not None and op == contract.VERIFY:
+            driver = _driver(app, doc, feature, mode, amount, initial["configuration"])
         if op == contract.EDIT:
             expected, config = p["expected_amount"], initial["configuration"]
             driver = _driver(app, doc, feature, mode, expected, config)
@@ -254,6 +274,8 @@ def apply(app, doc, result, bindings, check):
                 guard(live)
                 stock = definition(app, doc, data, p, raw, expected, "before-edit")
                 old_delta = difference(before, stock, mode, expected)
+                if trailing is not None:
+                    tail.box(before, before_volume, stock[0], old_delta)
                 guard(live)
             # Definition access has been released. No setter is invoked on the
             # detached definition, even if the dimension cannot be resolved.
@@ -308,8 +330,9 @@ def apply(app, doc, result, bindings, check):
                 "source plane, direction or neighboring support changed")
     planes = supports(app, doc)
     delta = difference(planes, measured, mode, amount)
+    if old_delta is not None or trailing is not None:
+        _driver(app, doc, feature, mode, amount, initial["configuration"], driver)
     if old_delta is not None:
-        _driver(app, doc, feature, mode, amount, config, driver)
         require(old_delta*delta > 0, "edit reversed physical direction")
     if op == contract.VERIFY:
         require(abs(difference(before, measured, mode, amount)-delta) < 1e-5, "selection access changed geometry")
@@ -318,6 +341,8 @@ def apply(app, doc, result, bindings, check):
     name = read(feature, "Name")
     require(isinstance(name, str) and name.strip(), "unnamed move")
     observed_volume = volume(doc)
+    if trailing is not None:
+        tail.box(planes, observed_volume, measured[0], delta)
     if op == contract.VERIFY:
         require(math.isclose(before_volume, observed_volume, rel_tol=1e-9, abs_tol=1e-6),
                 "volume changed during verification")

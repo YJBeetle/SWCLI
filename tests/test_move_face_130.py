@@ -209,7 +209,9 @@ class MoveFace(unittest.TestCase):
 
     def test_edit_flow(self):
         from contextlib import ExitStack
-        for fail in ("none", "lease", "rpc", "status", "ignored", "dimension", "geometry"):
+        for fail in ("none", "lease", "rpc", "status", "ignored", "dimension", "geometry",
+                     "tail", "tail_changed", "tail_after", "tail_selected", "tail_verify"):
+            trailing = fail.startswith("tail")
             with self.subTest(fail=fail), ExitStack() as stack:
                 state = dict(update_stamp=11, modified=False, configuration="默认", editing=False)
                 app = SimpleNamespace(IsSame=lambda a, b: int(a is b))
@@ -242,19 +244,35 @@ class MoveFace(unittest.TestCase):
                                       GetSystemValue3=lambda scope, cfg: [.001 if fail == "dimension" else data.Distance])
                 feat.GetFirstDisplayDimension = SimpleNamespace(Type2=2,GetDimension2=lambda i: dim)
                 feat.GetNextDisplayDimension = lambda display: None
-                support = ((1.,0.,0.), 9.)
-                stock = ((0.,0.,1.),10.), None, [support]
+                fixed = [((1.,0.,0.), 9.), ((-1.,0.,0.), 11.), ((0.,1.,0.), 10.),
+                         ((0.,-1.,0.), 5.), ((0.,0.,-1.), 0.)]
+                tree = [feat]
+                if trailing:
+                    tail = SimpleNamespace(GetTypeName2="ProfileFeature")
+                    tree.append(tail)
+
+                    def observe(a, d, move, last, previous=None):
+                        self.assertIs(move, feat)
+                        self.assertIs(last, tail)
+                        if previous is not None and data.ReleaseSelectionAccess.call_count:
+                            if fail == "tail_changed" or (fail == "tail_after" and state["modified"]):
+                                raise RuntimeError("rectangle changed")
+                            if fail == "tail_selected":
+                                doc.SelectionManager.GetSelectedObjectCount2 = lambda _: 1
+                        return tail
+                    stack.enter_context(patch.object(host.tail, "observe", side_effect=observe))
+                stock = ((0.,0.,1.),10.), None, fixed
                 for key, value in {"_supported_chamfer_host": True, "_null_dispatch": None,
-                                   "_running_command": {"ui_active":False}, "_list_features":[feat],
-                                   "_healthy": True, "check_controls": None, "source":stock,
-                                   "volume":12000}.items():
+                                   "_running_command": {"ui_active":False}, "_list_features":tree,
+                                   "_healthy": True, "check_controls": None, "source":stock}.items():
                     stack.enter_context(patch.object(host, key, return_value=value))
+                stack.enter_context(patch.object(host, "volume", side_effect=lambda doc: 300*(10+1000*data.Distance)))
                 stack.enter_context(patch.object(host, "_state", side_effect=lambda *a: (dict(state),None,doc)))
                 stack.enter_context(patch.object(host, "resolve_verified_reference",
                                     side_effect=lambda ext, ref: feat if ref == b"feat" else data.Faces[0]))
                 stack.enter_context(patch.object(host, "supports", side_effect=[
-                    [support, ((0.,0.,1.),11.)], [support, ((0.,0.,1.),11.)],
-                    [support, ((0.,0.,1.),11. if fail == "geometry" else 12.)]]))
+                    fixed + [((0.,0.,1.),11.)], fixed + [((0.,0.,1.),11.)],
+                    fixed + [((0.,0.,1.),11. if fail == "geometry" else 12.)]]))
                 stack.enter_context(patch.object(host, "_variant", return_value=None))
                 def guard(stamp):
                     self.assertEqual(stamp, state["update_stamp"])
@@ -262,7 +280,18 @@ class MoveFace(unittest.TestCase):
                         raise RuntimeError("lease changed")
                 row = dict(ok=False, action=c.EDIT, inputs=params(c.EDIT), initial_update_stamp=11, cleanup_errors=[],
                            mutation=dict.fromkeys(c.MUTATION, False))
-                if fail == "none":
+                if fail == "tail_verify":
+                    doc.IsOpenedReadOnly = True
+                    row.update(action=c.VERIFY, inputs=dict(params(c.VERIFY), amount=1.))
+                    host.apply(app, doc, row, {}, guard)
+                    self.assertTrue(row["ok"])
+                    self.assertEqual(row["final_update_stamp"], 13)
+                    self.assertFalse(state["modified"])
+                    self.assertEqual(data.ReleaseSelectionAccess.call_count, 1)
+                    dim.SetSystemValue3.assert_not_called()
+                    doc.EditRebuild3.assert_not_called()
+                    continue
+                if fail in ("none", "tail"):
                     host.apply(app, doc, row, {}, guard)
                     self.assertTrue(row["ok"])
                     self.assertAlmostEqual(data.Distance, .002)
@@ -271,15 +300,17 @@ class MoveFace(unittest.TestCase):
                 else:
                     errors = dict(lease="lease changed", rpc="RPC refused", status="driver status False",
                                   ignored="fresh after driver rebuild.*actual_m=0.001", dimension="amount differs at driver",
-                                  geometry="moved plane differs")
+                                  geometry="moved plane differs", tail_changed="rectangle changed",
+                                  tail_after="rectangle changed", tail_selected="selection changed")
                     with self.assertRaisesRegex(RuntimeError, errors[fail]):
                         host.apply(app, doc, row, {}, guard)
                     self.assertFalse(row["ok"])
-                completed = fail not in ("lease", "rpc", "status")
+                blocked = fail in ("lease", "tail_changed", "tail_selected")
+                completed = not blocked and fail not in ("rpc", "status")
                 self.assertIs(row["mutation"]["committed"], completed)
-                self.assertEqual(data.AccessSelections.call_count, 1+int(completed))
-                self.assertEqual(data.ReleaseSelectionAccess.call_count, 1+int(completed))
-                if fail == "lease":
+                self.assertEqual(data.AccessSelections.call_count, 1+int(completed and fail != "tail_after"))
+                self.assertEqual(data.ReleaseSelectionAccess.call_count, 1+int(completed and fail != "tail_after"))
+                if blocked:
                     dim.SetSystemValue3.assert_not_called()
                 else:
                     dim.SetSystemValue3.assert_called_once_with(.002, 1, None)

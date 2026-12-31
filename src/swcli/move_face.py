@@ -19,9 +19,11 @@ COMMON = dict(move_type=dict(type="string", enum=list(MODES)), amount=AMOUNT, re
 DESCRIPTIONS = {
     CREATE: "Move one planar face. Offset along its normal, translate along a perpendicular straight edge "
             "or rotate around an in-plane straight edge. Use mm or degrees (rotation <90). No save.",
-    EDIT: "Change a final Move Face amount in place with original references, unchanged mode and reversal. "
+    EDIT: "Change a Move Face amount in place with original references, unchanged mode and reversal. "
+          "Terminal only except for a +Z box offset followed by one independent Front center rectangle. "
           "Amounts in mm or rotation degrees. No save.",
-    VERIFY: "Verify a final Move Face by original references, mode, reversal and amount (mm or rotation degrees). "
+    VERIFY: "Verify Move Face by original references, mode, reversal and amount (mm or rotation degrees). "
+            "Terminal only except for a +Z box offset followed by one independent Front center rectangle. "
             "Temporary selection access advances the stamp. Requires a lease.",
 }
 
