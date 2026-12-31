@@ -8,7 +8,7 @@ from .windows_entity_observation import _identical, classify_surface
 from .windows_multibody_references import confirm_census, observe_census
 from .windows_entity_geometry import _numbers
 from .native_trace import native_call
-from ..face_trace import HIT_MM, CLEAR_MM, CURVATURE, MIN_CURVATURE, SURFACE_TYPES, CURVED_TYPES
+from ..face_trace import HIT_MM, MAX_PROJECTION_MM, CLEAR_MM, CURVATURE, MIN_CURVATURE, SURFACE_TYPES, CURVED_TYPES
 
 
 def _principal(face, sample):
@@ -38,7 +38,15 @@ def _principal(face, sample):
     return kind, pair
 
 
-def observe_surface_samples(app, document, points, bridge, *, require_double_curvature=False, previous_face=None):
+def observe_surface_samples(app, document, points, bridge, *, require_double_curvature=False, previous_face=None,
+                            projection_limit_mm=None):
+    limit = HIT_MM
+    if projection_limit_mm is not None:
+        if (previous_face is None or require_double_curvature is not True
+                or type(projection_limit_mm) not in (int, float)
+                or not HIT_MM < projection_limit_mm <= MAX_PROJECTION_MM):
+            raise ValueError("bounded projection requires a captured double-curvature face")
+        limit = projection_limit_mm
     census = observe_census(app, document, faces_only=True)
     if len(census) != 1:
         raise ValueError("surface witnesses require exactly one solid")
@@ -46,7 +54,7 @@ def observe_surface_samples(app, document, points, bridge, *, require_double_cur
     samples = sample_faces(census, points, normals=True, tie_details=True)
     faces, indices, normals, areas = [], [], [], []
     for i, row in enumerate(samples):
-        if row["distance_mm"] > HIT_MM or row["tied_faces"] != 1:
+        if row["distance_mm"] > limit or row["tied_faces"] != 1:
             raise ValueError(f"witness is off the surface or ambiguous: witness_index={i} "
                              f"distance_mm={row['distance_mm']} tied_faces={row['tied_faces']}")
         index = row["face_index"]
@@ -68,7 +76,7 @@ def observe_surface_samples(app, document, points, bridge, *, require_double_cur
     middle, = sample_faces(census, [bridge])
     gap = middle["distance_mm"]
     if same:
-        if gap > HIT_MM or middle["tied_faces"] != 1 or middle["face_index"] != indices[0]:
+        if gap > limit or middle["tied_faces"] != 1 or middle["face_index"] != indices[0]:
             raise ValueError("bridge witness must lie inside the whole face")
     elif gap < CLEAR_MM:
         raise ValueError("bridge witness still touches the solid")
@@ -92,5 +100,7 @@ def observe_surface_samples(app, document, points, bridge, *, require_double_cur
         if matches != [indices[0]]:
             raise ValueError(f"deformation requires unique native face: status={status!r} match={matches!r}")
         evidence["distances_mm"] = [*(sample["distance_mm"] for sample in samples), gap]
+        if projection_limit_mm is not None:
+            evidence["projected_mm"] = [row["point_mm"] for row in (*samples, middle)]
     confirm_census(app, census, observe_census(app, document, faces_only=True))
     return body.body, faces, [0, len(faces)-1], evidence

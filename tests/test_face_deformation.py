@@ -112,3 +112,80 @@ class DeformationTests(MultibodyFixture):
                        dict(deformation=dict(result["deformation"], distances_mm=[.1, 0, 0]))):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result(trace.OP, dict(deepcopy(result), **fields))
+
+    def prepare_projection(self):
+        self.params["witness_mm"][0] = [-16, 17.36, 5]
+        prior = trace.decode(self.params["reference"])
+        prior["witness_mm"] = self.params["witness_mm"]
+        self.params["reference"] = trace.encode(prior)
+        self.projected = [[-15.999969457333819, 17.35961844487701, 5],
+                          [2, 17.99, 5], [0, 17.9998, 5]]
+        first, last, bridge = self.projected
+        self.rows = [dict(self.hit, distance_mm=.00038277560833491615, point_mm=first, outward_normal=self.normal),
+                     dict(self.hit, distance_mm=0, point_mm=last, outward_normal=self.normal)]
+        self.middle.update(distance_mm=.0002, point_mm=bridge)
+        self.start_patch("windows_surface_trace.sample_faces",
+                         side_effect=lambda census, points, **kw: self.rows if len(points) == 2 else [self.middle])
+
+    def test_projection_limit_and_read_only_receipt(self):
+        self.prepare_projection()
+        self.assertFalse(self.compare()["ok"])
+        self.assertFalse(self.compare(projection_limit_mm=.0003)["ok"])
+        params = dict(self.params, projection_limit_mm=.0005)
+        result = self.compare(projection_limit_mm=.0005)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["deformation"]["projected_mm"], self.projected)
+        self.assertEqual(result["deformation"]["distances_mm"], [.00038277560833491615, 0, .0002])
+        self.assertEqual(result["native_matches"], [0])
+        self.assertTrue(result["observation"]["unchanged"])
+        self.assertTrue(self.compare(reference=result["reference"], projection_limit_mm=.0005)["ok"])
+        with self.assertRaises(ValueError):
+            trace.validate_request(dict(self.params, reference=result["reference"]))
+        argv = ["entity", "face-trace", "--document", self.entry.document_id, "--if-update-stamp", "12",
+                "--require-double-curvature", "--allow-deformation", "--reference", self.params["reference"],
+                "--witness-mm", "-16", "17.36", "5", "--witness-mm", "2", "17.99", "5",
+                "--bridge-mm", "0", "18", "5", "--projection-limit-mm", "0.0005"]
+        self.assertEqual(_typed_operation(build_parser().parse_args(argv))[:2], (trace.OP, params))
+        reply = dict(api_version="swcli/v1", request_id="id", duration_ms=1, success=True, result=result)
+        request = dict(operation=trace.OP, parameters=params, request_id="id", **self.ctx)
+        client = Client(session_id="reader")
+        bridge = DaemonBridge(session_id="reader")
+        with patch("swcli.sdk.client.call_daemon", return_value=reply), patch("swcli.mcp.call_daemon", return_value=reply):
+            client.execute(trace.OP, params, request_id="id", **self.ctx).require_result()
+            self.assertTrue(bridge.call("execute", request)["success"])
+            for changed in (self.params, dict(params, projection_limit_mm=.0008)):
+                with self.assertRaises(ProtocolError):
+                    client.execute(trace.OP, changed, request_id="id", **self.ctx)
+                self.assertFalse(bridge.call("execute", dict(request, parameters=changed))["success"])
+
+    def test_projection_cannot_relax_identity_or_local_shape(self):
+        self.prepare_projection()
+        for row, key, value in ((self.middle, "face_index", 1), (self.middle, "tied_faces", 2),
+                                (self.rows[0], "face_index", 1), (self.rows[1], "tied_faces", 2),
+                                (self.rows[1], "outward_normal", [1, 0, 0])):
+            old, row[key] = row[key], value
+            self.assertFalse(self.compare(projection_limit_mm=.0005)["ok"])
+            row[key] = old
+        self.k = .006
+        self.assertFalse(self.compare(projection_limit_mm=.0005)["ok"])
+        self.k = .005
+        self.resolve.side_effect = lambda *args: (None, 1)
+        self.assertFalse(self.compare(projection_limit_mm=.0005)["ok"])
+
+    def test_projection_rejects_forged_points_and_distance(self):
+        self.prepare_projection()
+        result = self.compare(projection_limit_mm=.0005)
+        for key, value in (("projected_mm", [[0, 0, 0]]*3), ("distances_mm", [0, 0, .0002])):
+            bad = deepcopy(result)
+            bad["deformation"][key] = value
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(trace.OP, bad)
+        self.rows[0]["point_mm"] = [-16, 17.36, 5]
+        self.assertFalse(self.compare(projection_limit_mm=.0005)["ok"])
+
+    def test_invalid_projection_contract(self):
+        for limit in (None, True, -1, 1e-5, .00101, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                trace.validate_request(dict(self.params, projection_limit_mm=limit))
+        with self.assertRaises(ValueError):
+            trace.validate_request(dict(self.params, projection_limit_mm=.001, allow_deformation=False))

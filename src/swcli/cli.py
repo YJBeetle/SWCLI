@@ -1277,6 +1277,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="require two nonzero native principal curvatures at each retained witness, with --bridge-mm")
     trace.add_argument("--allow-deformation", action="store_true",
                        help="rebind one double-curvature face by native reference and bounded local samples only")
+    trace.add_argument("--projection-limit-mm", type=float,
+                       help="with --allow-deformation, reproject all three points within this limit (>0.00001 to 0.001 mm)")
     trace_reference = trace.add_mutually_exclusive_group()
     trace_reference.add_argument("--reference", help="captured face trace reference")
     trace_reference.add_argument("--reference-file", help="client JSON containing a captured reference")
@@ -2757,6 +2759,8 @@ def _typed_operation(
             from .face_trace import OP
             from .operation_schemas import validate_operation_request
             parameters = {"witness_mm": args.witness_mm}
+            if args.projection_limit_mm is not None:
+                parameters["projection_limit_mm"] = args.projection_limit_mm
             if args.allow_deformation:
                 parameters["allow_deformation"] = True
             if args.require_double_curvature:

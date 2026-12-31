@@ -1718,7 +1718,7 @@ from . import edge_page, face_trace, reference_planes, surface_page
 OPERATION_CATALOG[face_trace.OP] = _operation(
     face_trace.OP, face_trace.PARAMETERS, required=face_trace.REQUIRED,
     document_id="required", expected_update_stamp="required",
-    description="Trace planar split/merge at two model-space points on a 0.001 mm grid. Supply bridge_mm on the removed/restored patch for sampled curved-face evidence only. With bridge_mm, require_double_curvature checks both native principal curvatures and the SOLIDWORKS surface type at each retained witness. Omit reference to capture. With a single-face double-curvature reference, allow_deformation requests local rebind with unique native identity, distances <= 1e-5 mm, normal deltas <= 1e-4 and relative principal curvature deltas <= 1e-3.",
+    description="Trace planar split/merge at two model-space points on a 0.001 mm grid. Supply bridge_mm on the removed/restored patch for sampled curved-face evidence only. With bridge_mm, require_double_curvature checks both native principal curvatures and the SOLIDWORKS surface type at each retained witness. Omit reference to capture. With a single-face double-curvature reference, allow_deformation requests local rebind with unique native identity, distances <= 1e-5 mm, normal deltas <= 1e-4 and relative principal curvature deltas <= 1e-3. Only in this mode projection_limit_mm (>1e-5, <=0.001) permits and reports bounded reprojection of all three points.",
 )
 
 OPERATION_CATALOG[edge_page.OP] = _operation(

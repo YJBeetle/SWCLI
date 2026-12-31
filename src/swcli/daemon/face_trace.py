@@ -31,10 +31,13 @@ def _trace(app, document, values, scope, stamp):
         body, faces, indices, evidence = observe_surface_samples(
             app, document, scope["witness_mm"], values["bridge_mm"],
             require_double_curvature=values.get("require_double_curvature", False),
+            projection_limit_mm=values.get("projection_limit_mm"),
             **({"previous_face": _unb64(previous["faces"][0])} if deform else {}))
         if deform:
             distances = evidence.pop("distances_mm")
         shape = dict(bridge_mm=values["bridge_mm"], surface_evidence=evidence)
+        if "projection_limit_mm" in values:
+            shape.update(projection_limit_mm=values["projection_limit_mm"], projected_mm=evidence.pop("projected_mm"))
     else:
         body, plane, bounds, faces, indices = observe_rectangles(app, document, scope["witness_mm"])
         shape = dict(bounds=[list(rect) for rect in bounds], plane=list(plane))

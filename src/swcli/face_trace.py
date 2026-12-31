@@ -13,6 +13,7 @@ SURFACE_TYPES = "native_surface_types"
 CURVED_TYPES = (4004, 4005, 4006, 4007, 4008, 4009, 4010)
 MIN_CURVATURE = 1e-8
 HIT_MM = 1e-5
+MAX_PROJECTION_MM = 0.001
 NORMAL_DELTA = 1e-4
 RELATIVE_CURVATURE_DELTA = 1e-3
 REBIND = "sampled-rebind"
@@ -29,6 +30,7 @@ def _array(items, low, high):
 
 PARAMETERS = {
     "witness_mm": _array(_array({"type": "number"}, 3, 3), 2, 2),
+    "projection_limit_mm": dict(type="number", exclusiveMinimum=HIT_MM, maximum=MAX_PROJECTION_MM),
     "allow_deformation": {"type": "boolean"},
     "require_double_curvature": {"type": "boolean"},
     "bridge_mm": _array({"type": "number"}, 3, 3),
@@ -54,11 +56,12 @@ def result_fields():
     fields["surface_evidence"]["properties"][SURFACE_TYPES] = _array(
         {"type": "integer", "enum": list(CURVED_TYPES)}, 2, 2)
     fields["deformation"] = _object(dict(
-        distances_mm=_array(dict(type="number", minimum=0, maximum=HIT_MM), 3, 3),
+        distances_mm=_array(dict(type="number", minimum=0, maximum=MAX_PROJECTION_MM), 3, 3),
         normal_deltas=_array(dict(type="number", minimum=0, maximum=NORMAL_DELTA), 2, 2),
         relative_curvature_deltas=_array(_array(
             dict(type="number", minimum=0, maximum=RELATIVE_CURVATURE_DELTA), 2, 2), 2, 2),
     ))
+    fields["deformation"]["properties"]["projected_mm"] = _array(_array({"type": "number"}, 3, 3), 3, 3)
     return fields, required
 
 
@@ -84,6 +87,8 @@ def decode(token):
             raise ValueError
         data = json.loads(_unb64(token[len(_PREFIX):]))
         shape = {"bridge_mm", "surface_evidence"} if "bridge_mm" in data else {"plane", "bounds"}
+        if "bridge_mm" in data and "projection_limit_mm" in data:
+            shape.update(("projection_limit_mm", "projected_mm"))
         if type(data) is not dict or encode(data) != token or set(data) != shape | {
             "path", "configuration", "stamp", "body", "faces", "witness_mm", "indices"
         }:
@@ -133,6 +138,33 @@ def _check_points(params):
             _grid([point, params["bridge_mm"]])
 
 
+def _limit(values):
+    if "projection_limit_mm" not in values:
+        return HIT_MM
+    distance = values["projection_limit_mm"]
+    if type(distance) not in (int, float) or not HIT_MM < distance <= MAX_PROJECTION_MM:
+        raise ValueError("projection limit must exceed 0.00001 and not exceed 0.001 mm")
+    return distance
+
+
+def _check_projection(data, distances=None):
+    limit = _limit(data)
+    if limit == HIT_MM:
+        return
+    points = data["projected_mm"]
+    if (data["indices"] != [0, 0] or CURVATURE not in data["surface_evidence"]
+            or type(points) is not list or len(points) != 3
+            or any(type(p) is not list or len(p) != 3 or any(
+                type(v) not in (int, float) or not math.isfinite(v) for v in p) for p in points)
+            or len(set(map(tuple, points))) != 3):
+        raise ValueError("three distinct native projections required on one doubly curved face")
+    for i, (xyz, hit) in enumerate(zip([*data["witness_mm"], data["bridge_mm"]], points)):
+        distance = math.dist(xyz, hit)
+        if (distance > limit or distances is not None and abs(distance-distances[i]) > 1e-12
+                or i == 2 and abs(distance-data["surface_evidence"]["bridge_distance_mm"]) > 1e-12):
+            raise ValueError("projected point distance differs from bounded native hit")
+
+
 def _check_surface(data):
     _check_points(data)
     ev = data["surface_evidence"]
@@ -160,8 +192,9 @@ def _check_surface(data):
             or type(normals) is not list or len(normals) != 2
             or any(type(v) is not list or len(v) != 3 or not all(map(finite, v))
                    or abs(math.hypot(*v) - 1) > 1e-6 for v in normals)
-            or not finite(gap) or gap < 0 or (gap > HIT_MM if len(areas) == 1 else gap < CLEAR_MM)):
+            or not finite(gap) or gap < 0 or (gap > _limit(data) if len(areas) == 1 else gap < CLEAR_MM)):
         raise ValueError("invalid sampled surface trace")
+    _check_projection(data)
 
 
 def _require_mode(parameters, data):
@@ -176,10 +209,14 @@ def validate_request(parameters):
     deform = parameters.get("allow_deformation", False)
     if type(deform) is not bool or deform and (not mode or "reference" not in parameters):
         raise ValueError("allow_deformation requires a double-curvature capture and bridge")
+    if _limit(parameters) > HIT_MM and not deform:
+        raise ValueError("projection requires explicit deformation mode")
     _check_points(parameters)
     if "reference" in parameters:
         prior = decode(parameters["reference"])
         _require_mode(parameters, prior)
+        if "projection_limit_mm" in prior and "projection_limit_mm" not in parameters:
+            raise ValueError("projected reference requires explicit projection mode")
         if deform and prior["indices"] != [0, 0]:
             raise ValueError("deformation requires a single captured face")
         if any(prior.get(k) != parameters.get(k) for k in ("witness_mm", "bridge_mm")):
@@ -196,13 +233,15 @@ def deformation_errors(previous, current, distances):
     if CURVATURE not in old or old.get(SURFACE_TYPES) != new.get(SURFACE_TYPES):
         raise ValueError("deformation requires identical native curved surface types")
     if (len(distances) != 3 or distances[-1] != new["bridge_distance_mm"]
-            or any(type(d) not in (float, int) or not 0 <= d <= HIT_MM for d in distances)):
+            or any(type(d) not in (float, int) or not 0 <= d <= _limit(current) for d in distances)):
         raise ValueError("deformation distance exceeds limit")
     normals = [math.dist(a, b) for a, b in zip(old["normals"], new["normals"])]
     relative = [[abs(a-b)/abs(a) for a, b in zip(x, y)] for x, y in zip(old[CURVATURE], new[CURVATURE])]
     if max(normals) > NORMAL_DELTA or any(max(pair) > RELATIVE_CURVATURE_DELTA for pair in relative):
         raise ValueError("deformation normal or principal curvature exceeds limit")
-    return dict(distances_mm=distances, normal_deltas=normals, relative_curvature_deltas=relative)
+    _check_projection(current, distances)
+    return dict(distances_mm=distances, normal_deltas=normals, relative_curvature_deltas=relative,
+                **({"projected_mm": current["projected_mm"]} if "projection_limit_mm" in current else {}))
 
 
 def _sampled_relation(previous, current):
@@ -286,8 +325,14 @@ def validate_result(result):
     rebind = result["relation"] == REBIND
     if rebind != ("deformation" in result):
         raise ValueError("inconsistent deformation mode")
+    if not rebind and "projection_limit_mm" in data:
+        raise ValueError("unexpected projected reference")
     if rebind:
         errors = result["deformation"]
+        _check_projection(data, errors["distances_mm"])
+        if (errors.get("projected_mm") != data.get("projected_mm")
+                or any(d > _limit(data) for d in errors["distances_mm"])):
+            raise ValueError("inconsistent projection proof")
         if (ns != [0] or nm != [0] or data["indices"] != [0, 0]
                 or CURVATURE not in data.get("surface_evidence", {})
                 or errors["distances_mm"][-1] != data["surface_evidence"]["bridge_distance_mm"]
@@ -326,6 +371,8 @@ def validate_reply(name, response, request):
         params = request["parameters"]
         current = decode(result["reference"])
         _require_mode(params, current)
+        if current.get("projection_limit_mm") != params.get("projection_limit_mm"):
+            raise ValueError("projection mode differs from request")
         prior = decode(params["reference"]) if "reference" in params else None
         if params.get("allow_deformation"):
             if (result["relation"] != REBIND or result["deformation"] != deformation_errors(
