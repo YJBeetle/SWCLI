@@ -53,11 +53,16 @@ def _bind_faces(app, body, seed_faces):
             bound.append(face)
 
 
-def _sheet(modeler, face):
+def _sheet(face, dispatch):
     # This API copies the entire trimmed face as a transient sheet, with no
     # activation, selection, or insertion into the document.
-    sheet = native_call(_OP, "IModeler.CreateSheetFromFaces", lambda: modeler.CreateSheetFromFaces((face,)))
-    _require(sheet is not None and get(sheet, "IsTemporaryBody") is True,
+    raw = getattr(face, "_oleobj_", face)
+    member = native_call(_OP, "GetIDsOfNames.CreateSheetBody", lambda: raw.GetIDsOfNames("CreateSheetBody"))
+    _require(type(member) is int and member == 59, "unexpected CreateSheetBody member")
+    sheet = native_call(_OP, "IFace2.CreateSheetBody", lambda: raw.InvokeTypes(member, 0, 1, (9, 0), ()))
+    _require(sheet is not None, "native clearance sheet is unavailable")
+    sheet = dispatch(sheet)
+    _require(get(sheet, "IsTemporaryBody") is True,
              "native clearance sheet is not a temporary surface body")
     kind = get(sheet, "GetType")
     _require(type(kind) is int and kind == 1, "native clearance sheet is not a surface body")
@@ -88,10 +93,10 @@ def _extreme(body, direction):
     return tuple(1000.*v for v in point)
 
 
-def _bounds(modeler, group, origin, basis, dispatch):
+def _bounds(group, origin, basis, dispatch):
     intervals = [[], []]
     for face in group:
-        sheet = dispatch(_sheet(modeler, face))
+        sheet = _sheet(face, dispatch)
         sheet._FlagAsMethod("GetExtremePoint")
         for i, direction in enumerate(basis):
             low, high = (_extreme(sheet, tuple(sign*v for v in direction)) for sign in (-1, 1))
@@ -150,9 +155,7 @@ def prove_clearance(app, document, body, seed_faces, origin_mm, direction, total
     _bind_faces(app, body, seed_faces)
     from win32com.client.dynamic import DumbDispatch
 
-    modeler = DumbDispatch(get(app, "GetModeler"))
-    modeler._FlagAsMethod("CreateSheetFromFaces")
-    bounds = [_bounds(modeler, group, origin_mm, basis, DumbDispatch) for group in seed_faces]
+    bounds = [_bounds(group, origin_mm, basis, DumbDispatch) for group in seed_faces]
     if radius_mm is not None:
         _require(type(radius_mm) in (int, float) and 0. < radius_mm <= _MAX_COORD_MM
                  and all(math.hypot(x, y)+2*_MARGIN_MM < radius_mm for xs, ys in bounds for x in xs for y in ys),

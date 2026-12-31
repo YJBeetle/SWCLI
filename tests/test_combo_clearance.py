@@ -12,8 +12,7 @@ class NativeClearance(unittest.TestCase):
     def setUp(self):
         self.target = object()
         self.groups = (self.walls(1.3, 2.9, .45), self.walls(3.65, 4.15, .35))
-        self.modeler = NS(CreateSheetFromFaces=Mock(side_effect=self.sheet), _FlagAsMethod=Mock())
-        self.app = NS(GetModeler=self.modeler, IsSame=lambda a, b: int(a is b))
+        self.app = NS(IsSame=lambda a, b: int(a is b))
         self.document = object()
         self.before = dict(configuration="Default", update_stamp=72, modified=False, editing=False)
         self.axis = (0., -1., 0.)
@@ -32,14 +31,16 @@ class NativeClearance(unittest.TestCase):
 
     def walls(self, xmin, xmax, zmax):
         corners = ((xmin, -zmax), (xmax, -zmax), (xmax, zmax), (xmin, zmax))
-        return [
-            NS(GetArea=1e-6, GetEdgeCount=4, body=self.target,
-               points=[(x, y, z) for x, z in (a, b) for y in (0., 30.)])
-            for a, b in zip(corners, (*corners[1:], corners[0]))
-        ]
+        faces = []
+        for a, b in zip(corners, (*corners[1:], corners[0])):
+            face = NS(GetArea=1e-6, GetEdgeCount=4, body=self.target,
+                      points=[(x, y, z) for x, z in (a, b) for y in (0., 30.)])
+            face._oleobj_ = NS(GetIDsOfNames=Mock(return_value=59),
+                               InvokeTypes=Mock(side_effect=lambda *_, item=face: self.sheet(item)))
+            faces.append(face)
+        return faces
 
-    def sheet(self, faces):
-        face, = faces
+    def sheet(self, face):
         copy = NS(GetEdgeCount=face.GetEdgeCount, GetArea=face.GetArea)
 
         def extreme(x, y, z, *outputs):
@@ -57,13 +58,18 @@ class NativeClearance(unittest.TestCase):
                                          origin, self.axis, count, radius_mm=radius_mm)
 
     def test_all_pairs_and_32_exact_extrema(self):
-        sheets = [self.sheet((face,)) for group in self.groups for face in group]
-        self.modeler.CreateSheetFromFaces.side_effect = sheets
+        faces = [face for group in self.groups for face in group]
+        sheets = [self.sheet(face) for face in faces]
+        for face, sheet in zip(faces, sheets):
+            face._oleobj_.InvokeTypes.side_effect = None
+            face._oleobj_.InvokeTypes.return_value = sheet
         result = self.prove()
         self.assertEqual(result["method"], "native-trimmed-face-extrema")
         self.assertEqual(result["checked_pairs"], 28)
         self.assertAlmostEqual(result["minimum_gap_mm"], .7498)
-        for sheet in sheets:
+        for face, sheet in zip(faces, sheets):
+            face._oleobj_.GetIDsOfNames.assert_called_once_with("CreateSheetBody")
+            face._oleobj_.InvokeTypes.assert_called_once_with(59, 0, 1, (9, 0), ())
             sheet._FlagAsMethod.assert_called_once_with("GetExtremePoint")
             self.assertEqual(sheet.GetExtremePoint.call_count, 4)
 
@@ -108,12 +114,24 @@ class NativeClearance(unittest.TestCase):
         self.groups[1][0] = face
         with self.assertRaisesRegex(ValueError, "duplicate clearance face"):
             self.prove()
-        self.modeler.CreateSheetFromFaces.assert_not_called()
+        for group in self.groups:
+            for member in group:
+                member._oleobj_.InvokeTypes.assert_not_called()
 
     def test_unavailable_unchanged_or_approximate_api_cannot_substitute(self):
-        sheet = self.sheet((self.groups[0][0],))
-        self.modeler.CreateSheetFromFaces.return_value = sheet
-        self.modeler.CreateSheetFromFaces.side_effect = None
+        face = self.groups[0][0]
+        native = face._oleobj_
+        sheet = self.sheet(face)
+        native.InvokeTypes.side_effect = None
+        native.GetIDsOfNames.return_value = 60
+        with self.assertRaisesRegex(ValueError, "unexpected CreateSheetBody member"):
+            self.prove()
+        native.InvokeTypes.assert_not_called()
+        native.GetIDsOfNames.return_value = 59
+        native.InvokeTypes.return_value = None
+        with self.assertRaisesRegex(ValueError, "sheet is unavailable"):
+            self.prove()
+        native.InvokeTypes.return_value = sheet
         sheet.GetExtremePoint.side_effect = None
         for value in (False, True):
             sheet.GetExtremePoint.return_value = value
@@ -124,12 +142,12 @@ class NativeClearance(unittest.TestCase):
             self.prove()
 
     def test_mismatched_trim_and_changed_document_are_rejected(self):
-        sheet = self.sheet((self.groups[0][0],))
+        face = self.groups[0][0]
+        sheet = self.sheet(face)
         sheet.GetFaces[0].GetArea *= 1.01
-        self.modeler.CreateSheetFromFaces.side_effect = [sheet]
-        with self.assertRaisesRegex(ValueError, "different trimmed area"):
-            self.prove()
-        self.modeler.CreateSheetFromFaces.side_effect = self.sheet
+        with patch.object(face._oleobj_, "InvokeTypes", return_value=sheet):
+            with self.assertRaisesRegex(ValueError, "different trimmed area"):
+                self.prove()
         with patch.object(clearance, "_state", side_effect=[
             (self.before, None, self.document), (dict(self.before, update_stamp=73), None, self.document),
         ]):
