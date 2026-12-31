@@ -32,8 +32,8 @@ def _valid_reference(value):
     return value
 
 
-LARGE_LIMITS = {"faces": 1024, "edges": 3072}
-LARGE_TOKEN_CHARS = 4 << 20
+LARGE_LIMITS = {"faces": 2048, "edges": 6144}
+LARGE_TOKEN_CHARS = 8 << 20
 READ_TOKEN = {**TOKEN_SCHEMA, "pattern": r"^swref[23]\.[A-Za-z0-9_-]+$", "maxLength": LARGE_TOKEN_CHARS}
 
 

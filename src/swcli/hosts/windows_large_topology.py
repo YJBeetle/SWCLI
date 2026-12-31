@@ -1,6 +1,6 @@
 """Complete part references with bounded native matching on the owning STA."""
 
-from ..multibody_reference_contracts import LARGE_LIMITS
+from ..multibody_reference_contracts import LARGE_LIMITS, LARGE_TOKEN_CHARS
 from ..topology_references import _b64
 from .native_trace import native_call
 from .windows import _com_value
@@ -27,10 +27,32 @@ def _key(extension, member):
     return _reference_bytes(raw)
 
 
+class _ReferenceBudget:
+    def __init__(self, *, capture):
+        self.capture = capture
+        self.token_json_bytes = 0
+        self.index_bytes = 0
+
+    def add(self, raw, keys):
+        # Bound retained native keys, including aliases from resolved objects.
+        self.index_bytes += sum(map(len, keys))
+        if self.index_bytes > 2 * LARGE_TOKEN_CHARS:
+            raise Changed("large topology native reference index exceeds its byte budget")
+        if self.capture:
+            token = _b64(raw)
+            self.token_json_bytes += len(token) + 2  # ASCII token and quotes.
+            # This lower bound omits scope and punctuation. The encoder still
+            # enforces the exact final token size including base64 and prefix.
+            if self.token_json_bytes * 4 > (LARGE_TOKEN_CHARS - len("swref3.")) * 3:
+                raise Changed("large topology snapshot exceeds its token budget")
+            return token
+        return None
+
+
 class _Index:
     """Current reference bytes only suggest a candidate. IsSame decides in both directions."""
 
-    def __init__(self, app, extension, members, owner=None):
+    def __init__(self, app, extension, members, budget, owner=None):
         self.app = app
         self.extension = extension
         self.members = members
@@ -42,11 +64,14 @@ class _Index:
             raw, resolved = capture_and_resolve(app, extension, member)
             if not _identical(app, resolved, member):
                 raise Changed("asymmetric topology resolution")
-            for key in {raw, _key(extension, resolved)}:
+            keys = {raw, _key(extension, resolved)}
+            token = budget.add(raw, keys)
+            for key in keys:
                 if key in self.positions:
                     raise Changed("duplicate native topology reference")
                 self.positions[key] = i
-            self.tokens.append(_b64(raw))
+            if token is not None:
+                self.tokens.append(token)
 
     def find(self, member):
         i = self.positions.get(_key(self.extension, member))
@@ -119,15 +144,17 @@ def _check_edges(app, faces, edges):
 
 def observe_large(app, document, extension, payload, *, allow_added_members=False):
     rows = _arrays(document, app)
-    bodies = _Index(app, extension, [row.body for row in rows])
+    budget = _ReferenceBudget(capture=payload is None)
+    bodies = _Index(app, extension, [row.body for row in rows], budget)
     captured, indices = [], []
     for i, row in enumerate(rows):
         confirm_face_chain(app, row.body, row.faces, "snapshot", _chain_member, Changed)
-        faces = _Index(app, extension, row.faces, row.body)
+        faces = _Index(app, extension, row.faces, budget, row.body)
         _check_edges(app, faces, row.edges)
-        edges = _Index(app, extension, row.edges, row.body)
+        edges = _Index(app, extension, row.edges, budget, row.body)
         indices.append((faces, edges))
-        captured.append(dict(body=bodies.tokens[i], faces=faces.tokens, edges=edges.tokens))
+        if payload is None:
+            captured.append(dict(body=bodies.tokens[i], faces=faces.tokens, edges=edges.tokens))
     if payload is None:
         return rows, captured
     stored = payload["bodies"]

@@ -267,7 +267,7 @@ if hit is not None:
 | 只测部分区域 | `surface-page`、`edge-page` | 逐页读取，不发完整引用 |
 | 重开后恢复一组短期 ID | `reference-create`、`reference-resolve` | 单实体，面、边各 64 |
 | 原有多实体引用 | 默认 `reference-snapshot`、`reference-compare` | 2–4 个实体，面、边合计分别不超过 64，`swref2.` |
-| 大件完整只读比对 | 两步都加 `--large-topology` | 每件合计最多 1024 面、3072 边，`swref3.` 最长 4 MiB |
+| 大件完整只读比对 | 两步都加 `--large-topology` | 每份快照跨所有实体合计最多 2048 面、6144 边，`swref3.` 最长 8 MiB |
 
 ```sh
 swcli entity reference-snapshot --large-topology --document "$DOC" --if-update-stamp "$STAMP" --json > snapshot.json
@@ -275,7 +275,7 @@ swcli entity reference-snapshot --large-topology --document "$DOC" --if-update-s
 swcli entity reference-compare --large-topology --reference-file snapshot.json --document "$DOC" --if-update-stamp "$STAMP" --json
 ```
 
-CLI 引用文件限制为 8 MiB。使用完整 JSON 回执时注意重定向编码，也可以仅保存含 `reference` 的 JSON 对象。SDK 可直接传入令牌。
+CLI 的大拓扑引用文件上限为 16 MiB。使用完整 JSON 回执时请选择 UTF-8，也可以仅保存含 `reference` 的 JSON 对象。SDK 可直接传入令牌。守护进程单条请求、响应均受 16 MiB 的传输上限约束。令牌和几何描述随模型变化，达到面边数量上限的零件仍可能受引用预算、响应体积或调用超时限制。
 
 ```python
 saved = client.entity.reference_snapshot(
@@ -294,7 +294,9 @@ for mapping in live["correspondence"]:
 
 快照记录所有实体、面和边。比较结果按旧实体顺序列出对应的当前实体下标，每个实体内再分别列出面和边的当前下标。原生引用能唯一解析并不保证尺寸没变，调用方仍应按映射核对需要保护的几何量。这个令牌不授予编辑权限，不能传给放样等写操作。
 
-执行时先读计数，再用原生面链复核面数组。按两侧邻面对边分组，同一对邻面最多允许 64 条边，组内核对重复身份。持久引用的字节只用于查找当前候选和排除歧义，命中仍需 SOLIDWORKS 双向身份一致。两次请求之间允许重新排序。单次读取中若枚举顺序变化、成员缺失、归属不明或终态不一致，就不返回成功快照。数量在限额内仍可能因引用过长、几何描述不可用或无法证明一一对应而拒绝。
+执行时先读计数，再用原生面链复核面数组。按两侧邻面对边分组，同一对邻面最多允许 64 条边，组内核对重复身份。持久引用的字节只用于查找当前候选和排除歧义，命中仍需 SOLIDWORKS 双向身份一致。两次请求之间允许重新排序。单次读取中若枚举顺序变化、成员缺失、归属不明或终态不一致，就不返回成功快照。数量在限额内仍可能因引用过长、几何描述不可用或无法证明一一对应而拒绝。捕获逐步检查令牌字节预算，再校验最终编码长度。捕获和比较的当前原生引用索引均限 16 MiB 原始键字节，含解析对象的别名。
+
+离线合成测试在 2048 面及 6144 边同时达到上限时验证了捕获、重排后的完整比对、身份检查调用量及请求和响应编码尺寸，并核对 CLI 引用文件读取。2049 面和 6145 边均在读取成员数组前拒绝。实际耗时、原生曲面及多实体大件仍需 Windows 验证。
 
 ### Windows SDK 实测
 

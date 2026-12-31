@@ -1,8 +1,11 @@
 """Large complete reads preserve the original bounded write-side token."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 
 from swcli.cli import build_parser, _typed_operation
-from swcli.multibody_reference_contracts import COMPARE, SNAPSHOT, decode_snapshot, validate_reply
+from swcli.multibody_reference_contracts import COMPARE, LARGE_LIMITS, SNAPSHOT, decode_snapshot, validate_reply
 from swcli.operation_schemas import validate_operation_request
 from swcli.mcp import DaemonBridge
 from swcli.sdk import Client
@@ -21,12 +24,81 @@ class LargeTopologyTests(MultibodyFixture):
         b.faces.extend(self.native_object(f"f{i}", GetBody=lambda: b) for i in range(65))
         b.edges.extend(self.native_object(f"e{i}", GetBody=lambda: b) for i in range(130))
         b.GetFirstFace = lambda: b.faces[0]
-        for face in b.faces:
-            face.GetNextFace = lambda f=face: next((b.faces[i+1] for i, item in enumerate(b.faces[:-1])
-                                                   if item is f), None)
+        self.link_faces(b)
         for i, edge in enumerate(b.edges):
             edge.GetTwoAdjacentFaces2 = lambda i=i: (b.faces[i % 66], b.faces[i % 66 + 1])
         self.ctx = dict(document_id=self.entry.document_id, expected_update_stamp=12)
+
+    @staticmethod
+    def link_faces(body):
+        for face, successor in zip(body.faces, [*body.faces[1:], None]):
+            face.GetNextFace = lambda next_face=successor: next_face
+
+    def test_exact_upper_bounds_and_transport(self):
+        from swcli.daemon.client import MAX_RESPONSE_BYTES
+        from swcli.daemon.server import MAX_REQUEST_BYTES
+
+        b = self.body1
+        for kind, limit in LARGE_LIMITS.items():
+            members = getattr(b, kind)
+            for i in range(len(members), limit):
+                # Similar raw reference size to the previous native staircase evidence.
+                key = f"{kind}-{i:05}".ljust(560, "_")
+                members.append(self.native_object(key, GetBody=lambda: b))
+        self.link_faces(b)
+        edges = LARGE_LIMITS["edges"]
+        faces = LARGE_LIMITS["faces"]
+        for i, edge in enumerate(b.edges):
+            edge.GetTwoAdjacentFaces2 = lambda i=i: (b.faces[i % faces], b.faces[(i + 1) % faces])
+
+        # Count calls directly to avoid collecting thousands of Mock call records.
+        comparisons = 0
+
+        def same(a, b):
+            nonlocal comparisons
+            comparisons += 1
+            return int(a is b)
+
+        self.app.IsSame = same
+        capture = self.call(SNAPSHOT, dict(large_topology=True), expected_update_stamp=12)
+        self.assertTrue(capture["ok"], capture.get("error"))
+        ref = capture["reference"]
+        self.assertGreater(len(ref), 4 << 20)
+        self.assertEqual([len(capture["bodies"][0][kind]) for kind in LARGE_LIMITS], [faces, edges])
+        params = dict(large_topology=True, reference=ref)
+        validate_operation_request(COMPARE, params, **self.ctx)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "snapshot.json"
+            path.write_text(json.dumps(capture), encoding="utf-8")
+            args = ["entity", "reference-compare", "--large-topology", "--reference-file", str(path),
+                    "--document", self.ctx["document_id"], "--if-update-stamp", "12"]
+            self.assertEqual(_typed_operation(build_parser().parse_args(args))[:2], (COMPARE, params))
+        request = dict(api_version="swcli/v1", request_id="test", session_id="reader",
+                       operation=COMPARE, parameters=params, **self.ctx)
+        self.assertLessEqual(len(json.dumps(request).encode("utf-8")) + 1, MAX_REQUEST_BYTES)
+        for kind in LARGE_LIMITS:
+            getattr(b, kind).reverse()
+        self.link_faces(b)
+        comparison = self.call(COMPARE, params, expected_update_stamp=12)
+        self.assertTrue(comparison["ok"], comparison.get("error"))
+        self.assertEqual(comparison["correspondence"], [
+            dict(body=0, faces=list(reversed(range(faces))), edges=list(reversed(range(edges))))])
+        self.assertLess(comparisons, 40 * (faces + edges))
+        for operation, result in ((SNAPSHOT, capture), (COMPARE, comparison)):
+            reply = dict(api_version="swcli/v1", request_id="test", success=True, duration_ms=0, result=result)
+            self.assertLessEqual(len(json.dumps(reply, ensure_ascii=False).encode("utf-8")) + 1, MAX_RESPONSE_BYTES)
+            if operation == COMPARE:
+                validate_reply(operation, reply, request)
+
+    def test_native_reference_budget_fails_without_partial_results(self):
+        ref = self.read()["reference"]
+        with mock.patch("swcli.hosts.windows_large_topology.LARGE_TOKEN_CHARS", 256):
+            for token, reason in ((None, "token budget"), (ref, "index exceeds")):
+                failed = self.read(token)
+                self.assertFalse(failed["ok"])
+                self.assertIn(reason, failed["error"]["message"])
+                self.assertTrue({"bodies", "reference", "correspondence"}.isdisjoint(failed))
+                self.assertTrue(failed["observation"]["unchanged"])
 
     def read(self, token=None, **options):
         params = dict(large_topology=True, **options)
@@ -62,6 +134,7 @@ class LargeTopologyTests(MultibodyFixture):
             validate_operation_request(COMPARE, dict(reference=ref), **self.ctx)
         self.body1.edges.reverse()
         self.body1.faces.reverse()
+        self.link_faces(self.body1)
         compare = self.read(ref)
         self.assertTrue(compare["ok"], compare.get("error"))
         row, = compare["correspondence"]
@@ -75,7 +148,8 @@ class LargeTopologyTests(MultibodyFixture):
 
         ref = self.read()["reference"]
         b = self.body1
-        b.faces.insert(1, self.native_object("new-face", GetBody=lambda: b, GetNextFace=lambda: b.faces[2]))
+        b.faces.insert(1, self.native_object("new-face", GetBody=lambda: b))
+        self.link_faces(b)
         b.edges.append(self.native_object("new-edge", GetBody=lambda: b,
                                          GetTwoAdjacentFaces2=lambda: b.faces[:2]))
         self.assertFalse(self.read(ref)["ok"])
@@ -127,10 +201,10 @@ class LargeTopologyTests(MultibodyFixture):
     def test_oversized_and_missing_census(self):
         b = self.body1
         b.GetFaces = mock.Mock(side_effect=AssertionError)
-        b.GetEdgeCount = lambda: 3073
-        self.assertIn("3073", self.read()["error"]["message"])
-        b.GetFaceCount = lambda: 1025
-        self.assertIn("1025", self.read()["error"]["message"])
+        b.GetEdgeCount = lambda: LARGE_LIMITS["edges"] + 1
+        self.assertIn(str(LARGE_LIMITS["edges"] + 1), self.read()["error"]["message"])
+        b.GetFaceCount = lambda: LARGE_LIMITS["faces"] + 1
+        self.assertIn(str(LARGE_LIMITS["faces"] + 1), self.read()["error"]["message"])
         b.GetFaces.assert_not_called()
 
     def test_reject_duplicate_wrong_owner_and_drift(self):
@@ -152,7 +226,7 @@ class LargeTopologyTests(MultibodyFixture):
         from swcli.topology_references import _b64
         payload = decode_snapshot(self.read()["reference"], large=True)
         body, = payload["bodies"]
-        body["edges"] = [_b64(i.to_bytes(4, "big") + bytes(500)) for i in range(3072)]
+        body["edges"] = [_b64(i.to_bytes(4, "big") + bytes(500)) for i in range(LARGE_LIMITS["edges"])]
         token = encode_snapshot(payload, large=True)
         self.assertTrue(2**20 < len(token) <= LARGE_TOKEN_CHARS)
         validate_operation_request(COMPARE, dict(reference=token, large_topology=True), **self.ctx)
@@ -243,6 +317,7 @@ class LargeTopologyTests(MultibodyFixture):
         captured = self.read()
         ref = captured["reference"]
         self.body1.faces.reverse()
+        self.link_faces(self.body1)
         compared = deepcopy(self.read(ref))
         with self.assertRaisesRegex(ValueError, "bound"):
             check_reopen(captured, compared, submitted_reference=ref)
