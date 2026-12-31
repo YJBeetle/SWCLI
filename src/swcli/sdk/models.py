@@ -9285,6 +9285,7 @@ class _EntityFaceTraceResultSurfaceEvidenceRequired(TypedDict):
 
 class EntityFaceTraceResultSurfaceEvidence(_EntityFaceTraceResultSurfaceEvidenceRequired, total=False):
     principal_curvatures_per_mm: List[List[float]]
+    native_surface_types: List[Literal[4004, 4005, 4006, 4007, 4008, 4009, 4010]]
 
 
 class _EntityFaceTraceResultRequired(TypedDict):
