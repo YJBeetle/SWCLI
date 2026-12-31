@@ -2,6 +2,15 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 非末端移动面、装配草图驱动与求交顺序
+
+开发版未发布，公开操作数仍为 236。原生专项采用 Windows SOLIDWORKS 2025 SP5 合成件。CLI 和 MCP 本轮为离线验证。
+
+- [移动面](verification/move-face-130.md#开发版的单草图例外)在 `8912f748`（wheel `faba6193097a…`）上通过公开 SDK 改偏移、显式保存及独立重开。仅新增一个独立 Front 中心矩形的限定场景。首个只读夹具失败已保留，未重复写入。
+- [装配方程](verification/equation-edit.md#同一装配草图的驱动与重测)复用 `5e3f192c`（wheel `90659d7ba652…`）公开 SDK 设置和读取方程。私有原生改径、重建和独立重测六段，闭合与总长通过。
+- [体积差异](verification/volume-diff.md#公开-sdk-反序复核)在 `8912f748` 核验超量来源，`19ee9d79`（wheel `933845937764…`）核验指定顺序差值的通过与拒绝。保留解析超差，未采用缩放或替换读数。
+- 本地整合专项 176 项通过。此次实机共 12 份归档，其中 11 轮通过，1 轮夹具失败。
+
 ## 完整引用、圆角边集合和方程联动
 
 [v0.7.0 范围核对](verification/scope-070.md)列出相对 v0.6.1 的变化，尚未发布。Windows SOLIDWORKS 2025 SP5 合成件专项如下。CLI、MCP 本轮仅做离线测试。

@@ -187,7 +187,7 @@
 
 | 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
 | --- | --- | --- | --- | --- | --- |
-| `entity.volume-diff` | 只读 | 必必禁 | 临时实体交集与新增、移除体积，交集超过任一侧输入体积上限时[拒绝并报告具体读数](verification/volume-diff.md#交集超过输入体积的诊断) | — | 四孔板移孔及平移 |
+| `entity.volume-diff` | 只读 | 必必禁 | 临时实体交集与新增、移除体积，可按每对实体和整体复核反序求交差值。交集超过任一侧输入体积上限时[拒绝并报告具体读数](verification/volume-diff.md#交集超过输入体积的诊断) | — | 四孔板移孔及平移 |
 | `entity.compare-samples` | 只读 | 必必禁 | 两个已对齐单实体零件的指定面双向采样偏差 | — | 20 实例放样、同件对照与[等体积移槽](verification/mixed-contours.md#等体积移槽与逐面偏差) |
 | `entity.closest-points` | 只读 | 可可禁 | 批量最近点和 UV，可选[并列最近面](verification/mixed-contours.md#并列最近面)和法向投影，单实体可限定候选面 | — | 四孔板与 20 实例放样 |
 | `entity.counts` | 只读 | 可可禁 | 当前配置下 1 至 4 个实体、无曲面体，仅读取面数和边数，按默认上限检查数量 | — | [三份零件 SDK 实测](verification/entity-counts.md) |
@@ -252,7 +252,7 @@
 | `feature.lifecycle` | 限定 | 必必必 | 检查依赖后压缩或解除压缩，显式确认后删除不含吸收子项的特征 | — | [特征变更](verification/feature-lifecycle.md) |
 | `feature.fillet-edges` | 限定 | 必必必 | 按当前边 ID 创建等半径圆角，按持久引用增删边、改径和切换切线传播，inspect 需要租约 | — | [多边圆角](design/fillet-edges.md) |
 | `feature.move-face` | 限定 | 必必必 | 空选区，按当前 `face_id` 偏移平面。盲平移或绕直边旋转另传 `direction_id` | — | [移动面](verification/move-face-130.md) |
-| `feature.set-move-face` | 限定 | 必必必 | 解析原始引用并核对旧值，只修改末端移动面的驱动量 | — | [原位编辑](verification/move-face-130.md) |
+| `feature.set-move-face` | 限定 | 必必必 | 核对原引用和旧值后修改驱动量。通常限末端，+Z 外偏长方体可带一个独立 Front 中心矩形草图 | — | [原位编辑](verification/move-face-130.md) |
 | `feature.verify-move-face` | 限定 | 必必必 | 访问定义核验原平面、方向、驱动量和几何，使用返回的新戳 | — | [重开核验](verification/move-face-130.md) |
 | `feature.guided-loft` | 限定 | 必必必 | 2–8 个平行于 Top 的圆或凸多边形截面与 1–2 条方程引导线。首个凸台或指定目标切除，单实体切除须传 `target_body_index=0` | — | [引导放样](verification/guided-loft.md) |
 

@@ -6,7 +6,7 @@
 
 [v0.7.0 开发范围核对](verification/scope-070.md)整理了相对 v0.6.1 的增量和验证限制。开发版共 236 项操作，224 项直接 CLI 命令。新增[活动文档方程读取与单行替换](verification/equation-edit.md)。公开 SDK 已实测[放样切除分别与三角孔、长圆槽组合阵列](verification/radial-pattern.md#多边形孔与长圆槽)，以及[双向弯曲面局部形变后的只读重定位](verification/entity-counts.md#局部形变后显式重定位)。重定位需显式启用，原生引用和三个采样点必须唯一指向同一面。双配置放样编辑可[同时核验下游四实例阵列和独立中心贯穿孔](verification/loft-edit-130.md#双配置放样下游贯穿孔)，并检查[孔口圆角或倒角](verification/loft-edit-130.md#贯穿孔的单端圆角与倒角)。
 
-**v0.6.1 增加[装配引用诊断](verification/assembly-reference-diagnostics.md)和[工具改进](#p2--工具与使用体验)。** 仍有 233 项公开操作、221 个直接 CLI 命令。单独核对整机和指定组件对的加载情况后，再决定是否可以扫描。开发版已验证[两件各 2048 面的体积差异](verification/volume-diff.md#部分重叠与净变化为零)。开发版已实测[区域选面和整组边映射](verification/entity-counts.md#球形选区与完整边映射)，保留[放样件求交超差](verification/volume-diff.md#曲面件对照)作为待查项。
+**v0.6.1 增加[装配引用诊断](verification/assembly-reference-diagnostics.md)和[工具改进](#p2--工具与使用体验)。** 仍有 233 项公开操作、221 个直接 CLI 命令。单独核对整机和指定组件对的加载情况后，再决定是否可以扫描。开发版已验证[两件各 2048 面的体积差异](verification/volume-diff.md#部分重叠与净变化为零)。开发版已实测[区域选面和整组边映射](verification/entity-counts.md#球形选区与完整边映射)，新增[反序求交一致性检查](verification/volume-diff.md#公开-sdk-反序复核)，保留[放样件求交超差](verification/volume-diff.md#曲面件对照)作为待查项。
 
 **v0.6.0 的一份计划已能执行改参、拉伸、显式保存和独立只读核验。** [21 项验收清单](verification/modeling-progress.md)列出三组场景的实测范围与遗留问题。[审查后的专项复核](verification/review-210.md)已验证未保存零件试改和应用。[工程图退出异常](verification/drawing-shutdown-215.md)与该工作区的 WPF 触笔输入设置有关，默认设置下仍可复现。[放样自动范围](verification/loft-edit-130.md)尚未证实可写，v0.6.0 提前拒绝。圆柱扫描在求交结果矛盾时提供[接触诊断](verification/assembly-motion.md#圆柱交集矛盾时的诊断)。已安装版本以运行中的 daemon 公布的能力为准。
 
@@ -50,7 +50,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 开发版保留 `document.set-variables` 数值接口，新增 `document.equations` 读取原文、求值与配置选项，`document.set-equation` 按名称和预期原文替换一条独立长度方程。写前核对文档、编辑目标、配置、租约和更新戳。分别报告写入、求值、重建与实际读回，保存单独执行。增删、重命名及依赖分析另行评估。
 
-公开 SDK 已在空装配验证中文草图名、数字开头的变量名和含 Pi 的算式，以[三条直线和三段圆弧的原生总长](verification/equation-edit.md#用六段轮廓独立校验长度)作独立对照。已实测[含固定组件的装配](verification/equation-edit.md#含固定组件的装配)顶层方程编辑与组件身份复核。另在[零件副本](verification/equation-edit.md#单配置零件与驱动尺寸联动)上通过私有原生改径、公开 SDK 独立重开核实联动。仍需在同一装配中改变驱动尺寸，区分系统弧度与方程角度，重建、保存并重测六段。保留无效引用、循环、单位冲突、过期戳和写后失败的回归。
+公开 SDK 已在空装配验证中文草图名、数字开头的变量名和含 Pi 的算式，以[三条直线和三段圆弧的原生总长](verification/equation-edit.md#用六段轮廓独立校验长度)作独立对照。已实测[含固定组件的装配](verification/equation-edit.md#含固定组件的装配)顶层方程编辑与组件身份复核。另在[零件副本](verification/equation-edit.md#单配置零件与驱动尺寸联动)上通过私有原生改径、公开 SDK 独立重开核实联动。另已验证[同一装配草图改径与六段联动](verification/equation-edit.md#同一装配草图的驱动与重测)。仍需验证不同包角下的系统弧度与方程角度换算。保留无效引用、循环、单位冲突、过期戳和写后失败的回归。
 
 ## P2 · 工具与使用体验
 
