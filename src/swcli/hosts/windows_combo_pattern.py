@@ -16,7 +16,7 @@ from .windows_entity_observation import _geometry, _sequence
 from .windows_entity_references import resolve_verified_reference
 from .windows_feature_inspection import _types
 from .windows_loft_scope import _read_scope, _verify_body
-from .windows_multibody_references import confirm_census, observe_census
+from .windows_multibody_references import capture_census, compare_census, confirm_census, observe_census
 from .windows_pattern_witness import _feature_faces, _observations
 
 _FAMILIES = ("BlendCut", "Cut")
@@ -239,6 +239,7 @@ def run(ctx, values, result, guard, selection, seeds, feature, axis, reference):
     radial._healthy(doc)
     _sources(app, doc, seeds, feature)
     before, target, controls, census, faces, stock = _inspect(app, doc, seeds, feature, axis, values)
+    control_refs = capture_census(app, extension, controls) if create else None
     volume = result["before_volume_mm3"] = _mass(target)["volume_mm3"]
     expected = combo["expected_after_volume_mm3"]
     forecast = stock-count*(stock-volume) if create else volume
@@ -285,6 +286,11 @@ def run(ctx, values, result, guard, selection, seeds, feature, axis, reference):
     radial._match(app, read(axis, "GetBody"), successor.body, "combo target body")
     _sources(app, doc, seeds, feature)
     proof, final, remaining, _, _, final_stock = _inspect(app, doc, seeds, feature, axis, values)
+    if create:
+        # Body handles may be replaced even for unaffected solids. Resolve every
+        # original body and face, then compare mass data in original order.
+        mapping = compare_census(app, extension, control_refs, remaining, bidirectional=True)
+        controls = [remaining[item["body"]] for item in mapping]
     _same_controls(app, controls, remaining, before["control_bodies"], proof["control_bodies"])
     _same_seed_walls(before, proof)
     require(abs(final_stock-stock) <= _MASS_TOLERANCE, "combo stock changed")

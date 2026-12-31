@@ -200,3 +200,14 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "combo target body"):
             self.run_combo()
         self.create.assert_called_once()
+
+    def test_all_original_control_references_required_after_rebuild(self):
+        refs = [object()]
+        with patch.object(combo, "capture_census", return_value=refs) as capture, \
+             patch.object(combo, "compare_census", side_effect=RuntimeError("missing face")) as compare:
+            with self.assertRaisesRegex(RuntimeError, "missing face"):
+                self.run_combo()
+        capture.assert_called_once()
+        compare.assert_called_once_with(self.app, self.doc.Extension, refs, [], bidirectional=True)
+        self.create.assert_called_once()
+        self.assertNotIn("verification", self.result)
