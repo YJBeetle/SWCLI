@@ -6,11 +6,13 @@ from .loft_downstream import INDEX, NAME, PHASES, POINT, _object
 TOL = 1e-6  # mm
 CUT = "expected_downstream_through_cut"
 CHECKS = "downstream_through_cut_checks"
+RAW_TYPES = ("Cut", "ICE")
 OPENINGS = dict(type="array", minItems=2, maxItems=2, uniqueItems=True, items=POINT)
 POSITIVE = dict(type="number", exclusiveMinimum=0)
 INPUT = _object(feature_name=NAME, feature_index=INDEX, diameter_mm=POSITIVE, opening_centers_mm=OPENINGS)
 OUTPUT = dict(type="array", maxItems=4, items=_object(
     **INPUT["properties"], phase=dict(type="string", enum=list(PHASES)), configuration=NAME,
+    raw_type=dict(type="string", enum=list(RAW_TYPES)), native_type=dict(type="string", const="Cut"),
     wall_area_mm2=POSITIVE, stamp=INDEX,
 ))
 
@@ -57,10 +59,13 @@ def check_reply(plan, rows, frame):
     if plan is None:
         return
     matches = [f for f in frame["features"] if f["name"] == plan["feature_name"]]
-    if (len(matches) != 1 or matches[0]["index"] != plan["feature_index"] or matches[0]["kind"] != "Cut"
+    if (len(matches) != 1 or matches[0]["index"] != plan["feature_index"]
+            or matches[0]["kind"] != rows[-1]["raw_type"]
             or matches[0]["suppressed"] or matches[0]["rolled_back"]):
         raise ValueError("wrong downstream Cut in restored configuration")
     for row in rows:
+        if row["raw_type"] not in RAW_TYPES or row["native_type"] != "Cut":
+            raise ValueError("wrong downstream Cut native type proof")
         if (any(row[k] != plan[k] for k in ("feature_name", "feature_index"))
                 or abs(row["diameter_mm"]-plan["diameter_mm"]) > TOL
                 or any(math.dist(a, b) > TOL for a, b in zip(row["opening_centers_mm"], plan["opening_centers_mm"]))):

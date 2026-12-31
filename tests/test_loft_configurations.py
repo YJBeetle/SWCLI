@@ -60,7 +60,8 @@ class Configurations(test_loft_edit.LoftEditFixture):
                                  rolled_back=False, suppressed=False))
         if hasattr(self, "bore"):
             features = result["parametric"]["features"]
-            features.append(dict(name="Bore", kind="Cut", index=len(features),
+            raw = getattr(self, "bore_frame_kind", self.bore.GetTypeName2)
+            features.append(dict(name="Bore", kind=raw, index=len(features),
                                  rolled_back=False, suppressed=False))
         return result
 
@@ -315,13 +316,16 @@ class Configurations(test_loft_edit.LoftEditFixture):
         self.prepare_changed_profile()
         self.prepare_two_replacements()
         self.prepare_bore()
+        self.bore.GetTypeName2, self.bore.GetTypeName = "ICE", "Cut"
         result = self.edit_owned()
         self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual(result["parametric"]["features"][-1]["kind"], "ICE")
         evidence = result["loft_edit"]
         rows = evidence[CHECKS]
         self.assertEqual([row["phase"] for row in rows], ["peer-before", "primary-before", "peer-after", "primary-restored"])
         self.assertEqual([row["stamp"] for row in rows], [row["stamp_after"] for row in evidence["downstream_pattern_checks"]])
         for row in rows:
+            self.assertEqual((row["raw_type"], row["native_type"]), ("ICE", "Cut"))
             self.assertEqual(row["opening_centers_mm"], [[0, 0, 0], [0, 30, 0]])
             self.assertAlmostEqual(row["diameter_mm"], 1.2)
             self.assertAlmostEqual(row["wall_area_mm2"], math.pi*1.2*30)
@@ -343,6 +347,10 @@ class Configurations(test_loft_edit.LoftEditFixture):
                 point[0] += .2
         with patch("swcli.sdk.client.call_daemon", return_value=moved), self.assertRaises(ProtocolError):
             Client(session_id="writer").execute(OP, self.plan, **self.ctx, request_id="id")
+        wrong_type = deepcopy(reply)
+        wrong_type["result"]["loft_edit"][CHECKS][-1]["raw_type"] = "Cut"
+        with patch("swcli.sdk.client.call_daemon", return_value=wrong_type), self.assertRaises(ProtocolError):
+            Client(session_id="writer").execute(OP, self.plan, **self.ctx, request_id="id")
         broken_stamp = deepcopy(result)
         broken_stamp["loft_edit"][CHECKS][0]["stamp"] += 1
         with self.assertRaises(OperationResultInvalid):
@@ -355,8 +363,31 @@ class Configurations(test_loft_edit.LoftEditFixture):
         self.assertTrue(result["ok"], result.get("error"))
         evidence = result["loft_edit"]
         self.assertNotIn("downstream_pattern_checks", evidence)
+        self.assertEqual([(row["raw_type"], row["native_type"]) for row in evidence[CHECKS]], [("Cut", "Cut")]*4)
         self.assertEqual([row["opening_centers_mm"] for row in evidence[CHECKS]],
                          [self.plan[CUT]["opening_centers_mm"]]*4)
+
+    def test_downstream_ice_boss_refused_before_reading_geometry(self):
+        self.prepare_pattern()
+        self.prepare_bore()
+        self.bore.GetTypeName2, self.bore.GetTypeName = "ICE", "Boss"
+        self.bore.GetFaceCount = Mock(side_effect=AssertionError("unexpected face read"))
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("frame='ICE', raw='ICE', native='Boss'", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.bore.GetFaceCount.assert_not_called()
+        self.pattern_data.AccessSelections.assert_not_called()
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_downstream_direct_raw_type_must_match_frame(self):
+        self.prepare_bore()
+        self.bore_frame_kind = "Cut"
+        self.bore.GetTypeName2, self.bore.GetTypeName = "ICE", "Cut"
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("frame='Cut', raw='ICE', native='Cut'", result["error"]["message"])
+        self.cut.ModifyDefinition.assert_not_called()
 
     def test_downstream_blind_cut_refused_before_commit(self):
         self.prepare_pattern()

@@ -10,15 +10,25 @@ from .windows_edge_geometry import observe_edge_geometry
 from .windows_entity_observation import _geometry
 from .windows_entity_references import capture_verified_reference, resolve_verified_reference
 from .windows_face_circle import _members
-from .windows_loft_edit import _resolve
+from .windows_feature_inspection import _types
 from .windows_loft_scope import _matches, objects, require, same
 
 
 def bind(app, doc, frame, target, plan, previous):
-    cut, row = _resolve(app, doc, frame, plan["feature_name"], "Cut")
+    name = plan["feature_name"]
+    matches = [row for row in frame["features"] if row["name"] == name]
+    require(len(matches) == 1, "expected one named downstream Cut")
+    row = matches[0]
+    require(row["index"] == plan["feature_index"] and not row["suppressed"] and not row["rolled_back"],
+            "stale or inactive downstream Cut")
+    cut = doc.FeatureByName(name)
+    require(cut is not None and read(cut, "Name") == name, "wrong downstream Cut lookup")
+    raw, native = _types(cut)
+    require(raw == row["kind"] and raw in contract.RAW_TYPES and native == "Cut",
+            f"wrong downstream Cut type: frame={row['kind']!r}, raw={raw!r}, native={native!r}")
     count = read(cut, "GetFaceCount")
-    require(row["index"] == plan["feature_index"] and read(cut, "IsFrozen") is False
-            and type(count) is int and count == 1, "stale, frozen or noncylindrical downstream Cut")
+    require(read(cut, "IsFrozen") is False and type(count) is int and count == 1,
+            "frozen or noncylindrical downstream Cut")
     wall, = objects(read(cut, "GetFaces"), "downstream Cut faces", count)
     require(same(app, read(wall, "GetFeature"), cut) and same(app, read(wall, "GetBody"), target),
             "downstream Cut wall ownership differs")
@@ -27,7 +37,7 @@ def bind(app, doc, frame, target, plan, previous):
         capture_verified_reference(app, extension, item) for item in (cut, wall))
     require(all(same(app, resolve_verified_reference(extension, ref), item)
                 for ref, item in zip(refs, (cut, wall))), "downstream Cut or wall reference changed")
-    return cut, wall, refs
+    return cut, wall, refs, (raw, native)
 
 
 def _inner_rim(app, cap, edge):
@@ -77,7 +87,7 @@ def _rims(app, wall, target, faces, requested, direction, radius):
     return [centers[0], centers[1]]
 
 
-def observe(app, frame, feature, wall, target, plan, phase):
+def observe(app, frame, feature, wall, target, plan, phase, *, feature_types):
     definition = read(feature, "GetDefinition")
     require(definition is not None, "missing downstream Cut definition")
     end = native_call("loft-downstream-through-cut", "ExtrudeFeatureData.GetEndCondition",
@@ -104,9 +114,10 @@ def observe(app, frame, feature, wall, target, plan, phase):
             "downstream Cut cylinder axis differs")
     radius = cylinder["radius_mm"]
     openings = _rims(app, wall, target, faces, (start, end), direction, radius)
+    raw, native = feature_types
     proof = dict(phase=phase, configuration=frame["configuration"], feature_name=plan["feature_name"],
                  feature_index=plan["feature_index"], diameter_mm=2*radius, opening_centers_mm=openings,
-                 wall_area_mm2=row["area_mm2"], stamp=frame["update_stamp"])
+                 raw_type=raw, native_type=native, wall_area_mm2=row["area_mm2"], stamp=frame["update_stamp"])
     contract.check_geometry(proof)
     contract.check_reply(plan, [proof], frame)
     return proof

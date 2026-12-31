@@ -151,11 +151,12 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
                 return None
             initial = state(doc)
             bound(current["update_stamp"])
-            feature, wall, refs = through_cut_native.bind(
+            feature, wall, refs, feature_types = through_cut_native.bind(
                 app, doc, current, target, through_cut, through_cut_refs.get(active))
             through_cut_refs[active] = refs
             if verify:
-                row = through_cut_native.observe(app, current, feature, wall, target, through_cut, phase)
+                row = through_cut_native.observe(app, current, feature, wall, target, through_cut, phase,
+                                                 feature_types=feature_types)
             bound(current["update_stamp"])
             require(state(doc) == initial, "state changed during downstream Cut observation")
             if verify:
