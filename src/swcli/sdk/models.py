@@ -2847,6 +2847,16 @@ class DocumentCheckRollbackResult(_DocumentCheckRollbackResultRequired, total=Fa
     needs_rebuild: int
 
 
+class DocumentEditLoftParametersExpectedDownstreamPattern(TypedDict):
+    feature_name: str
+    feature_index: int
+    total_instances: int
+    seed_wall_points_mm: List[List[float]]
+    seed_opening_point_mm: List[float]
+    wall_tolerance_mm: float
+    minimum_opening_clearance_mm: float
+
+
 class _DocumentEditLoftParametersRequired(TypedDict):
     configuration: str
     feature_name: str
@@ -2862,6 +2872,7 @@ class DocumentEditLoftParameters(_DocumentEditLoftParametersRequired, total=Fals
     target_body_index: int
     replacement: List[str]
     all_configurations: List[str]
+    expected_downstream_pattern: DocumentEditLoftParametersExpectedDownstreamPattern
 
 
 class _DocumentEditLoftResultLoftEditConfigurationChecksItemRequired(TypedDict):
@@ -2909,6 +2920,33 @@ class DocumentEditLoftResultLoftEditBefore(TypedDict, total=False):
     target_verified: bool
 
 
+class DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItemWallsItem(TypedDict):
+    face_index: int
+    expected_mm: List[float]
+    nearest_mm: List[float]
+    error_mm: float
+
+
+class DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItem(TypedDict):
+    instance: int
+    opening_distance_mm: float
+    walls: List[DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItemWallsItem]
+
+
+class DocumentEditLoftResultLoftEditDownstreamPatternChecksItem(TypedDict):
+    phase: Literal['peer-before', 'primary-before', 'peer-after', 'primary-restored']
+    configuration: str
+    feature_name: str
+    feature_index: int
+    total_instances: int
+    axis_origin_mm: List[float]
+    axis_direction: List[float]
+    axis_radius_mm: float
+    stamp_before: int
+    stamp_after: int
+    instances: List[DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItem]
+
+
 class DocumentEditLoftResultLoftEditTargetIdentityItem(TypedDict):
     phase: Literal['rebuilt', 'released']
     direct: List[int]
@@ -2934,6 +2972,7 @@ class DocumentEditLoftResultLoftEdit(_DocumentEditLoftResultLoftEditRequired, to
     before: DocumentEditLoftResultLoftEditBefore
     after: DocumentEditLoftResultLoftEditBefore
     target_body_index: int
+    downstream_pattern_checks: List[DocumentEditLoftResultLoftEditDownstreamPatternChecksItem]
     solid_count: int
     released: bool
     stamp_after: int
