@@ -2,6 +2,17 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 截面替换联动、三种孔口阵列和双向曲率
+
+开发提交 `163a2f88439b278f2e33fba1832610eb55dae288`，未发布。502 项定向测试通过。
+Windows SOLIDWORKS 2025 SP5 三项共用 wheel，SHA-256 为
+`c1aa4bb1fac5fac8585f400379c4accbf29659f96e6f31c83c1a67b3d0763f41`。
+最终五轮专项正常退出，制样及早期夹具失败分开记录。CLI、MCP 仅离线检查。
+
+- [双配置替换截面](verification/loft-edit-130.md#双配置替换截面与阵列联动)经公开 SDK 编辑、保存后以独立原生脚本验证两配置各四个位置。
+- [三种孔口共同阵列](verification/radial-pattern.md#显式指定孔口所属切除)经公开 SDK 创建和独立只读重开。
+- [圆环面分裂与合并](verification/entity-counts.md#两个方向的主曲率追溯)经公开 SDK 只读验证，单向弯曲面作为拒绝对照。
+
 ## 双配置下游重建、混合孔口阵列和曲面追溯
 
 开发提交 `90a413f52ef33b99a383000a79d413412a7be6d1`，未发布。Windows SOLIDWORKS 2025 SP5

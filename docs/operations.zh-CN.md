@@ -143,7 +143,7 @@
 | `document.units` | 只读 | 可可禁 | 读取单位设置 | CLI | — |
 | `document.units-set` | 限定 | 可可可 | 按允许组合更改单位 | CLI | — |
 | `document.use` | 通用 | 必禁禁 | 选择会话当前文档，要求精确文档 ID | — | — |
-| `document.edit-loft` | 限定 | 必必必 | 回退条位于末端时核验或替换放样切除的截面或引导线，开发版可按序增减引导线，单独设置显式目标。双配置需显式列全，可按序增补或移除引导线，也可按原位置等量替换截面。可传 `expected_downstream_pattern` 核验双配置下游圆周阵列。v0.6.0 的 `repair-auto` 在选择访问前拒绝，不自动改用显式目标 | — | [放样编辑](verification/loft-edit-130.md) |
+| `document.edit-loft` | 限定 | 必必必 | 回退条位于末端时核验或替换放样切除的截面或引导线，开发版可按序增减引导线，单独设置显式目标。双配置需显式列全，可按序增补或移除引导线，也可按原位置等量替换截面。可传 `expected_downstream_pattern` 核验双配置下游圆周阵列，替换截面可另传编辑后壁点与开口点。v0.6.0 的 `repair-auto` 在选择访问前拒绝，不自动改用显式目标 | — | [放样编辑](verification/loft-edit-130.md) |
 | `document.preview-experiment` | 限定 | 必必必 | 在独占隐藏实例中从活动零件内存生成临时副本，试改并比较几何，按需登记一次性应用凭据 | — | [隔离试改](verification/live-experiments.md) |
 | `document.apply-experiment` | 限定 | 必必必 | 核对文档、活动配置、更新戳、租约与原计划，消耗凭据后在原件内存重放，不自动保存 | — | [隔离试改](verification/live-experiments.md) |
 
@@ -191,7 +191,7 @@
 | `entity.counts` | 只读 | 可可禁 | 当前配置下 1 至 4 个实体、无曲面体，仅读取面数和边数，按默认上限检查数量 | — | [三份零件 SDK 实测](verification/entity-counts.md) |
 | `entity.surface-page` | 只读 | 必必禁 | 每页 1 至 64 个面，按类型筛选，可选小面、批量最近点或面对应的显示网格 | — | [分页最近点](verification/entity-counts.md#分页最近点)和[网格遗漏](verification/surface-tessellation.md) |
 | `entity.surfaces` | 只读 | 可可禁 | 当前配置按实体读取面面积及平面、圆柱面参数，无编辑句柄 | — | 双实体 18 面只读复核 |
-| `entity.face-trace` | 只读 | 必必禁 | 两个模型空间内部点追溯单实体矩形面的分裂或合并，传 `bridge_mm` 改为曲面三点采样，另报原生引用命中 | — | [见证点](verification/entity-counts.md) |
+| `entity.face-trace` | 只读 | 必必禁 | 两个模型空间内部点追溯单实体矩形面的分裂或合并，传 `bridge_mm` 改为曲面三点采样，可选 `require_double_curvature` 核对两个主曲率，另报原生引用命中 | — | [见证点](verification/entity-counts.md) |
 | `entity.inspect` | 只读 | 可可禁 | 按类型与句柄检查实体 | CLI | — |
 | `entity.list` | 只读 | 可可禁 | 单实体完整枚举面或边，每类最多 64 项，重建后重新发现 | CLI | [面数限制](verification/profile-extrusion.md#只读复核完整面数上限) |
 | `entity.reference-compare` | 只读 | 可可禁 | 比较持久引用和当前实体，开发版大件模式可显式报告新增面边，失败时可诊断数量变化与引用冲突 | — | [增量比对](verification/entity-counts.md#局部新增面边后的引用重定位) |
@@ -245,7 +245,7 @@
 | `feature.verify-shell-opening` | 限定 | 必必必 | 访问选择核验原开口并释放，更新戳可变化 | — | SDK 核验 |
 | `feature.weldment` | 限定 | 必必必 | 200 mm 路径及指定 AL CHANNEL 型材 | — | — |
 | `feature.verify-cut-end` | 限定 | 必必必 | 显式核对原切除及背面引用、偏移和真实孔深，临时选择访问会改变更新戳 | — | 见[终止面](design/cut-end.md) |
-| `feature.radial-pattern` | 限定 | 必必必 | 按已登记的基准轴或外圆柱面，用贯穿切除种子创建整周等距阵列，开发版可在外圆柱面定轴且启用几何体阵列时显式加入一个简单孔，或对一至两个贯穿切除中的一个指定关联孔口倒角，也可指定单切除的上缘恒半径圆角或两条切除分别带倒角和圆角 | — | [多种子](verification/radial-pattern.md) |
+| `feature.radial-pattern` | 限定 | 必必必 | 按已登记的基准轴或外圆柱面，用贯穿切除种子创建整周等距阵列，开发版可在外圆柱面定轴且启用几何体阵列时显式加入一个简单孔，或对 1–8 个贯穿切除种子显式指定上缘倒角与恒半径圆角各自所属的不同切除，孔口组合最多 64 面 | — | [多种子](verification/radial-pattern.md) |
 | `feature.verify-radial-pattern` | 限定 | 必必必 | 核验现有末端整周阵列的原生轴、种子和选项，开发版支持只读核验简单孔、孔口倒角、圆角及两类孔口混合阵列，临时选择访问可能推进戳 | — | [保存重开](verification/radial-pattern.md) |
 | `feature.lifecycle` | 限定 | 必必必 | 检查依赖后压缩或解除压缩，显式确认后删除不含吸收子项的特征 | — | [特征变更](verification/feature-lifecycle.md) |
 | `feature.fillet-edges` | 限定 | 必必必 | 按当前边 ID 创建等半径圆角，按持久引用增删边、改径和切换切线传播，inspect 需要租约 | — | [多边圆角](design/fillet-edges.md) |

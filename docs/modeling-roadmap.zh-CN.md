@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-开发版共 234 项操作，222 项直接 CLI 命令。新增[双配置等量替换截面](verification/loft-edit-130.md#双配置等量替换截面)、[切除与孔口圆角共同阵列](verification/radial-pattern.md#贯穿切除与孔口圆角)和[矩形面见证点追溯](verification/entity-counts.md#见证点只读追溯)。
+开发版共 234 项操作，222 项直接 CLI 命令。已用公开 SDK 验证[双配置替换截面与阵列联动](verification/loft-edit-130.md#双配置替换截面与阵列联动)、[三种孔口共同阵列](verification/radial-pattern.md#显式指定孔口所属切除)和[两个方向的主曲率追溯](verification/entity-counts.md#两个方向的主曲率追溯)。
 
 **v0.6.1 增加[装配引用诊断](verification/assembly-reference-diagnostics.md)和[工具改进](#p2--工具与使用体验)。** 仍有 233 项公开操作、221 个直接 CLI 命令。单独核对整机和指定组件对的加载情况后，再决定是否可以扫描。开发版已验证[两件各 2048 面的体积差异](verification/volume-diff.md#部分重叠与净变化为零)。开发版已实测[区域选面和整组边映射](verification/entity-counts.md#球形选区与完整边映射)，保留[放样件求交超差](verification/volume-diff.md#曲面件对照)作为待查项。
 
