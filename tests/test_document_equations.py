@@ -96,6 +96,16 @@ class DocumentEquations(unittest.TestCase):
         self.assertTrue(response["result"]["attempted"] and response["result"]["may_have_changed"])
         self.assertNotIn("equations", response["result"])
 
+    def test_only_global_rows_participate_in_target_lookup(self):
+        good = deepcopy(self.run_host())
+        for key in ("before_equations", "equations"):
+            good[key][0].update(global_variable=False, expression="Suppress = 1")
+        validate_reply(SET, _success_response("once", good), self.request)
+        for key in ("before_equations", "equations"):
+            good[key][0].update(global_variable=True, expression='"长度" = 1')
+        with self.assertRaisesRegex(ValueError, "precondition mismatch"):
+            validate_reply(SET, _success_response("once", good), self.request)
+
     def test_mismatches(self):
         read = self.run_host(READ)
         with self.assertRaises(ValueError):

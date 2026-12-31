@@ -93,7 +93,8 @@ def validate_reply(name, response, request):
         return
     p = request["parameters"]
     before = result["before_equations"]
-    targets = [r for r in before if _lhs(r["expression"]).casefold() == p["name"].casefold()]
+    targets = [r for r in before
+               if r["global_variable"] and _lhs(r["expression"]).casefold() == p["name"].casefold()]
     if (result["configuration"] != p["configuration"] or len(targets) != 1
             or targets[0]["expression"] != p["expected"]):
         raise ValueError("equation precondition mismatch")
