@@ -2,6 +2,16 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 完整引用、圆角边集合和方程联动
+
+[v0.7.0 范围核对](verification/scope-070.md)列出相对 v0.6.1 的变化，尚未发布。Windows SOLIDWORKS 2025 SP5 合成件专项如下。CLI、MCP 本轮仅做离线测试。
+
+- `0e07b5dc`（wheel `9e7b5fa353e6…`）公开 SDK [完整拓扑快照](verification/entity-counts.md#独立进程重开-2048-面台阶件)实测 2048 面、6045 边，独立重开后一一对应。另验证[三边圆角追加第四边并改径](design/fillet-edges.md)，独立重开后四条原引用、半径和体积通过。
+- `5e3f192c`（wheel `90659d7ba652…`）公开 SDK [方程写入](verification/equation-edit.md)分别覆盖零件、六段长度对照和含一个固定组件的装配。驱动尺寸修改及固定组件原始引用复查使用私有原生程序。
+- `6c151874` 修复客户端将非全局行按全局变量解析的问题，保留完整方程表差异检查。修复前已复现，修复后 23 项专项通过。上述实机专项早于这项回执修复。
+- [非末端移动面](verification/move-face-130.md#移动面后追加独立草图)公开 SDK 在写前拒绝，独立原生对照仅作试改，未保存。
+- 普通分支 CI #1465、#1466 通过。本地全套运行 7945 项，跳过 41 项，其余通过。
+
 ## 方程编辑、孔口联动、曲面投影与体积诊断
 
 基线 `85566931`，开发版未发布。Windows SOLIDWORKS 2025 SP5 合成件实测。

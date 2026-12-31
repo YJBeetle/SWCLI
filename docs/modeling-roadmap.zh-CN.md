@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-开发版共 236 项操作，224 项直接 CLI 命令。新增[活动文档方程读取与单行替换](verification/equation-edit.md)。公开 SDK 已实测[放样切除分别与三角孔、长圆槽组合阵列](verification/radial-pattern.md#多边形孔与长圆槽)，以及[双向弯曲面局部形变后的只读重定位](verification/entity-counts.md#局部形变后显式重定位)。重定位需显式启用，原生引用和三个采样点必须唯一指向同一面。双配置放样编辑可[同时核验下游四实例阵列和独立中心贯穿孔](verification/loft-edit-130.md#双配置放样下游贯穿孔)，并检查[孔口圆角或倒角](verification/loft-edit-130.md#贯穿孔的单端圆角与倒角)。
+[v0.7.0 开发范围核对](verification/scope-070.md)整理了相对 v0.6.1 的增量和验证限制。开发版共 236 项操作，224 项直接 CLI 命令。新增[活动文档方程读取与单行替换](verification/equation-edit.md)。公开 SDK 已实测[放样切除分别与三角孔、长圆槽组合阵列](verification/radial-pattern.md#多边形孔与长圆槽)，以及[双向弯曲面局部形变后的只读重定位](verification/entity-counts.md#局部形变后显式重定位)。重定位需显式启用，原生引用和三个采样点必须唯一指向同一面。双配置放样编辑可[同时核验下游四实例阵列和独立中心贯穿孔](verification/loft-edit-130.md#双配置放样下游贯穿孔)，并检查[孔口圆角或倒角](verification/loft-edit-130.md#贯穿孔的单端圆角与倒角)。
 
 **v0.6.1 增加[装配引用诊断](verification/assembly-reference-diagnostics.md)和[工具改进](#p2--工具与使用体验)。** 仍有 233 项公开操作、221 个直接 CLI 命令。单独核对整机和指定组件对的加载情况后，再决定是否可以扫描。开发版已验证[两件各 2048 面的体积差异](verification/volume-diff.md#部分重叠与净变化为零)。开发版已实测[区域选面和整组边映射](verification/entity-counts.md#球形选区与完整边映射)，保留[放样件求交超差](verification/volume-diff.md#曲面件对照)作为待查项。
 
@@ -50,7 +50,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 开发版保留 `document.set-variables` 数值接口，新增 `document.equations` 读取原文、求值与配置选项，`document.set-equation` 按名称和预期原文替换一条独立长度方程。写前核对文档、编辑目标、配置、租约和更新戳。分别报告写入、求值、重建与实际读回，保存单独执行。增删、重命名及依赖分析另行评估。
 
-用自建装配草图验证中文尺寸引用、数字开头的变量名和含 Pi 的算式。将三段直线与三段圆弧的原生长度和作为独立对照，区分系统弧度值和方程角度单位。修改一个驱动尺寸后复核联动，显式保存并独立重开。覆盖无效引用、循环、单位冲突、过期戳和写后失败。已有六段轮廓案例使用直接 COM。公开接口的六段轮廓与驱动联动仍待验收。
+公开 SDK 已在空装配验证中文草图名、数字开头的变量名和含 Pi 的算式，以[三条直线和三段圆弧的原生总长](verification/equation-edit.md#用六段轮廓独立校验长度)作独立对照。已实测[含固定组件的装配](verification/equation-edit.md#含固定组件的装配)顶层方程编辑与组件身份复核。另在[零件副本](verification/equation-edit.md#单配置零件与驱动尺寸联动)上通过私有原生改径、公开 SDK 独立重开核实联动。仍需在同一装配中改变驱动尺寸，区分系统弧度与方程角度，重建、保存并重测六段。保留无效引用、循环、单位冲突、过期戳和写后失败的回归。
 
 ## P2 · 工具与使用体验
 
@@ -67,7 +67,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 ## 复杂零件的后续回归
 
 - [零件体积差异](verification/volume-diff.md#读数与限制)在 v0.6.1 仍要求每件合计不超过 64 面。开发版已用[自建台阶件](verification/volume-diff.md#开发版大件对照)验证每件上限 2048 面，2049 面拒绝。锥面、圆角和放样件共 41 个局部采样通过。继续排查放样件部分重叠超差和完全重合时的体积异常。
-- 全量引用与扫描使用不同预算。开发版新增[大件完整只读快照](verification/entity-counts.md#大件完整拓扑快照)，最多 1024 面、3072 边，已实测 762 面、2247 边台阶件。2048 面扫描预算单独计算。已核对[锥面、圆角、阵列放样及百孔板](verification/entity-counts.md#曲面件的完整引用重开对照)重开后的全部引用。已验证[四实体放样面重排](verification/entity-counts.md#四实体放样面重排)。[新增面边重定位](verification/entity-counts.md#局部新增面边后的引用重定位)已实测，默认仍严格比对。[成员减少与引用冲突](verification/entity-counts.md#成员减少与引用冲突)可报告数量变化和冲突索引。[平面分裂和合并](verification/entity-counts.md#切槽分裂与删除合并的原生引用)已补公开 SDK 只读验证，旧引用可指向单片或共同指向恢复面。[曲面三点追溯](verification/entity-counts.md#曲面采样追溯)已实测样条拉伸面的切槽与恢复。已验证[双向弯曲面微小位移后的三点重投影](verification/entity-counts.md#三点有限重投影)。多片同时变化仍须独立验证。
+- 全量引用与扫描使用不同预算。开发版新增[大件完整只读快照](verification/entity-counts.md#大件完整拓扑快照)，最多 2048 面、6144 边，已实测[2048 面、6045 边台阶件的独立重开](verification/entity-counts.md#独立进程重开-2048-面台阶件)。2048 面扫描预算单独计算。已核对[锥面、圆角、阵列放样及百孔板](verification/entity-counts.md#曲面件的完整引用重开对照)重开后的全部引用。已验证[四实体放样面重排](verification/entity-counts.md#四实体放样面重排)。[新增面边重定位](verification/entity-counts.md#局部新增面边后的引用重定位)已实测，默认仍严格比对。[成员减少与引用冲突](verification/entity-counts.md#成员减少与引用冲突)可报告数量变化和冲突索引。[平面分裂和合并](verification/entity-counts.md#切槽分裂与删除合并的原生引用)已补公开 SDK 只读验证，旧引用可指向单片或共同指向恢复面。[曲面三点追溯](verification/entity-counts.md#曲面采样追溯)已实测样条拉伸面的切槽与恢复。已验证[双向弯曲面微小位移后的三点重投影](verification/entity-counts.md#三点有限重投影)。多片同时变化仍须独立验证。
 - 已实测[四引导指定实体放样切除](verification/guided-loft.md#四引导指定实体切除)和[两种子阵列保留中心孔](verification/radial-pattern.md#公开-sdk-保留孔实测)。已用 SDK 实测[已有放样四条引导线减至两条再恢复](verification/loft-edit-130.md#增减引导线的原生对照)。公开 SDK 已验证[混合种子创建及重开](verification/radial-pattern.md#公开-sdk-混合创建及重开)和[已有放样修改后的四实例阵列](verification/loft-edit-130.md#带下游圆周阵列的专项入口)。公开 SDK 已实测[切除与倒角组合](verification/radial-pattern.md#公开-sdk-倒角组合阵列)和[双配置放样移除引导线](verification/loft-edit-130.md#双配置公开-sdk-编辑与独立重开)。本轮已公开验证[双配置按序增补](verification/loft-edit-130.md#双配置按序增补)和[双切除与关联倒角](verification/radial-pattern.md#双切除与一个关联倒角)的 SDK 路径。已补[双配置下游圆周阵列重建](verification/loft-edit-130.md#双配置放样的下游阵列核验)和[孔口圆角与倒角混合阵列](verification/radial-pattern.md#孔口圆角和倒角混合阵列)。已核实两配置下游孔口圆角和倒角分别随截面替换保留。继续验证更多配置和不同下游特征。
 - 扫描继续报告调用方给定姿态的原生观测、未知结果和采样间隔。齿隙、传动误差和参数搜索依赖使用方选定的几何基准与工程假设，由调用方计算。
 

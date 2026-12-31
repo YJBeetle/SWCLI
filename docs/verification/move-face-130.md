@@ -76,3 +76,17 @@ swcli feature set-move-face --document "$DOC" --if-update-stamp "$NEXT_STAMP" --
 三个读回宿主实测 `resolved`、只读、非仅查看、未修改。原件与副本的模型及清单逐字节相同。使用创建时的原始引用核对特征、原面及适用的方向边，`identity_verified=true`。核验使更新戳从 154 变为 156，关闭后摘要未变。各阶段均返回 `selection_released=true`、清理错误为空，宿主还检查释放后的状态。原生记录过滤了普通读取，不能据此单独计数 `ReleaseSelectionAccess`。六轮的 CAD、worker 和任务均自然退出 0，停止请求成功，无强制清理记录。
 
 证据限上述三件、单面、同一会话内修改后再独立重开核验。未验证重开后再次修改、多面组、翻转方向、非矩形实体、任意既有用户模型或其他宿主版本。历史两轮失败未能确定原生属性设置未生效的内部原因。
+
+## 移动面后追加独立草图
+
+在既有 2 mm 偏移件的副本上追加并保存 Front 基准面 8 × 4 mm 矩形草图。
+公开 SDK（`0e07b5dc`）调用 `feature.set-move-face` 时返回
+`MoveFaceVerificationFailed`，提示 `expected terminal MoveFace, got ProfileFeature`。
+八项修改标志均为 false，戳保持 158，六面、草图、文档结构和文件摘要未变。
+
+另一个进程在独立副本上私有调用一次 `SetSystemValue3` 将偏移从 2 改为 3 mm。
+重建后顶面从 12 移到 13 mm，其他五面不变，体积由 14400 增至 15600 mm³。
+移动面特征与原面引用、草图持久引用、局部几何、变换和健康检查通过。
+关闭时未保存，磁盘摘要仍为 `4fbb2c9aea6e…`。两轮正常退出，
+归档 `b73e511a9383…` 和 `ded82175fcf3…`。公开编辑仍限树末端，
+本次未覆盖依赖移动面的草图或下游实体特征。
