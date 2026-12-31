@@ -56,17 +56,27 @@ FIELDS = {
 }
 
 
-def totals(left, right, pieces):
+def totals(left, right, pieces, *, excesses=None):
     for row in (*left, *right, *pieces):
         if not all(math.isfinite(v) for v in (*row["centroid_mm"], row["volume_mm3"])) or row["volume_mm3"] <= 0:
             raise ValueError("invalid solid properties")
+    exceeded = False
     for bodies, key in ((left, "body_index"), (right, "other_body_index")):
         if any(not 0 <= p[key] < len(bodies) for p in pieces):
             raise ValueError("intersection outside body list")
         for i, body in enumerate(bodies):
-            overlap = math.fsum(p["volume_mm3"] for p in pieces if p[key] == i)
-            if overlap > body["volume_mm3"] * (1 + 1e-9):
-                raise ValueError("intersection larger than its source solid")
+            contributions = [p["volume_mm3"] for p in pieces if p[key] == i]
+            overlap = math.fsum(contributions)
+            limit = body["volume_mm3"] * (1 + 1e-9)
+            if overlap > limit:
+                exceeded = True
+                if excesses is not None:
+                    excesses.append(dict(side="other" if key == "other_body_index" else "source",
+                                         body_index=i, copy_mm3=body["volume_mm3"], limit_mm3=limit,
+                                         overlap_mm3=overlap, excess_mm3=overlap-body["volume_mm3"],
+                                         piece_count=len(contributions)))
+    if exceeded:
+        raise ValueError("intersection larger than its source solid")
     a, b, shared = (math.fsum(row["volume_mm3"] for row in group) for group in (left, right, pieces))
     return dict(intersection_mm3=shared, added_mm3=max(0., b-shared),
                 removed_mm3=max(0., a-shared), net_mm3=b-a)

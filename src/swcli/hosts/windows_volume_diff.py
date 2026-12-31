@@ -133,6 +133,7 @@ def _source(app, doc, stamp, *, large_parts=False):
 def compare(context, params, *, large_parts=False):
     app = context.app
     checks = []
+    excesses = []
     result = dict(action=OP, ok=False)
     try:
         other = context.documents.resolve(params["other_document_id"], session_id=context.session_id)
@@ -173,9 +174,14 @@ def compare(context, params, *, large_parts=False):
             for j, y in enumerate(b):
                 for mass in _intersections(modeler, x, y, check_piece=check_piece):
                     pieces.append(dict(mass, body_index=i, other_body_index=j))
-        metrics = totals(first, second, pieces)
+        metrics = totals(first, second, pieces, excesses=excesses if large_parts else None)
     except Exception as exc:
         result["error"] = _error(exc)
+        for row in excesses:
+            original = masses if row["side"] == "source" else other_masses
+            result.setdefault("warnings", []).append(dict(
+                code="volume-diff-excess", message="IBody2.GetMassProperties overlap exceeds copy volume",
+                original_mm3=original[row["body_index"]]["volume_mm3"], **row))
     finally:
         for check in reversed(checks):
             try:

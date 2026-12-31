@@ -155,6 +155,46 @@ class VolumeDiffTests(MultibodyFixture):
         self.assertIn("duplicate", result["error"]["message"])
         self.assertNotIn("intersection_mm3", result)
 
+    def test_full_overlap_contradiction_reports_both_sides_without_metrics(self):
+        source, shared = 2280.7212950604826, 2280.806881
+        for body in self.bodies:
+            body.GetMassProperties = solid(volume=source).GetMassProperties
+            body.Copy.return_value = solid(volume=source)
+        self.pieces = [solid(volume=shared)]
+        r = self.run_case(translation_mm=[0., 0., 0.])
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["error"]["message"], "intersection larger than its source solid")
+        self.assertTrue({"bodies", "translated_bodies", "intersections", "intersection_mm3",
+                         "added_mm3", "removed_mm3", "net_mm3"}.isdisjoint(r))
+        self.assertEqual([w["side"] for w in r["warnings"]], ["source", "other"])
+        for w in r["warnings"]:
+            self.assertEqual((w["code"], w["body_index"], w["piece_count"]), ("volume-diff-excess", 0, 1))
+            self.assertAlmostEqual(w["original_mm3"], source)
+            self.assertAlmostEqual(w["copy_mm3"], source)
+            self.assertAlmostEqual(w["overlap_mm3"], shared)
+            self.assertAlmostEqual(w["excess_mm3"], shared - source)
+            self.assertAlmostEqual(w["limit_mm3"], source * (1 + 1e-9))
+
+    def test_only_exceeded_side_reported_across_pieces_and_state_failure(self):
+        self.bodies[0].GetMassProperties = solid(volume=12.).GetMassProperties
+        self.bodies[0].Copy.return_value = solid(volume=12.)
+        self.pieces = [solid(volume=5.), solid(volume=6.)]
+        from swcli.hosts import windows_volume_diff as host
+        with mock.patch.object(host, "confirm_volume_census", side_effect=[ValueError("drift"), None]):
+            r = self.run_case()
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["error"]["message"], "intersection larger than its source solid")
+        excess, state = r["warnings"]
+        self.assertEqual((excess["side"], excess["piece_count"], excess["overlap_mm3"]), ("other", 2, 11.))
+        self.assertEqual(state, dict(code="volume-diff-state", message="drift"))
+
+    def test_roundoff_inside_existing_bound_is_not_a_contradiction(self):
+        self.pieces = [solid(volume=10. * (1 + 5e-10))]
+        r = self.run_case(translation_mm=[0., 0., 0.])
+        self.assertTrue(r["ok"], r)
+        self.assertGreater(r["intersection_mm3"], 10.)
+        self.assertFalse(r.get("warnings"))
+
     def test_empty_and_asymmetric(self):
         self.pieces = []
         self.bodies[1].GetMassProperties = solid(volume=12.).GetMassProperties
