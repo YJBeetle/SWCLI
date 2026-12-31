@@ -9374,6 +9374,7 @@ class _EntityFaceTraceParametersRequired(TypedDict):
 
 
 class EntityFaceTraceParameters(_EntityFaceTraceParametersRequired, total=False):
+    projection_limit_mm: float
     allow_deformation: bool
     require_double_curvature: bool
     bridge_mm: List[float]
@@ -9391,10 +9392,14 @@ class EntityFaceTraceResultSurfaceEvidence(_EntityFaceTraceResultSurfaceEvidence
     native_surface_types: List[Literal[4004, 4005, 4006, 4007, 4008, 4009, 4010]]
 
 
-class EntityFaceTraceResultDeformation(TypedDict):
+class _EntityFaceTraceResultDeformationRequired(TypedDict):
     distances_mm: List[float]
     normal_deltas: List[float]
     relative_curvature_deltas: List[List[float]]
+
+
+class EntityFaceTraceResultDeformation(_EntityFaceTraceResultDeformationRequired, total=False):
+    projected_mm: List[List[float]]
 
 
 class _EntityFaceTraceResultRequired(TypedDict):
