@@ -853,6 +853,20 @@ def build_parser() -> argparse.ArgumentParser:
                                  help="check the first KiB of local same-directory part and assembly files "
                                       "for placeholder hints (implies --assembly-references)")
     diagnose_parser.add_argument("--json", action="store_true", dest="as_json")
+    for action, help_text in (
+        ("equations", "list equations of the active part or assembly configuration with a lease"),
+        ("set-equation", "replace one global variable equation, rebuild and verify its value without saving"),
+    ):
+        command = document_commands.add_parser(action, help=help_text, description=help_text)
+        add_document_selector(command, require_stamp=True, require_id=True)
+        add_lease_token(command, required=True)
+        if action == "set-equation":
+            command.add_argument("--configuration", required=True)
+            command.add_argument("--name", required=True, help="global variable name without quotes")
+            command.add_argument("--expected", required=True, help="exact original equation including quoted name")
+            command.add_argument("--expression", required=True, help="complete replacement including quoted name")
+            command.add_argument("--expected-value", required=True, type=float, help="target value after rebuild")
+        command.add_argument("--json", action="store_true", dest="as_json")
     for action in ("preview-experiment", "apply-experiment", "preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope", "edit-loft"):
         help_text = ("check loft cut scope with a lease, changes stamp without rebuilding or saving"
                      if action == "verify-loft-scope" else "leased part operation with forced rebuild, no save")
@@ -3641,6 +3655,14 @@ def _typed_operation(
                 args.expected_update_stamp,
                 None,
             )
+        if command in ("equations", "set-equation"):
+            from . import equation_edit
+            from .operation_schemas import validate_operation_request
+            operation = "document." + command
+            params = {k: getattr(args, k) for k in equation_edit.PARAMETERS} if command == "set-equation" else {}
+            validate_operation_request(operation, params, document_id=args.document_id,
+                                       expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
+            return operation, params, args.as_json, args.document_id, args.expected_update_stamp, args.lease_id
         if command in ("preview-experiment", "apply-experiment", "preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope", "edit-loft"):
             if not isinstance(args.plan, dict):
                 raise ValueError("--plan requires a JSON object")
@@ -3756,6 +3778,11 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         return
     state = "ok" if payload["ok"] else "failed"
     print(f"SWCLI {payload['action']}: {state}")
+    if payload["ok"] and payload["action"] in ("document.equations", "document.set-equation"):
+        print("Configuration:", payload["configuration"], "update stamp:", payload["document"]["update_stamp"])
+        for row in payload["equations"]:
+            print(row["index"], row["expression"], "=>", row["value"], "global:", row["global_variable"],
+                  "configuration option:", row["configuration_option"])
     if payload["ok"] and payload["action"] == "sketch.circle-on-face":
         print("Sketch:", payload["sketch_id"], "radius (mm):", payload["radius_mm"],
               "update stamp:", payload["update_stamp"])

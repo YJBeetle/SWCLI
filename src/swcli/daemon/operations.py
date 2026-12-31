@@ -1351,6 +1351,24 @@ def document_save(context: OperationContext, values: Dict[str, Any]) -> Dict[str
     return result
 
 
+def _equation_operation(context, values):
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    if not context.documents.is_active(context.entry):
+        result = dict(ok=False, action=context.operation,
+                      error=dict(type="InactiveDocument", message="equations require the active part or assembly"))
+        if context.operation == "document.set-equation":
+            result.update(attempted=False, may_have_changed=False)
+    else:
+        from ..hosts.windows_equation_edit import execute
+        result = execute(context, values)
+    return _with_document_or_observation_error(result, context)
+
+
+_HANDLERS["document_equations"] = _equation_operation
+_HANDLERS["document_set_equation"] = _equation_operation
+
+
 @_register_handler
 def document_diagnose(
     context: OperationContext, values: Dict[str, Any]

@@ -218,6 +218,7 @@ _EQUATION_ROW = _object(
      "configuration_option": INTEGER},
     ("index", "expression", "value", "global_variable", "configuration_option"),
 )
+_EQUATION_ROWS = {"type": "array", "items": _EQUATION_ROW, "maxItems": 10000}
 _CURVE_FIELDS = {
     "segment_id": _vector(INTEGER, 2), "xyz": _vector(STRING, 3),
     "parameter_range": _vector(NUMBER, 2), "angle_range": BOOL,
@@ -1068,6 +1069,15 @@ _RESULT_FIELDS = {
             "file_verification",
             "artifact",
         ),
+    ),
+    "document.equations": (
+        {"configuration": STRING, "equations": _EQUATION_ROWS},
+        ("document", "session_id", "configuration", "equations"),
+    ),
+    "document.set-equation": (
+        {"configuration": STRING, "equations": _EQUATION_ROWS, "before_equations": _EQUATION_ROWS,
+         "attempted": BOOL, "may_have_changed": BOOL, "rebuilt": BOOL, "needs_rebuild": INTEGER},
+        ("document", "session_id", "configuration", "equations", "before_equations", "rebuilt", "needs_rebuild"),
     ),
     "document.diagnose": (
         {"needs_rebuild": INTEGER, "diagnostics": DIAGNOSTICS, "parametric": _PARAMETRIC,
@@ -2843,6 +2853,12 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name == "document.set-equation":
+        schema["required"].extend(("attempted", "may_have_changed"))
+        schema["then"]["properties"] = {
+            "attempted": {"const": True}, "may_have_changed": {"const": True},
+            "rebuilt": {"const": True}, "needs_rebuild": {"const": 0},
+        }
     if name == "feature.extrude-profile":
         schema["required"].extend(_PROFILE_BASE)
         schema["then"]["properties"] = {
@@ -4535,6 +4551,12 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name in ("document.equations", "document.set-equation"):
+        from . import equation_edit
+        try:
+            equation_edit.validate_result(name, result)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name == "document.diagnose" and "assembly_references" in result:
         try:
             assembly_diagnostics.validate(result)

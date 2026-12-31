@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from itertools import combinations
-from . import assembly_diagnostics, move_face, parametric_edits, segment_edit
+from . import equation_edit, assembly_diagnostics, move_face, parametric_edits, segment_edit
 from dataclasses import dataclass, replace
 from math import isfinite
 from re import fullmatch, search
@@ -687,6 +687,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    equation_edit.READ: _operation(
+        equation_edit.READ, document_id="required", expected_update_stamp="required", lease_id="required",
+        description="List active part or assembly equations in native order with evaluated values. Requires a lease."),
+    equation_edit.SET: _operation(
+        equation_edit.SET, equation_edit.PARAMETERS, required=tuple(equation_edit.PARAMETERS),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Replace one active part or assembly global variable equation, rebuild and verify its value. No save."),
     "document.diagnose": _operation(
         "document.diagnose",
         {"max_features": _integer(minimum=1), "parametric": _boolean(), **assembly_diagnostics.PARAMETERS},
@@ -2086,6 +2093,8 @@ def validate_operation_request(
     if operation not in _DOCUMENT_PREFERENCE_OPERATIONS:
         for name, value in parameters.items():
             _validate_parameter(name, value, properties[name])
+    if operation in equation_edit.OPERATIONS:
+        equation_edit.validate_request(operation, parameters, document_id, expected_update_stamp, lease_id)
     if operation == fillet_radius_contract.OPERATION:
         source = parameters.get("expected_radius_mm", fillet_radius_contract.SOURCE_RADIUS_MM)
         if not fillet_radius_contract.distinct_radii(source, parameters["radius_mm"]):

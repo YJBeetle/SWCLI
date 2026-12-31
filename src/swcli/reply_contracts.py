@@ -18,6 +18,7 @@ from . import (
     drawing_sheet_edits,
     drawing_view,
     edge_page,
+    equation_edit,
     face_trace,
     fillet_edges,
     experiments,
@@ -47,7 +48,7 @@ from . import (
 CONTRACTS = {}
 for _contract in (assembly_mechanism, assembly_motion_contract, assembly_pose, boolean_subtract,
                   circle_count, closest_point_replies, concentric_reference, cut_end, document_metadata_replies,
-                  drawing_dimension, drawing_sheet_edits, drawing_view, edge_page, experiments, face_trace,
+                  drawing_dimension, drawing_sheet_edits, drawing_view, edge_page, equation_edit, experiments, face_trace,
                   feature_lifecycle, fillet_edges, fillet_radius_replies, full_circle, move_face, radial_pattern,
                   guided_loft, linked_diameter, loft_edit, loft_scope_replies, material_profile_replies,
                   parametric_chamfer_replies, profile_extrusion_replies, point_distance, projected_view,

@@ -363,6 +363,7 @@ _RESTORE_FIELDS = {
     "feature.verify-radial-pattern": ("feature_id",),
     "feature.guided-loft": ("session_id", "target_body_index", "target_reference_sha256"),
     "document.edit-loft": ("session_id",),
+    "document.set-equation": ("session_id",),
     "document.set-curve": ("session_id", "restored"),
     "dimension.set": ("value_mm", "point_distance", "rebuilt", "native_status"),
     "document.preview-experiment": ("session_id", "request_sha256", "completed", "cleanup_errors",

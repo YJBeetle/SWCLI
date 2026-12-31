@@ -11,7 +11,7 @@
 | assembly | 1 | 5 | 12 | 0 | 18 |
 | daemon | 1 | 0 | 3 | 0 | 4 |
 | dimension | 0 | 2 | 4 | 0 | 6 |
-| document | 15 | 28 | 29 | 0 | 72 |
+| document | 15 | 29 | 30 | 0 | 74 |
 | drawing | 1 | 17 | 11 | 0 | 29 |
 | entity | 0 | 0 | 14 | 0 | 14 |
 | feature | 0 | 42 | 7 | 0 | 49 |
@@ -19,11 +19,11 @@
 | plane | 0 | 3 | 4 | 0 | 7 |
 | sketch | 0 | 20 | 6 | 0 | 26 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 118 | 91 | 0 | 234 |
+| 合计 | 25 | 119 | 92 | 0 | 236 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 234 项。222 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 236 项。224 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -87,6 +87,7 @@
 | `document.detailing-options` | 只读 | 可可禁 | 枚举支持的出详图字段 | — | — |
 | `document.detailing-part-slot-option-set` | 限定 | 必必必 | 空白第一角 GB A4 背景图，校验八项旧值 | — | — |
 | `document.detailing-part-slot-options` | 只读 | 可可禁 | 读取零件槽选项 | — | — |
+| `document.equations` | 只读 | 必必必 | 持租约读取活动零件或装配当前配置的方程原文、求值、全局变量标志和配置选项 | — | — |
 | `document.diagnose` | 只读 | 可可禁 | 诊断文档状态，可用 `--assembly-references` 查活动装配各实例和指定组件对的加载情况，不检查干涉 | CLI、协议 | [整机与组件对](verification/assembly-reference-diagnostics.md) |
 | `document.diameter-precision` | 只读 | 必可禁 | Windows 33.5.0 零件直径主精度 | — | — |
 | `document.diameter-precision-profile` | 只读 | 必可禁 | 读取直径精度配置及相关字段 | — | — |
@@ -127,6 +128,7 @@
 | `document.apply-variables` | 限定 | 必必必 | 凭一次性预览 ID 重放同一变量计划并核对体积，不保存 | — | [四孔板、重复凭据与冲突](verification/variable-preview.md#用一次性凭据应用预览) |
 | `document.preview-variables` | 限定 | 必必必 | 在临时副本上预览变量变更并比较体积，随后丢弃 | — | 隐藏实例中的单配置只读零件 |
 | `document.set-variables` | 限定 | 必必必 | 全配置数值常量，逐项核对原文，强制重建当前配置 | — | 受控双配置件 |
+| `document.set-equation` | 限定 | 必必必 | 已保存、未修改的单配置零件或装配，指定无依赖方程引用的全局变量名，用完整旧方程匹配后替换完整表达式，重建并核对目标求值与其他行，不保存 | — | — |
 | `document.set-curve` | 限定 | 必必必 | 原位改 XYZ、多项式和三角函数，单次改参数域或端点锁定，核对变量与下游引用 | — | [双引导线](verification/equation-curve-130.md) |
 | `document.rebuild` | 通用 | 可可可 | 触发重建，可能改变更新戳及几何 | — | — |
 | `document.render` | 通用 | 可可可 | 输出渲染图像，受宿主图形环境影响 | — | — |
