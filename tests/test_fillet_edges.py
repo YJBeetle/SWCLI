@@ -135,6 +135,30 @@ class EdgeTransaction(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "identity"):
             host._read(self.app, self.doc, self.data, "Zg==", TARGET)
 
+    def test_append_fourth_edge_preserves_three_original_references(self):
+        self.edges[100] = NS(GetBody=self.body, GetTwoAdjacentFaces2=self.edges[97].GetTwoAdjacentFaces2)
+        self.data.Edges = [self.edges[i] for i in b"cba"]
+        self.data.GetEdgeCount = 3
+        source = dict(SOURCE, edges=["YQ==", "Yg==", "Yw=="], tangent_propagation=False)
+        values = dict(mode="edit", feature_id=EDIT["feature_id"], expected=source, radius_mm=0.17321)
+        target = dict(source, edges=["YQ==", "Yg==", "Yw==", "ZA=="], radius_mm=0.17321)
+
+        def put(data, key, value):
+            setattr(data, key, value)
+            data.GetEdgeCount = len(data.Edges)
+
+        self.setter.side_effect = put
+        self.assertEqual(host._edit(self.app, self.doc, self.feature, values, ["ZA=="], self.guard,
+                                    dict(update_stamp=12), self.result), target)
+        self.assertEqual(self.result["before"], source)
+        self.assertEqual([item.args[1] for item in self.setter.call_args_list], ["Edges", "DefaultRadius"])
+        self.feature.ModifyDefinition.assert_called_once()
+        self.data.Edges.reverse()
+        self.assertEqual(host._read(self.app, self.doc, self.data, "Zg==", target), target)
+        self.data.Edges[0] = self.edges[97]
+        with self.assertRaisesRegex(Exception, "duplicate edge"):
+            host._read(self.app, self.doc, self.data, "Zg==", target)
+
     def test_stale_source_or_unsupported_modes_release_before_set(self):
         for key, value in (("GetEdgeCount", True), ("PropagateToTangentFaces", True), ("Type", 1),
                            ("EnablePartialEdgeParameters", True), ("Edges", [self.edges[98]]*2)):
