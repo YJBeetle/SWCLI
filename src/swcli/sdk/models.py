@@ -2862,6 +2862,13 @@ class DocumentEditLoftParametersExpectedDownstreamPattern(_DocumentEditLoftParam
     after_seed_opening_point_mm: List[float]
 
 
+class DocumentEditLoftParametersExpectedDownstreamThroughCut(TypedDict):
+    feature_name: str
+    feature_index: int
+    diameter_mm: float
+    opening_centers_mm: List[List[float]]
+
+
 class _DocumentEditLoftParametersRequired(TypedDict):
     configuration: str
     feature_name: str
@@ -2878,6 +2885,7 @@ class DocumentEditLoftParameters(_DocumentEditLoftParametersRequired, total=Fals
     replacement: List[str]
     all_configurations: List[str]
     expected_downstream_pattern: DocumentEditLoftParametersExpectedDownstreamPattern
+    expected_downstream_through_cut: DocumentEditLoftParametersExpectedDownstreamThroughCut
 
 
 class _DocumentEditLoftResultLoftEditConfigurationChecksItemRequired(TypedDict):
@@ -2957,6 +2965,17 @@ class DocumentEditLoftResultLoftEditDownstreamPatternChecksItem(TypedDict):
     instances: List[DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItem]
 
 
+class DocumentEditLoftResultLoftEditDownstreamThroughCutChecksItem(TypedDict):
+    feature_name: str
+    feature_index: int
+    diameter_mm: float
+    opening_centers_mm: List[List[float]]
+    phase: Literal['peer-before', 'primary-before', 'peer-after', 'primary-restored']
+    configuration: str
+    wall_area_mm2: float
+    stamp: int
+
+
 class DocumentEditLoftResultLoftEditTargetIdentityItem(TypedDict):
     phase: Literal['rebuilt', 'released']
     direct: List[int]
@@ -2983,6 +3002,7 @@ class DocumentEditLoftResultLoftEdit(_DocumentEditLoftResultLoftEditRequired, to
     after: DocumentEditLoftResultLoftEditBefore
     target_body_index: int
     downstream_pattern_checks: List[DocumentEditLoftResultLoftEditDownstreamPatternChecksItem]
+    downstream_through_cut_checks: List[DocumentEditLoftResultLoftEditDownstreamThroughCutChecksItem]
     solid_count: int
     released: bool
     stamp_after: int
