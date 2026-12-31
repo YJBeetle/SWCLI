@@ -13,6 +13,9 @@ SURFACE_TYPES = "native_surface_types"
 CURVED_TYPES = (4004, 4005, 4006, 4007, 4008, 4009, 4010)
 MIN_CURVATURE = 1e-8
 HIT_MM = 1e-5
+NORMAL_DELTA = 1e-4
+RELATIVE_CURVATURE_DELTA = 1e-3
+REBIND = "sampled-rebind"
 CLEAR_MM = 1e-3
 OP = "entity.face-trace"
 OPERATIONS = (OP,)
@@ -26,6 +29,7 @@ def _array(items, low, high):
 
 PARAMETERS = {
     "witness_mm": _array(_array({"type": "number"}, 3, 3), 2, 2),
+    "allow_deformation": {"type": "boolean"},
     "require_double_curvature": {"type": "boolean"},
     "bridge_mm": _array({"type": "number"}, 3, 3),
     "reference": {"type": "string", "maxLength": MAX_TOKEN_CHARS, "pattern": r"^swface1\.[A-Za-z0-9_-]+$"},
@@ -35,7 +39,7 @@ PARAMETERS = {
 def result_fields():
     fields = dict(
         observation=_OBSERVATION, reference=PARAMETERS["reference"],
-        relation={"type": "string", "enum": ["capture", "split", "merge", "sampled-split", "sampled-merge"]},
+        relation={"type": "string", "enum": ["capture", "split", "merge", "sampled-split", "sampled-merge", REBIND]},
         face_indices=_array(dict(type="integer", minimum=0, maximum=1), 2, 2),
         native_status=_array(dict(type="integer", minimum=0), 0, 2),
         native_matches=_array(dict(type="integer", minimum=-1, maximum=1), 0, 2),
@@ -49,6 +53,12 @@ def result_fields():
     fields["surface_evidence"]["properties"][CURVATURE] = _array(_array({"type": "number"}, 2, 2), 2, 2)
     fields["surface_evidence"]["properties"][SURFACE_TYPES] = _array(
         {"type": "integer", "enum": list(CURVED_TYPES)}, 2, 2)
+    fields["deformation"] = _object(dict(
+        distances_mm=_array(dict(type="number", minimum=0, maximum=HIT_MM), 3, 3),
+        normal_deltas=_array(dict(type="number", minimum=0, maximum=NORMAL_DELTA), 2, 2),
+        relative_curvature_deltas=_array(_array(
+            dict(type="number", minimum=0, maximum=RELATIVE_CURVATURE_DELTA), 2, 2), 2, 2),
+    ))
     return fields, required
 
 
@@ -163,12 +173,36 @@ def validate_request(parameters):
     mode = parameters.get("require_double_curvature", False)
     if type(mode) is not bool or (mode and "bridge_mm" not in parameters):
         raise ValueError("double curvature requires a bridge point")
+    deform = parameters.get("allow_deformation", False)
+    if type(deform) is not bool or deform and (not mode or "reference" not in parameters):
+        raise ValueError("allow_deformation requires a double-curvature capture and bridge")
     _check_points(parameters)
     if "reference" in parameters:
         prior = decode(parameters["reference"])
         _require_mode(parameters, prior)
+        if deform and prior["indices"] != [0, 0]:
+            raise ValueError("deformation requires a single captured face")
         if any(prior.get(k) != parameters.get(k) for k in ("witness_mm", "bridge_mm")):
             raise ValueError("witness points differ from capture")
+
+
+def deformation_errors(previous, current, distances):
+    """Local evidence only. The worker also requires unique native resolution."""
+    _check_surface(current)
+    if (not previous or previous["indices"] != [0, 0] or current["indices"] != [0, 0]
+            or any(previous.get(k) != current[k] for k in ("path", "configuration", "witness_mm", "bridge_mm"))):
+        raise ValueError("deformation requires the same scope and one face")
+    old, new = previous["surface_evidence"], current["surface_evidence"]
+    if CURVATURE not in old or old.get(SURFACE_TYPES) != new.get(SURFACE_TYPES):
+        raise ValueError("deformation requires identical native curved surface types")
+    if (len(distances) != 3 or distances[-1] != new["bridge_distance_mm"]
+            or any(type(d) not in (float, int) or not 0 <= d <= HIT_MM for d in distances)):
+        raise ValueError("deformation distance exceeds limit")
+    normals = [math.dist(a, b) for a, b in zip(old["normals"], new["normals"])]
+    relative = [[abs(a-b)/abs(a) for a, b in zip(x, y)] for x, y in zip(old[CURVATURE], new[CURVATURE])]
+    if max(normals) > NORMAL_DELTA or any(max(pair) > RELATIVE_CURVATURE_DELTA for pair in relative):
+        raise ValueError("deformation normal or principal curvature exceeds limit")
+    return dict(distances_mm=distances, normal_deltas=normals, relative_curvature_deltas=relative)
 
 
 def _sampled_relation(previous, current):
@@ -249,7 +283,18 @@ def validate_result(result):
     obs, doc = result["observation"], result["document"]
     state = obs["before"]
     ns, nm = result["native_status"], result["native_matches"]
-    count = {"capture": 0, "split": 1, "merge": 2, "sampled-split": 1, "sampled-merge": 2}[result["relation"]]
+    rebind = result["relation"] == REBIND
+    if rebind != ("deformation" in result):
+        raise ValueError("inconsistent deformation mode")
+    if rebind:
+        errors = result["deformation"]
+        if (ns != [0] or nm != [0] or data["indices"] != [0, 0]
+                or CURVATURE not in data.get("surface_evidence", {})
+                or errors["distances_mm"][-1] != data["surface_evidence"]["bridge_distance_mm"]
+                or any(not math.isfinite(d) for d in [*errors["distances_mm"], *errors["normal_deltas"],
+                                                     *sum(errors["relative_curvature_deltas"], [])])):
+            raise ValueError("invalid native deformation proof")
+    count = {REBIND: 1, "capture": 0, "split": 1, "merge": 2, "sampled-split": 1, "sampled-merge": 2}[result["relation"]]
     if (result.get("surface_evidence") != data.get("surface_evidence")
             or (count and result["relation"].startswith("sampled-") != ("bridge_mm" in data))
             or not obs["unchanged"] or state != obs["after"] or state["modified"] or state["editing"]
@@ -259,7 +304,7 @@ def validate_result(result):
             or data["indices"] != result["face_indices"] or len(ns) != count or len(nm) != count
             or any(type(n) is not int for n in ns + nm + result["face_indices"])
             or any(m >= len(data["faces"]) or (s and m != -1) for s, m in zip(ns, nm))
-            or (count and len(data["faces"]) + count != 3)):
+            or (count and not rebind and len(data["faces"]) + count != 3)):
         raise ValueError("inconsistent face trace")
 
 
@@ -282,10 +327,15 @@ def validate_reply(name, response, request):
         current = decode(result["reference"])
         _require_mode(params, current)
         prior = decode(params["reference"]) if "reference" in params else None
+        if params.get("allow_deformation"):
+            if (result["relation"] != REBIND or result["deformation"] != deformation_errors(
+                    prior, current, result["deformation"]["distances_mm"])):
+                raise ValueError("deformation evidence differs from capture")
+        elif prove(prior, current)[0] != result["relation"]:
+            raise ValueError("trace relation differs from request")
         if (result.get("session_id") != request["session_id"]
                 or result["document"]["document_id"] != request["document_id"]
                 or current["stamp"] != request["expected_update_stamp"]
                 or current["witness_mm"] != params["witness_mm"]
-                or current.get("bridge_mm") != params.get("bridge_mm")
-                or prove(prior, current)[0] != result["relation"]):
+                or current.get("bridge_mm") != params.get("bridge_mm")):
             raise ValueError("trace reply differs from request")

@@ -1,6 +1,6 @@
 """Read-only, document-bound witness face trace. No native handle leaves the worker."""
 
-from ..face_trace import decode, encode, prove
+from ..face_trace import REBIND, decode, deformation_errors, encode, prove, validate_request
 from ..hosts.windows import _com_value, _error
 from ..hosts.windows_entity_observation import _identical
 from ..hosts.windows_entity_references import capture_verified_reference, resolve_verified_reference
@@ -18,6 +18,9 @@ def _mode(document):
 
 
 def _trace(app, document, values, scope, stamp):
+    deform = values.get("allow_deformation", False)
+    if deform:
+        validate_request(values)
     previous = decode(values["reference"]) if "reference" in values else None
     if previous is not None and any(previous[key] != value for key, value in scope.items()):
         raise ValueError("face trace path, configuration or witnesses differ")
@@ -27,7 +30,10 @@ def _trace(app, document, values, scope, stamp):
     if "bridge_mm" in values:
         body, faces, indices, evidence = observe_surface_samples(
             app, document, scope["witness_mm"], values["bridge_mm"],
-            require_double_curvature=values.get("require_double_curvature", False))
+            require_double_curvature=values.get("require_double_curvature", False),
+            **({"previous_face": _unb64(previous["faces"][0])} if deform else {}))
+        if deform:
+            distances = evidence.pop("distances_mm")
         shape = dict(bridge_mm=values["bridge_mm"], surface_evidence=evidence)
     else:
         body, plane, bounds, faces, indices = observe_rectangles(app, document, scope["witness_mm"])
@@ -42,14 +48,23 @@ def _trace(app, document, values, scope, stamp):
 
     current = dict(scope, stamp=stamp, body=capture(body), faces=[capture(face) for face in faces],
                    indices=list(indices), **shape)
-    relation, old, new = prove(previous, current)
+    if deform:
+        errors = deformation_errors(previous, current, distances)
+        relation = REBIND
+    else:
+        relation, old, new = prove(previous, current)
     links = []
     if previous is not None:
         if "bridge_mm" in shape:
             links = trace_native_faces(app, extension, previous["faces"], current["faces"])
         else:
             links = trace_face_references(app, extension, old, new)
+    if deform:
+        link, = links
+        if link["status"] != 0 or link["match"] != 0:
+            raise ValueError(f"deformation requires unique native face: status={link['status']} match={link['match']}")
     return dict(reference=encode(current), relation=relation, face_indices=list(indices),
+                **({"deformation": errors} if deform else {}),
                 **({"surface_evidence": evidence} if "bridge_mm" in shape else {}),
                 native_status=[link["status"] for link in links],
                 native_matches=[-1 if link["match"] is None else link["match"] for link in links])

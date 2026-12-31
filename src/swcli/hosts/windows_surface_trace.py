@@ -3,6 +3,7 @@ import math
 
 from .windows import _com_value
 from .windows_closest_points import sample_faces
+from .windows_entity_references import _resolve_native
 from .windows_entity_observation import _identical, classify_surface
 from .windows_multibody_references import confirm_census, observe_census
 from .windows_entity_geometry import _numbers
@@ -37,7 +38,7 @@ def _principal(face, sample):
     return kind, pair
 
 
-def observe_surface_samples(app, document, points, bridge, *, require_double_curvature=False):
+def observe_surface_samples(app, document, points, bridge, *, require_double_curvature=False, previous_face=None):
     census = observe_census(app, document, faces_only=True)
     if len(census) != 1:
         raise ValueError("surface witnesses require exactly one solid")
@@ -76,5 +77,20 @@ def observe_surface_samples(app, document, points, bridge, *, require_double_cur
         measured = [_principal(body.faces[index], row) for index, row in zip(indices, samples)]
         evidence[SURFACE_TYPES] = [kind for kind, _ in measured]
         evidence[CURVATURE] = [pair for _, pair in measured]
+    if previous_face is not None:
+        if not same or not require_double_curvature:
+            raise ValueError("deformation witnesses must hit one doubly curved face")
+        prior, status = _resolve_native(_com_value(document, "Extension"), previous_face)
+        matches = []
+        if type(status) is int and status == 0 and prior is not None:
+            for index, candidate in enumerate(body.faces):
+                forward = _identical(app, prior, candidate)
+                if forward != _identical(app, candidate, prior):
+                    raise ValueError("asymmetric native face resolution")
+                if forward:
+                    matches.append(index)
+        if matches != [indices[0]]:
+            raise ValueError(f"deformation requires unique native face: status={status!r} match={matches!r}")
+        evidence["distances_mm"] = [*(sample["distance_mm"] for sample in samples), gap]
     confirm_census(app, census, observe_census(app, document, faces_only=True))
     return body.body, faces, [0, len(faces)-1], evidence
