@@ -2862,11 +2862,23 @@ class DocumentEditLoftParametersExpectedDownstreamPattern(_DocumentEditLoftParam
     after_seed_opening_point_mm: List[float]
 
 
-class DocumentEditLoftParametersExpectedDownstreamThroughCut(TypedDict):
+class DocumentEditLoftParametersExpectedDownstreamThroughCutMouth(TypedDict):
+    feature_name: str
+    feature_index: int
+    kind: Literal['chamfer', 'fillet']
+    opening_index: Literal[0, 1]
+    size_mm: float
+
+
+class _DocumentEditLoftParametersExpectedDownstreamThroughCutRequired(TypedDict):
     feature_name: str
     feature_index: int
     diameter_mm: float
     opening_centers_mm: List[List[float]]
+
+
+class DocumentEditLoftParametersExpectedDownstreamThroughCut(_DocumentEditLoftParametersExpectedDownstreamThroughCutRequired, total=False):
+    mouth: DocumentEditLoftParametersExpectedDownstreamThroughCutMouth
 
 
 class _DocumentEditLoftParametersRequired(TypedDict):
@@ -2965,7 +2977,21 @@ class DocumentEditLoftResultLoftEditDownstreamPatternChecksItem(TypedDict):
     instances: List[DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItem]
 
 
-class DocumentEditLoftResultLoftEditDownstreamThroughCutChecksItem(TypedDict):
+class DocumentEditLoftResultLoftEditDownstreamThroughCutChecksItemMouth(TypedDict):
+    feature_name: str
+    feature_index: int
+    kind: Literal['chamfer', 'fillet']
+    opening_index: Literal[0, 1]
+    size_mm: float
+    raw_type: Literal['ICE', 'Chamfer', 'Fillet']
+    native_type: Literal['Chamfer', 'Fillet']
+    inner_center_mm: List[float]
+    outer_center_mm: List[float]
+    outer_radius_mm: float
+    area_mm2: float
+
+
+class _DocumentEditLoftResultLoftEditDownstreamThroughCutChecksItemRequired(TypedDict):
     feature_name: str
     feature_index: int
     diameter_mm: float
@@ -2976,6 +3002,10 @@ class DocumentEditLoftResultLoftEditDownstreamThroughCutChecksItem(TypedDict):
     native_type: Literal['Cut']
     wall_area_mm2: float
     stamp: int
+
+
+class DocumentEditLoftResultLoftEditDownstreamThroughCutChecksItem(_DocumentEditLoftResultLoftEditDownstreamThroughCutChecksItemRequired, total=False):
+    mouth: DocumentEditLoftResultLoftEditDownstreamThroughCutChecksItemMouth
 
 
 class DocumentEditLoftResultLoftEditTargetIdentityItem(TypedDict):
