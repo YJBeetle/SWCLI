@@ -66,3 +66,47 @@ class SurfaceProof(TestCase):
                        dict(bridge=dict(tied_faces=2)), dict(kind="plane")):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 self.observe(**kwargs)
+
+
+class PrincipalCurvature(TestCase):
+    @staticmethod
+    def measured(raw, sense=False):
+        surface = SimpleNamespace(EvaluateAtPoint=lambda *args: raw)
+        face = SimpleNamespace(GetSurface=lambda: surface, FaceInSurfaceSense=sense)
+        return native._principal(face, dict(point_mm=[0, 0, 0], outward_normal=[0, 0, 1]))
+
+    def test_units_and_normal_orientation(self):
+        values = [0, 0, 1, 1, 0, 0, 0, 1, 0, 2000, -300]
+        self.assertEqual(self.measured(values), [-.3, 2.])
+        values[2] = -1
+        self.assertEqual(self.measured(values, True), [-2., .3])
+        with self.assertRaises(ValueError):
+            self.measured(values)
+
+    def test_reject_invalid_principal_frame_or_developable_patch(self):
+        for i, value in ((9, 0), (10, 1e-6), (3, 0), (5, 1), (6, 1), (7, 2)):
+            values = [0, 0, 1, 1, 0, 0, 0, 1, 0, 2000, -300]
+            values[i] = value
+            with self.subTest(i=i), self.assertRaises(ValueError):
+                self.measured(values)
+
+    def test_reject_mode_and_curvature_changes(self):
+        whole, split = frame(False), frame(True)
+        pairs = [[-.35, 2.], [-.35, 2.]]
+        whole["surface_evidence"][trace.CURVATURE] = pairs
+        params = dict(reference=trace.encode(whole), bridge_mm=whole["bridge_mm"], witness_mm=whole["witness_mm"])
+        with self.assertRaises(ValueError):
+            trace.validate_request(params)
+        trace.validate_request(dict(params, require_double_curvature=True))
+        with self.assertRaises(ValueError):
+            trace.prove(whole, split)
+        split["surface_evidence"][trace.CURVATURE] = pairs
+        self.assertEqual(trace.prove(whole, split)[0], "sampled-split")
+        self.assertEqual(trace.prove(split, whole)[0], "sampled-merge")
+        split["surface_evidence"][trace.CURVATURE] = [[-.35, 2.], [-.35, 2.1]]
+        with self.assertRaisesRegex(ValueError, "curvature changed"):
+            trace.prove(whole, split)
+        for k in ([1, -2], [0, 2], [True, 2], [.1]):
+            split["surface_evidence"][trace.CURVATURE] = [pairs[0], k]
+            with self.assertRaises(ValueError):
+                trace.decode(trace.encode(split))

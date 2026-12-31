@@ -1,14 +1,38 @@
-"""A local sampled correspondence on non-analytic trimmed faces."""
+"""A local sampled correspondence on curved trimmed faces."""
 import math
 
 from .windows import _com_value
 from .windows_closest_points import sample_faces
 from .windows_entity_observation import _identical, classify_surface
 from .windows_multibody_references import confirm_census, observe_census
-from ..face_trace import HIT_MM, CLEAR_MM
+from .windows_entity_geometry import _numbers
+from .native_trace import native_call
+from ..face_trace import HIT_MM, CLEAR_MM, CURVATURE, MIN_CURVATURE
 
 
-def observe_surface_samples(app, document, points, bridge):
+def _principal(face, sample):
+    """Use the trimmed hit, with signs relative to the outward face normal."""
+    surface = _com_value(face, "GetSurface")
+    xyz = [x / 1000 for x in sample["point_mm"]]
+    raw = native_call("surface-trace", "ISurface.EvaluateAtPoint",
+                      lambda: surface.EvaluateAtPoint(*xyz))
+    values = _numbers(raw, 11, "principal curvature")
+    normal, first, second = values[:3], values[3:6], values[6:9]
+    sense = _com_value(face, "FaceInSurfaceSense")
+    sign = -1 if sense else 1
+    if (type(sense) is not bool
+            or math.dist([sign * x for x in normal], sample["outward_normal"]) > 1e-5
+            or any(abs(math.hypot(*v) - 1) > 1e-5 for v in (normal, first, second))
+            or any(abs(sum(a*b for a, b in zip(u, v))) > 1e-5
+                   for u, v in ((normal, first), (normal, second), (first, second)))):
+        raise ValueError("inconsistent principal frame at witness")
+    pair = sorted(sign * k / 1000 for k in values[9:])
+    if min(map(abs, pair)) <= MIN_CURVATURE:
+        raise ValueError("witness requires two nonzero principal curvatures")
+    return pair
+
+
+def observe_surface_samples(app, document, points, bridge, *, require_double_curvature=False):
     census = observe_census(app, document, faces_only=True)
     if len(census) != 1:
         raise ValueError("surface witnesses require exactly one solid")
@@ -41,6 +65,8 @@ def observe_surface_samples(app, document, points, bridge):
             raise ValueError("bridge witness must lie inside the whole face")
     elif gap < CLEAR_MM:
         raise ValueError("bridge witness still touches the solid")
+    evidence = dict(normals=normals, areas_mm2=areas, bridge_distance_mm=gap)
+    if require_double_curvature:
+        evidence[CURVATURE] = [_principal(body.faces[index], row) for index, row in zip(indices, samples)]
     confirm_census(app, census, observe_census(app, document, faces_only=True))
-    return body.body, faces, [0, len(faces)-1], dict(
-        normals=normals, areas_mm2=areas, bridge_distance_mm=gap)
+    return body.body, faces, [0, len(faces)-1], evidence

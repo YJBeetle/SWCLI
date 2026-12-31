@@ -9258,14 +9258,19 @@ class _EntityFaceTraceParametersRequired(TypedDict):
 
 
 class EntityFaceTraceParameters(_EntityFaceTraceParametersRequired, total=False):
+    require_double_curvature: bool
     bridge_mm: List[float]
     reference: str
 
 
-class EntityFaceTraceResultSurfaceEvidence(TypedDict):
+class _EntityFaceTraceResultSurfaceEvidenceRequired(TypedDict):
     normals: List[List[float]]
     areas_mm2: List[float]
     bridge_distance_mm: float
+
+
+class EntityFaceTraceResultSurfaceEvidence(_EntityFaceTraceResultSurfaceEvidenceRequired, total=False):
+    principal_curvatures_per_mm: List[List[float]]
 
 
 class _EntityFaceTraceResultRequired(TypedDict):

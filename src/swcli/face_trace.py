@@ -7,6 +7,8 @@ from .entity_contracts import _OBSERVATION, _object
 from .topology_face_relations import FaceScope, PlanarFace, prove_face_merge, prove_face_rebind
 from .topology_references import MAX_TOKEN_CHARS, _b64, _unb64, document_path
 
+CURVATURE = "principal_curvatures_per_mm"
+MIN_CURVATURE = 1e-8
 HIT_MM = 1e-5
 CLEAR_MM = 1e-3
 OP = "entity.face-trace"
@@ -21,6 +23,7 @@ def _array(items, low, high):
 
 PARAMETERS = {
     "witness_mm": _array(_array({"type": "number"}, 3, 3), 2, 2),
+    "require_double_curvature": {"type": "boolean"},
     "bridge_mm": _array({"type": "number"}, 3, 3),
     "reference": {"type": "string", "maxLength": MAX_TOKEN_CHARS, "pattern": r"^swface1\.[A-Za-z0-9_-]+$"},
 }
@@ -40,6 +43,7 @@ def result_fields():
         areas_mm2=_array({"type": "number"}, 1, 2),
         bridge_distance_mm={"type": "number"},
     ))
+    fields["surface_evidence"]["properties"][CURVATURE] = _array(_array({"type": "number"}, 2, 2), 2, 2)
     return fields, required
 
 
@@ -117,11 +121,18 @@ def _check_points(params):
 def _check_surface(data):
     _check_points(data)
     ev = data["surface_evidence"]
-    if type(ev) is not dict or set(ev) != {"areas_mm2", "normals", "bridge_distance_mm"}:
+    if type(ev) is not dict or set(ev) - {CURVATURE} != {"areas_mm2", "normals", "bridge_distance_mm"}:
         raise ValueError("missing surface evidence")
     areas, normals, gap = ev["areas_mm2"], ev["normals"], ev["bridge_distance_mm"]
     def finite(x):
         return type(x) in (float, int) and math.isfinite(x)
+    if CURVATURE in ev:
+        pairs = ev[CURVATURE]
+        if (type(pairs) is not list or len(pairs) != 2
+                or any(type(pair) is not list or len(pair) != 2
+                       or not all(finite(k) and abs(k) > MIN_CURVATURE for k in pair)
+                       or pair[0] > pair[1] for pair in pairs)):
+            raise ValueError("invalid principal curvatures")
     if (type(areas) is not list or len(areas) != len(data["faces"])
             or any(not finite(a) or a <= 0 for a in areas)
             or type(normals) is not list or len(normals) != 2
@@ -131,10 +142,19 @@ def _check_surface(data):
         raise ValueError("invalid sampled surface trace")
 
 
+def _require_mode(parameters, data):
+    if parameters.get("require_double_curvature", False) != (CURVATURE in data.get("surface_evidence", {})):
+        raise ValueError("curvature mode differs from capture")
+
+
 def validate_request(parameters):
+    mode = parameters.get("require_double_curvature", False)
+    if type(mode) is not bool or (mode and "bridge_mm" not in parameters):
+        raise ValueError("double curvature requires a bridge point")
     _check_points(parameters)
     if "reference" in parameters:
         prior = decode(parameters["reference"])
+        _require_mode(parameters, prior)
         if any(prior.get(k) != parameters.get(k) for k in ("witness_mm", "bridge_mm")):
             raise ValueError("witness points differ from capture")
 
@@ -146,6 +166,12 @@ def _sampled_relation(previous, current):
     if any(previous.get(k) != current[k] for k in ("path", "configuration", "witness_mm", "bridge_mm")):
         raise ValueError("sampled surface scope differs")
     a, b = previous["surface_evidence"], current["surface_evidence"]
+    if a.keys() != b.keys():
+        raise ValueError("curvature mode differs from capture")
+    if CURVATURE in a and any(
+            not math.isclose(k, other, rel_tol=1e-5, abs_tol=1e-9)
+            for x, y in zip(a[CURVATURE], b[CURVATURE]) for k, other in zip(x, y)):
+        raise ValueError("witness principal curvature changed")
     if len(a["areas_mm2"]) == len(b["areas_mm2"]):
         raise ValueError("expected a sampled split or merge")
     if any(math.dist(u, v) > 1e-5 for u, v in zip(a["normals"], b["normals"])):
@@ -236,6 +262,7 @@ def validate_reply(name, response, request):
     if result["ok"]:
         params = request["parameters"]
         current = decode(result["reference"])
+        _require_mode(params, current)
         prior = decode(params["reference"]) if "reference" in params else None
         if (result.get("session_id") != request["session_id"]
                 or result["document"]["document_id"] != request["document_id"]

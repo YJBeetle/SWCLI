@@ -1266,6 +1266,8 @@ def build_parser() -> argparse.ArgumentParser:
                        required=True, help="model coordinates in mm on a 0.001 mm grid, specify twice for two distinct points")
     trace.add_argument("--bridge-mm", type=float, nargs=3, metavar=("X", "Y", "Z"),
                        help="sample curved faces using a third point on the region removed or restored")
+    trace.add_argument("--require-double-curvature", action="store_true",
+                       help="require two nonzero native principal curvatures at each retained witness, with --bridge-mm")
     trace_reference = trace.add_mutually_exclusive_group()
     trace_reference.add_argument("--reference", help="captured face trace reference")
     trace_reference.add_argument("--reference-file", help="client JSON containing a captured reference")
@@ -2743,6 +2745,8 @@ def _typed_operation(
             from .face_trace import OP
             from .operation_schemas import validate_operation_request
             parameters = {"witness_mm": args.witness_mm}
+            if args.require_double_curvature:
+                parameters["require_double_curvature"] = True
             if args.bridge_mm is not None:
                 parameters["bridge_mm"] = args.bridge_mm
             if args.reference is not None or args.reference_file is not None:

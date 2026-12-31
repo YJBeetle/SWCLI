@@ -26,7 +26,8 @@ def _trace(app, document, values, scope, stamp):
                 if previous is not None else None)
     if "bridge_mm" in values:
         body, faces, indices, evidence = observe_surface_samples(
-            app, document, scope["witness_mm"], values["bridge_mm"])
+            app, document, scope["witness_mm"], values["bridge_mm"],
+            require_double_curvature=values.get("require_double_curvature", False))
         shape = dict(bridge_mm=values["bridge_mm"], surface_evidence=evidence)
     else:
         body, plane, bounds, faces, indices = observe_rectangles(app, document, scope["witness_mm"])
