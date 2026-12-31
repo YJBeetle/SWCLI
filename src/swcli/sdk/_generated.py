@@ -1045,6 +1045,23 @@ class DocumentOperations:
         return cast("Response[models.DocumentSaveAsResult]", self._client._execute('document.save-as', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def equations(self, *, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentEquationsResult]:
+        """document.equations; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.DocumentEquationsResult]", self._client._execute('document.equations', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def set_equation(self, *, configuration: str, name: str, expected: str, expression: str, expected_value: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentSetEquationResult]:
+        """document.set-equation; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['name'] = name
+        parameters['expected'] = expected
+        parameters['expression'] = expression
+        parameters['expected_value'] = expected_value
+        return cast("Response[models.DocumentSetEquationResult]", self._client._execute('document.set-equation', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def diagnose(self, *, max_features: Union[int, Unset] = UNSET, parametric: Union[bool, Unset] = UNSET, assembly_references: Union[bool, Unset] = UNSET, reference_pair: Union[List[str], Unset] = UNSET, check_reference_files: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentDiagnoseResult]:
         """document.diagnose; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

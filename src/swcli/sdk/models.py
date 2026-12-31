@@ -2544,20 +2544,65 @@ class DocumentSaveAsResult(_DocumentSaveAsResultRequired, total=False):
     artifact: DocumentSaveAsResultArtifact
 
 
+class DocumentEquationsParameters(TypedDict):
+    pass
+
+
+class DocumentEquationsResultEquationsItem(TypedDict):
+    index: int
+    expression: str
+    value: float
+    global_variable: bool
+    configuration_option: int
+
+
+class _DocumentEquationsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.equations']
+
+
+class DocumentEquationsResult(_DocumentEquationsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    configuration: str
+    equations: List[DocumentEquationsResultEquationsItem]
+
+
+class DocumentSetEquationParameters(TypedDict):
+    configuration: str
+    name: str
+    expected: str
+    expression: str
+    expected_value: float
+
+
+class _DocumentSetEquationResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.set-equation']
+    attempted: bool
+    may_have_changed: bool
+
+
+class DocumentSetEquationResult(_DocumentSetEquationResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    configuration: str
+    equations: List[DocumentEquationsResultEquationsItem]
+    before_equations: List[DocumentEquationsResultEquationsItem]
+    rebuilt: bool
+    needs_rebuild: int
+
+
 class DocumentDiagnoseParameters(TypedDict, total=False):
     max_features: int
     parametric: bool
     assembly_references: bool
     reference_pair: List[str]
     check_reference_files: bool
-
-
-class DocumentDiagnoseResultParametricEquationsItem(TypedDict):
-    index: int
-    expression: str
-    value: float
-    global_variable: bool
-    configuration_option: int
 
 
 class _DocumentDiagnoseResultParametricFeaturesItemEquationCurvesItemRequired(TypedDict):
@@ -2590,7 +2635,7 @@ class DocumentDiagnoseResultParametricFeaturesItem(_DocumentDiagnoseResultParame
 class DocumentDiagnoseResultParametric(TypedDict):
     configuration: str
     update_stamp: int
-    equations: List[DocumentDiagnoseResultParametricEquationsItem]
+    equations: List[DocumentEquationsResultEquationsItem]
     features: List[DocumentDiagnoseResultParametricFeaturesItem]
     first_rolled_back_index: Union[int, None]
     scope: Literal['truncated', 'rolled_back', 'tree_end']
@@ -8331,8 +8376,7 @@ class FeatureSimpleHoleResult(_FeatureSimpleHoleResultRequired, total=False):
     selection_verified: bool
 
 
-class FeatureSimpleHoleVerifyScopeParameters(TypedDict):
-    pass
+FeatureSimpleHoleVerifyScopeParameters = DocumentEquationsParameters
 
 
 class _FeatureSimpleHoleVerifyScopeResultRequired(TypedDict):
@@ -8738,7 +8782,7 @@ class AssemblyMatesListResult(_AssemblyMatesListResultRequired, total=False):
     concentric_reference: AssemblyMatesListParametersConcentricReference
 
 
-AssemblyMatesTargetsParameters = FeatureSimpleHoleVerifyScopeParameters
+AssemblyMatesTargetsParameters = DocumentEquationsParameters
 
 
 class AssemblyMatesTargetsResultCensusAssembly(TypedDict):
@@ -8951,7 +8995,7 @@ class AssemblyMatesConfigurationsResult(_AssemblyMatesConfigurationsResultRequir
     configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
 
 
-AssemblyMatesSuppressionTargetsParameters = FeatureSimpleHoleVerifyScopeParameters
+AssemblyMatesSuppressionTargetsParameters = DocumentEquationsParameters
 
 
 class _AssemblyMatesSuppressionTargetsResultRequired(TypedDict):
