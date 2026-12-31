@@ -5,6 +5,7 @@ from types import SimpleNamespace as Obj
 from unittest.mock import Mock, patch
 
 from swcli.cli import _typed_operation, build_parser
+from swcli.hosts.windows_circular_patterns import _settings
 from swcli.hosts.windows_open_modes import open_modes_host_scope
 from swcli.loft_edit import OP
 from swcli.mcp import DaemonBridge
@@ -46,11 +47,146 @@ class Configurations(test_loft_edit.LoftEditFixture):
     def report(self, **kwargs):
         result = super().report()
         result["parametric"]["configuration"] = self.doc.ConfigurationManager.ActiveConfiguration.Name
+        if hasattr(self, "pattern"):
+            features = result["parametric"]["features"]
+            features.append(dict(name=self.pattern.Name, kind="CirPattern", index=len(features),
+                                 rolled_back=False, suppressed=False))
         return result
 
     def edit_owned(self):
         with open_modes_host_scope(True):
             return self.run_edit()
+
+    def prepare_pattern(self):
+        self.plan["expected_downstream_pattern"] = dict(
+            feature_name="Pattern", feature_index=7, total_instances=4,
+            seed_wall_points_mm=[[1.5, 15, 0]], seed_opening_point_mm=[2.2, 15, 0],
+            wall_tolerance_mm=.01, minimum_opening_clearance_mm=.3,
+        )
+        faces = self.scope_body.faces
+        axis = faces[0]
+        axis._oleobj_ = object()
+        self.cut._oleobj_ = object()
+        axis.GetSurface = Obj(IsCylinder=True, CylinderParams=[0, .01, 0, 0, 1, 0, .005])
+        axis.GetClosestPointOn = lambda *point: (.005, .015, 0., 0., 0.)
+        # Use a single seed wall and three repeated walls. Nearest-point
+        # coordinates belong to individual native face doubles.
+        directions = [(1, 0), (0, -1), (-1, 0), (0, 1)]
+        for i, (x, z) in enumerate(directions):
+            face = faces[1] if i == 0 else self.native_object(f"pattern-wall-{i}", GetBody=lambda: self.scope_body)
+            if i:
+                faces.append(face)
+            face._oleobj_ = object()
+            face.GetSurface = Obj(IsCylinder=False)
+            face.GetClosestPointOn = lambda *point, x=x, z=z: (.0015*x, .015, .0015*z, 0., 0.)
+            if i == 0:
+                self.cut.GetFaces = [face]
+        self.pattern_data = Obj(**dict(_settings(False, 360, 4), EqualSpacing=True, GeometryPattern=True),
+                                Axis=axis, PatternFeatureArray=[self.cut], GetPatternFeatureCount=1,
+                                GetPatternFaceCount=0, GetPatternBodyCount=0, GetSkippedItemCount=0,
+                                AccessSelections=Mock(side_effect=self.access),
+                                ReleaseSelectionAccess=Mock(spec=lambda: None, side_effect=self.release))
+        self.pattern = self.native_object("Pattern", Name="Pattern", GetTypeName2="CirPattern",
+                                          IsFrozen=False, GetDefinition=self.pattern_data)
+        by_name = self.doc.FeatureByName
+        self.doc.FeatureByName = lambda name: self.pattern if name == self.pattern.Name else by_name(name)
+        self.start_patch("windows_loft_downstream._null_dispatch", return_value=None)
+
+    def test_downstream_pattern_plan_and_clients(self):
+        self.prepare_pattern()
+        result = self.edit_owned()
+        self.assertTrue(result["ok"], result.get("error"))
+        self.cut.ModifyDefinition.assert_called_once()
+        self.assertEqual(self.doc.ForceRebuild3.call_count, 2)
+        self.assertEqual(self.pattern_data.ReleaseSelectionAccess.call_count, 4)
+        proof = result["loft_edit"]["downstream_pattern_checks"]
+        self.assertEqual([(p["phase"], p["configuration"]) for p in proof], [
+            ("peer-before", "Peer"), ("primary-before", "Default"),
+            ("peer-after", "Peer"), ("primary-restored", "Default"),
+        ])
+        self.assertEqual([len(row["instances"]) for row in proof], [4]*4)
+        self.assertEqual(proof[-1]["stamp_after"], result["document"]["update_stamp"])
+
+        command = ["document", "edit-loft", "--document", self.ctx["document_id"], "--if-update-stamp", "12",
+                   "--lease", self.ctx["lease_id"], "--plan", json.dumps(self.plan)]
+        self.assertEqual(_typed_operation(build_parser().parse_args(command)),
+                         (OP, self.plan, False, *self.ctx.values()))
+        reply = dict(api_version="swcli/v1", success=True, request_id="id", duration_ms=1, result=result)
+        with patch("swcli.sdk.client.call_daemon", return_value=reply):
+            Client(session_id="writer").execute(OP, self.plan, **self.ctx, request_id="id").require_result()
+        with patch("swcli.mcp.call_daemon", return_value=reply):
+            request = dict(operation=OP, parameters=self.plan, request_id="id", **self.ctx)
+            self.assertTrue(DaemonBridge(session_id="writer").call("execute", request)["success"])
+        # A geometrically consistent witness with a false requested position
+        # is rejected even if the receipt still claims success.
+        bad = deepcopy(reply)
+        wall = bad["result"]["loft_edit"]["downstream_pattern_checks"][0]["instances"][0]["walls"][0]
+        wall["expected_mm"][1] += 1
+        wall["nearest_mm"][1] += 1
+        with patch("swcli.sdk.client.call_daemon", return_value=bad), self.assertRaises(ProtocolError):
+            Client(session_id="writer").execute(OP, self.plan, **self.ctx, request_id="id")
+        bad = deepcopy(result)
+        bad["loft_edit"]["downstream_pattern_checks"].pop()
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, bad)
+
+    def test_downstream_after_profile_replacement(self):
+        self.prepare_pattern()
+        self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
+        result = self.edit_owned()
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual(result["loft_edit"]["after"]["profiles"], ["P3", "P5"])
+        self.assertEqual(len(result["loft_edit"]["downstream_pattern_checks"]), 4)
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_downstream_wrong_seed_stops_before_commit(self):
+        self.prepare_pattern()
+        self.pattern_data.PatternFeatureArray = [self.guides[0]]
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("wrong downstream pattern seed", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.pattern_data.ReleaseSelectionAccess.assert_called_once()
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_missing_rebuilt_peer_instance(self):
+        self.prepare_pattern()
+        wall = self.scope_body.faces[-1]
+
+        def rebuild(top):
+            if self.doc.ConfigurationManager.ActiveConfiguration.Name == "Peer":
+                wall.GetClosestPointOn = lambda *point: (.003, .015, .003, 0., 0.)
+            return True
+
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("instance wall", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.assertEqual(self.pattern_data.ReleaseSelectionAccess.call_count, 3)
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_downstream_release_failure_preserves_uncertainty(self):
+        self.prepare_pattern()
+        self.pattern_data.ReleaseSelectionAccess.side_effect = RuntimeError("release failed")
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["loft_edit"]["configuration_restored"])
+        self.assertEqual(self.doc.ShowConfiguration2.call_count, 1)
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_downstream_contract_requires_distinct_points_and_patterns(self):
+        self.prepare_pattern()
+        downstream = self.plan["expected_downstream_pattern"]
+        for patch_values in (dict(seed_opening_point_mm=downstream["seed_wall_points_mm"][0]),
+                             dict(feature_name="Cut"), dict(feature_index=6), dict(total_instances=1)):
+            with self.subTest(patch_values=patch_values), self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.plan, expected_downstream_pattern=dict(
+                    downstream, **patch_values)), **self.ctx)
+        del self.plan["all_configurations"]
+        with self.assertRaises(ValueError):
+            validate_operation_request(OP, self.plan, **self.ctx)
 
     def test_peer_rebuilt_handles_require_original_reference(self):
         def rebuild(top):

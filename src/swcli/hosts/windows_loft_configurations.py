@@ -1,12 +1,13 @@
 """One shared guide edit, with separate native bindings for each configuration."""
 import math
 
-from .. import loft_edit
+from .. import loft_downstream, loft_edit
 from ..topology_references import document_path
 from . import windows_loft_edit as loft
 from .windows import _com_value as read
 from .windows_entity_references import capture_verified_reference, resolve_verified_reference
 from .windows_feature_depth import _running_command
+from .windows_loft_downstream import observe as observe_downstream
 from .windows_loft_scope import require, same
 from .windows_loft_selection import _private
 from .windows_multibody_references import capture_census
@@ -92,6 +93,10 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
     start = prior["parametric"]["update_stamp"]
     active = primary
     trusted = start
+    downstream = plan.get("expected_downstream_pattern")
+    downstream_refs = {}
+    if downstream is not None:
+        proof["downstream_pattern_checks"] = []
 
     def bound(stamp, idle=True):
         nonlocal trusted
@@ -133,6 +138,26 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
         bound(state(doc)[1] if expected is None else expected)
         proof["configuration_restored"] = active == primary
 
+    def pattern(phase, observed, baseline, edited, bodies):
+        if downstream is None:
+            return observed
+        frame = observed["parametric"]
+        cut, _ = loft._resolve(app, doc, frame, plan["feature_name"], "BlendCut")
+        after = None
+
+        def refresh():
+            nonlocal after
+            after = inspect()
+            end = checked(after, edited)
+            _, current = _rebind(app, doc, end, plan, baseline, edited)
+            live, _ = loft._resolve(app, doc, end, plan["feature_name"], "BlendCut")
+            return end, current[0], live
+
+        downstream_refs[active] = observe_downstream(
+            app, doc, frame, cut, bodies[0], downstream, phase, refresh, bound, result, downstream_refs.get(active),
+        )
+        return after
+
     def verify(phase, baseline=None):
         nonlocal trusted
         row = dict(phase=phase, configuration=active, rebuilt=False)
@@ -153,6 +178,7 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
         if edited:
             check["profiles"], check["guides"], _ = loft_edit.desired(plan)
         del check["replacement"], check["all_configurations"]
+        check.pop("expected_downstream_pattern", None)
         separate = dict(loft_edit={}, completed=[], cleanup_errors=[])
         try:
             loft._active(app, doc, observed, check, bound, inspect, separate, binding_pair=pair)
@@ -167,13 +193,14 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
             result["cleanup_errors"].extend(separate["cleanup_errors"])
             row["released"] = separate["loft_edit"].get("released", False)
         end = checked(separate, edited)
-        _rebind(app, doc, end, plan, baseline, edited)
-        bound(end["update_stamp"])
+        _, bodies = _rebind(app, doc, end, plan, baseline, edited)
+        after = pattern(phase, separate, baseline, edited, bodies)
+        end = checked(after, edited)
         actual = separate["loft_edit"]["after"]
         row.update(guides=actual["guides"], profiles=actual["profiles"], target_verified=actual["target_verified"],
                    stamp_after=end["update_stamp"])
         if phase == "primary-restored":
-            result.update({key: separate[key] for key in ("parametric", "diagnostics", "needs_rebuild")})
+            result.update({key: after[key] for key in ("parametric", "diagnostics", "needs_rebuild")})
             proof["stamp_after"] = end["update_stamp"]
         return baseline
 
@@ -185,6 +212,9 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
         switch(primary, proof["configuration_checks"][-1]["stamp_after"], expected=start)
         current = inspect()
         pair = _rebind(app, doc, checked(current, False), plan, original, False)
+        current = pattern("primary-before", current, original, False, pair[1])
+        if downstream is not None:
+            pair = _rebind(app, doc, checked(current, False), plan, original, False)
         loft._active(app, doc, current, plan, bound, inspect, result, binding_pair=pair)
         result["ok"] = False  # a local commit cannot prove propagation
         _rebind(app, doc, checked(result, True), plan, original, True)
@@ -192,6 +222,10 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
         verify("peer-after", second)
         switch(primary, proof["configuration_checks"][-1]["stamp_after"], expected=proof["stamp_after"])
         verify("primary-restored", original)
+        if downstream is not None:
+            rows = proof["downstream_pattern_checks"]
+            loft_downstream.check_rows(rows, primary, peer, start, proof["before"], proof["configuration_checks"])
+            loft_downstream.check_reply(downstream, rows, result["parametric"])
         result["ok"] = True
     finally:
         if active == peer:
