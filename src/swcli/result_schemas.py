@@ -1432,11 +1432,11 @@ _FEATURE_DEFINITION_FIELDS = {
     "reverse_draft": BOOL,
 }
 _FEATURE_LIST_DESCRIPTOR = deepcopy(_FEATURE_DESCRIPTOR)
-_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer", "Fillet", "CirPattern", "RefAxis", "SketchHole"))
-_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer", "fillet", "circular-pattern", "reference-axis", "simple-hole"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer", "Fillet", "CirPattern", "RefAxis", "SketchHole", "BlendCut"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer", "fillet", "circular-pattern", "reference-axis", "simple-hole", "loft-cut"))
 _RESULT_FIELDS["feature.list"] = (
     {
-        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers", "part-fillets", "part-circular-patterns", "part-reference-axes", "part-simple-holes"]},
+        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers", "part-fillets", "part-circular-patterns", "part-reference-axes", "part-simple-holes", "part-loft-cuts"]},
         "features": {"type": "array", "items": _FEATURE_LIST_DESCRIPTOR},
         "count": {"type": "integer", "minimum": 0},
         "observation": _FEATURE_OBSERVATION,
@@ -4202,6 +4202,7 @@ def _validate_feature_state(name: str, result: Dict[str, Any]) -> None:
         family = {"Revolution": ("part-revolves", "revolve"), "Chamfer": ("part-chamfers", "chamfer"), "Fillet": ("part-fillets", "fillet"),
                   "RefAxis": ("part-reference-axes", "reference-axis"),
                   "SketchHole": ("part-simple-holes", "simple-hole"),
+                  "BlendCut": ("part-loft-cuts", "loft-cut"),
                   "CirPattern": ("part-circular-patterns", "circular-pattern")}.get(native)
         scope, kind = family or ("part-extrusions", "cut-extrude" if is_cut else "boss-extrude")
         if name == "feature.list" and result["scope"] != scope:

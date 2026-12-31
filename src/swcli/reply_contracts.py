@@ -61,6 +61,11 @@ for _contract in (assembly_mechanism, assembly_motion_contract, assembly_pose, b
 
 def for_reply(operation: str, parameters: Mapping[str, object], response: object) -> Optional[ModuleType]:
     """Apply the extra diagnostics contract only to requests or results using it."""
+    if operation == "feature.list":
+        payload = response.get("result") if isinstance(response, dict) else None
+        if parameters.get("loft_cuts") or (isinstance(payload, dict) and payload.get("scope") == "part-loft-cuts"):
+            from . import loft_cut_listing
+            return loft_cut_listing
     if operation in ("document.open", "document.diagnose"):
         from . import document_diagnostic_replies
         key, field = document_diagnostic_replies.OPTIONS[operation]

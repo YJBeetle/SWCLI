@@ -796,10 +796,10 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     "feature.list": _operation(
         "feature.list",
         {"max_features": _integer(minimum=1), "revolves": _boolean(), "chamfers": _boolean(), "fillets": _boolean(),
-         "circular_patterns": _boolean(), "reference_axes": _boolean(), "simple_holes": _boolean()},
+         "circular_patterns": _boolean(), "reference_axes": _boolean(), "simple_holes": _boolean(), "loft_cuts": _boolean()},
         parameter_conditions=[{"not": {"required": [a, b],
                                       "properties": {a: {"const": True}, b: {"const": True}}}}
-                              for a, b in combinations(("revolves", "chamfers", "fillets", "circular_patterns", "reference_axes", "simple_holes"), 2)],
+                              for a, b in combinations(("revolves", "chamfers", "fillets", "circular_patterns", "reference_axes", "simple_holes", "loft_cuts"), 2)],
         **_DOCUMENT_READ_CONTEXT,
     ),
     "entity.list": _operation(
@@ -2219,7 +2219,7 @@ def validate_operation_request(
             raise ValueError("sweep cut requires an exact lease_id")
         if parameters["sketch_id"] == parameters["path_sketch_id"]:
             raise ValueError("sweep cut requires distinct profile and path sketches")
-    if operation == "feature.list" and sum(bool(parameters.get(k)) for k in ("revolves", "chamfers", "fillets", "circular_patterns", "reference_axes", "simple_holes")) > 1:
+    if operation == "feature.list" and sum(bool(parameters.get(k)) for k in ("revolves", "chamfers", "fillets", "circular_patterns", "reference_axes", "simple_holes", "loft_cuts")) > 1:
         raise ValueError("feature.list requires one feature family")
     if operation == "feature.set-revolve-angle":
         from .revolve_geometry import OFFSET_REVOLVE_EDIT_ANGLE

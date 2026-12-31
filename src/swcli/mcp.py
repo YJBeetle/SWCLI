@@ -163,7 +163,9 @@ class DaemonBridge:
                     if operation == "daemon.shutdown":
                         raise ValueError("use daemon_stop for explicit global shutdown")
                 from .cli import translate_parameter_paths
-                if operation in reference_planes.OPERATIONS or operation in ("sketch.loops", "feature.extrude-profile", "entity.face-trace"):
+                if (operation in reference_planes.OPERATIONS
+                        or operation in ("sketch.loops", "feature.extrude-profile", "entity.face-trace")
+                        or (operation == "feature.list" and "loft_cuts" in parameters)):
                     from .operation_schemas import validate_operation_request
                     validate_operation_request(operation, parameters, **{
                         key: arguments.get(key) for key in ("document_id", "expected_update_stamp", "lease_id")})

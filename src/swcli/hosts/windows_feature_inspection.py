@@ -173,7 +173,7 @@ def _descriptor(feature: Any, displayed: str, underlying: str) -> Dict[str, Any]
         "native_type": underlying,
         "kind": {"Revolution": "revolve", "Chamfer": "chamfer", "Fillet": "fillet",
                  "CirPattern": "circular-pattern", "RefAxis": "reference-axis",
-                 "SketchHole": "simple-hole", **_KINDS}[underlying],
+                 "SketchHole": "simple-hole", "BlendCut": "loft-cut", **_KINDS}[underlying],
     }
 
 
@@ -188,6 +188,7 @@ def list_extrusion_features_windows_with_handles(
     circular_patterns: bool = False,
     reference_axes: bool = False,
     simple_holes: bool = False,
+    loft_cuts: bool = False,
 ) -> Tuple[Dict[str, Any], List[Any]]:
     """Observe a complete bounded list of the selected feature family."""
     if (
@@ -205,16 +206,16 @@ def list_extrusion_features_windows_with_handles(
         }, []
 
     def read():
-        if sum((revolves, chamfers, fillets, circular_patterns, reference_axes, simple_holes)) > 1:
+        if sum((revolves, chamfers, fillets, circular_patterns, reference_axes, simple_holes, loft_cuts)) > 1:
             raise _FeatureError("InvalidArgument", "choose one feature family")
         native_type = next((name for selected, name in (
             (revolves, "Revolution"), (chamfers, "Chamfer"), (fillets, "Fillet"),
             (circular_patterns, "CirPattern"), (reference_axes, "RefAxis"),
-            (simple_holes, "SketchHole")) if selected), None)
+            (simple_holes, "SketchHole"), (loft_cuts, "BlendCut")) if selected), None)
         kinds = (native_type,) if native_type is not None else _KINDS
         scope = {"Revolution": "part-revolves", "Chamfer": "part-chamfers", "Fillet": "part-fillets",
                  "RefAxis": "part-reference-axes", "CirPattern": "part-circular-patterns",
-                 "SketchHole": "part-simple-holes"}.get(native_type, "part-extrusions")
+                 "SketchHole": "part-simple-holes", "BlendCut": "part-loft-cuts"}.get(native_type, "part-extrusions")
         descriptors, handles = [], []
         for feature in _list_features(app, document):
             displayed, underlying = _types(feature)

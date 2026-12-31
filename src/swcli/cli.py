@@ -1364,6 +1364,7 @@ def build_parser() -> argparse.ArgumentParser:
     feature_family = feature_list_parser.add_mutually_exclusive_group()
     feature_family.add_argument("--revolves", action="store_true", help="list native revolve handles")
     feature_family.add_argument("--reference-axes", action="store_true", help="list reference axis handles")
+    feature_family.add_argument("--loft-cuts", action="store_true", help="list exact BlendCut handles only")
     feature_family.add_argument("--simple-holes", action="store_true", help="list exact SketchHole handles only")
     feature_family.add_argument("--circular-patterns", action="store_true", help="list circular pattern handles")
     feature_family.add_argument("--fillets", action="store_true", help="list native fillet handles")
@@ -2897,7 +2898,7 @@ def _typed_operation(
             f"feature.{args.feature_command}",
             (
                 {"max_features": args.max_features,
-                 **{family: True for family in ("revolves", "chamfers", "fillets", "circular_patterns", "reference_axes", "simple_holes") if getattr(args, family)}}
+                 **{family: True for family in ("revolves", "chamfers", "fillets", "circular_patterns", "reference_axes", "simple_holes", "loft_cuts") if getattr(args, family)}}
                 if args.feature_command == "list"
                 else {"feature_id": args.feature_id}
             ),
@@ -3831,9 +3832,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         label = "Pattern ID:" if payload["action"] == "feature.linear-pattern" else "Fillet ID:"
         print(label, payload["feature"]["feature_id"])
         print("References:", json.dumps(payload["references"], separators=(",", ":"), sort_keys=True))
-    if payload["ok"] and payload["action"] == "feature.list" and payload.get("scope") in ("part-fillets", "part-circular-patterns", "part-reference-axes", "part-simple-holes"):
+    if payload["ok"] and payload["action"] == "feature.list" and payload.get("scope") in ("part-fillets", "part-circular-patterns", "part-reference-axes", "part-simple-holes", "part-loft-cuts"):
         labels = {"part-fillets": "Fillets:", "part-circular-patterns": "Circular patterns:",
-                  "part-reference-axes": "Reference axes:", "part-simple-holes": "Simple holes:"}
+                  "part-reference-axes": "Reference axes:", "part-simple-holes": "Simple holes:",
+                  "part-loft-cuts": "Loft cuts:"}
         print(labels[payload["scope"]], len(payload["features"]))
         for feature in payload["features"]:
             print(feature["feature_id"], json.dumps(feature["name"], ensure_ascii=False))
