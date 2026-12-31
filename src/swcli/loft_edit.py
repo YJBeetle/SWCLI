@@ -3,7 +3,7 @@ import hashlib
 import json
 import math
 
-from . import loft_downstream
+from . import loft_downstream, loft_through_cut
 
 OP = "document.edit-loft"
 AUTO_UNVERIFIED = "LoftAutoSelectUnverified"
@@ -16,7 +16,8 @@ MODE = {"type": "string", "enum": list(MODES)}
 SCOPE = {"type": "string", "enum": ["explicit", "empty", "disabled", "automatic"]}
 FIELDS = dict(intent=MODE, profiles=PROFILES, guides=GUIDES, expected_scope=SCOPE,
               replacement=dict(GUIDES), all_configurations=dict(PROFILES, maxItems=2),
-              expected_downstream_pattern=loft_downstream.INPUT)
+              expected_downstream_pattern=loft_downstream.INPUT,
+              expected_downstream_through_cut=loft_through_cut.INPUT)
 
 
 def digest(plan):
@@ -104,6 +105,8 @@ def validate(plan, snapshot):
         raise ValueError("unavailable or ambiguous loft names")
     if "expected_downstream_pattern" in plan:
         loft_downstream.validate(plan, all_names)
+    if loft_through_cut.CUT in plan:
+        loft_through_cut.validate(plan, all_names)
 
 
 def evidence_schema(obj, boolean, integer, number):
@@ -135,6 +138,7 @@ def evidence_schema(obj, boolean, integer, number):
     return obj(dict(required, configuration_checks=checks, configuration_restored=boolean,
                     configuration_stamp_before=integer, selection_history=history, before=observation, after=observation, target_body_index=integer,
                     downstream_pattern_checks=loft_downstream.OUTPUT,
+                    downstream_through_cut_checks=loft_through_cut.OUTPUT,
                     solid_count=integer, released=boolean, stamp_after=integer, cut_face_count=integer,
                     target_identity=_identity_schema(),
                     sole_reference_phases=dict(type="array", minItems=1, maxItems=3,
@@ -200,7 +204,8 @@ def check_result(result):
     if auto and (first["scope"] == "automatic" or last["scope"] != "automatic"):
         raise ValueError("automatic scope transition not verified")
     downstream = evidence.get("downstream_pattern_checks")
-    if downstream is not None and "configuration_checks" not in evidence:
+    through_cut = evidence.get(loft_through_cut.CHECKS)
+    if (downstream is not None or through_cut is not None) and "configuration_checks" not in evidence:
         raise ValueError("downstream proof requires both configurations")
     if any(key.startswith("configuration_") for key in evidence):
         checks = evidence["configuration_checks"]
@@ -230,6 +235,8 @@ def check_result(result):
                 raise ValueError("unverified loft configuration")
         if downstream is not None:
             loft_downstream.check_rows(downstream, active, peer, evidence["configuration_stamp_before"], first, checks)
+        if through_cut is not None:
+            loft_through_cut.check_rows(through_cut, active, peer, first, checks)
     expected = ["AccessSelections"]
     if write:
         expected.extend(["ModifyDefinition", "ForceRebuild3", "AccessSelections"])
@@ -323,6 +330,7 @@ def validate_reply(name, response, request):
             frame["configuration"], evidence["configuration_checks"][0]["configuration"]]:
         raise ValueError("wrong loft configurations")
     loft_downstream.check_reply(plan.get("expected_downstream_pattern"), evidence.get("downstream_pattern_checks"), frame)
+    loft_through_cut.check_reply(plan.get(loft_through_cut.CUT), evidence.get(loft_through_cut.CHECKS), frame)
     cuts = [f for f in frame["features"] if f["name"] == plan["feature_name"]]
     if (doc["type"] != 1 or not doc["active"] or frame["configuration"] != plan["configuration"]
             or frame["scope"] != "tree_end" or len(cuts) != 1 or cuts[0]["kind"] != "BlendCut"

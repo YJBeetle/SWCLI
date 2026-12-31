@@ -1,7 +1,7 @@
 """One shared guide edit, with separate native bindings for each configuration."""
 import math
 
-from .. import loft_downstream, loft_edit
+from .. import loft_downstream, loft_edit, loft_through_cut
 from ..topology_references import document_path
 from . import windows_loft_edit as loft
 from .windows import _com_value as read
@@ -10,6 +10,7 @@ from .windows_feature_depth import _running_command
 from .windows_loft_downstream import observe as observe_downstream
 from .windows_loft_scope import require, same
 from .windows_loft_selection import _private
+from . import windows_loft_through_cut as through_cut_native
 from .windows_multibody_references import capture_census
 from .windows_parametric import state
 
@@ -95,8 +96,12 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
     trusted = start
     downstream = plan.get("expected_downstream_pattern")
     downstream_refs = {}
+    through_cut = plan.get(loft_through_cut.CUT)
+    through_cut_refs = {}
     if downstream is not None:
         proof["downstream_pattern_checks"] = []
+    if through_cut is not None:
+        proof[loft_through_cut.CHECKS] = []
 
     def bound(stamp, idle=True):
         nonlocal trusted
@@ -138,10 +143,30 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
         bound(state(doc)[1] if expected is None else expected)
         proof["configuration_restored"] = active == primary
 
-    def pattern(phase, observed, baseline, edited, bodies):
-        if downstream is None:
-            return observed
+    def check_downstream(phase, observed, baseline, edited, bodies):
         frame = observed["parametric"]
+
+        def cut_wall(current, target, *, verify):
+            if through_cut is None:
+                return None
+            initial = state(doc)
+            bound(current["update_stamp"])
+            feature, wall, refs = through_cut_native.bind(
+                app, doc, current, target, through_cut, through_cut_refs.get(active))
+            through_cut_refs[active] = refs
+            if verify:
+                row = through_cut_native.observe(app, current, feature, wall, target, through_cut, phase)
+            bound(current["update_stamp"])
+            require(state(doc) == initial, "state changed during downstream Cut observation")
+            if verify:
+                proof[loft_through_cut.CHECKS].append(row)
+            return wall
+
+        target = bodies[0]
+        if downstream is None:
+            cut_wall(frame, target, verify=True)
+            return observed
+        excluded_wall = cut_wall(frame, target, verify=False)
         cut, _ = loft._resolve(app, doc, frame, plan["feature_name"], "BlendCut")
         after = None
 
@@ -151,10 +176,11 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
             end = checked(after, edited)
             _, current = _rebind(app, doc, end, plan, baseline, edited)
             live, _ = loft._resolve(app, doc, end, plan["feature_name"], "BlendCut")
-            return end, current[0], live
+            return end, current[0], live, cut_wall(end, current[0], verify=True)
 
         downstream_refs[active] = observe_downstream(
-            app, doc, frame, cut, bodies[0], downstream, phase, refresh, bound, result, downstream_refs.get(active),
+            app, doc, frame, cut, target, downstream, phase, refresh, bound, result, downstream_refs.get(active),
+            excluded_wall=excluded_wall,
         )
         return after
 
@@ -179,6 +205,7 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
             check["profiles"], check["guides"], _ = loft_edit.desired(plan)
         del check["replacement"], check["all_configurations"]
         check.pop("expected_downstream_pattern", None)
+        check.pop(loft_through_cut.CUT, None)
         separate = dict(loft_edit={}, completed=[], cleanup_errors=[])
         try:
             loft._active(app, doc, observed, check, bound, inspect, separate, binding_pair=pair)
@@ -194,7 +221,7 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
             row["released"] = separate["loft_edit"].get("released", False)
         end = checked(separate, edited)
         _, bodies = _rebind(app, doc, end, plan, baseline, edited)
-        after = pattern(phase, separate, baseline, edited, bodies)
+        after = check_downstream(phase, separate, baseline, edited, bodies)
         end = checked(after, edited)
         actual = separate["loft_edit"]["after"]
         row.update(guides=actual["guides"], profiles=actual["profiles"], target_verified=actual["target_verified"],
@@ -212,7 +239,7 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
         switch(primary, proof["configuration_checks"][-1]["stamp_after"], expected=start)
         current = inspect()
         pair = _rebind(app, doc, checked(current, False), plan, original, False)
-        current = pattern("primary-before", current, original, False, pair[1])
+        current = check_downstream("primary-before", current, original, False, pair[1])
         if downstream is not None:
             pair = _rebind(app, doc, checked(current, False), plan, original, False)
         loft._active(app, doc, current, plan, bound, inspect, result, binding_pair=pair)
@@ -226,6 +253,10 @@ def edit_all(app, doc, prior, plan, guard, inspect, result):
             rows = proof["downstream_pattern_checks"]
             loft_downstream.check_rows(rows, primary, peer, start, proof["before"], proof["configuration_checks"])
             loft_downstream.check_reply(downstream, rows, result["parametric"])
+        if through_cut is not None:
+            rows = proof[loft_through_cut.CHECKS]
+            loft_through_cut.check_rows(rows, primary, peer, proof["before"], proof["configuration_checks"])
+            loft_through_cut.check_reply(through_cut, rows, result["parametric"])
         result["ok"] = True
     finally:
         if active == peer:

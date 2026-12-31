@@ -33,7 +33,7 @@ def _nearest(faces, point, *, unique=False):
     return nearest
 
 
-def _census(app, target, cut):
+def _census(app, target, cut, excluded_wall=None):
     count = read(target, "GetFaceCount")
     require(type(count) is int and 1 <= count <= 256, "unexpected downstream face count")
     faces = objects(read(target, "GetFaces"), "downstream faces", count)
@@ -47,6 +47,10 @@ def _census(app, target, cut):
         require(type(cylinder) is bool, "unknown downstream surface kind")
         if cylinder:
             cylinders.append((face, surface))
+    if excluded_wall is not None:
+        matches = [i for i, (face, _) in enumerate(cylinders) if same(app, face, excluded_wall)]
+        require(len(matches) == 1, "downstream Cut wall missing from pattern target cylinders")
+        cylinders.pop(matches[0])
     require(len(cylinders) == 1, "require one cylindrical axis face on the target")
     axis, surface = cylinders[0]
     x, y, z, *vector, radius = _numbers(read(surface, "CylinderParams"), 7, "pattern cylinder")
@@ -115,13 +119,13 @@ def _definition(app, doc, pattern, cut, axis_ref, count, guard, result):
                 raise
 
 
-def observe(app, doc, frame, cut, target, plan, phase, refresh, guard, result, previous):
+def observe(app, doc, frame, cut, target, plan, phase, refresh, guard, result, previous, *, excluded_wall=None):
     initial = state(doc)
     guard(initial[1])
     pattern, row = loft._resolve(app, doc, frame, plan["feature_name"], "CirPattern")
     require(row["index"] == plan["feature_index"] and read(pattern, "IsFrozen") is False,
             "stale or frozen downstream pattern")
-    axis, *_ = _census(app, target, cut)
+    axis, *_ = _census(app, target, cut, excluded_wall)
     extension = read(doc, "Extension")
     refs = previous if previous is not None else tuple(
         capture_verified_reference(app, extension, item) for item in (pattern, axis))
@@ -130,12 +134,12 @@ def observe(app, doc, frame, cut, target, plan, phase, refresh, guard, result, p
     require(state(doc) == initial, "state changed before downstream pattern access")
     _definition(app, doc, pattern, cut, refs[1], plan["total_instances"], guard, result)
     # Reacquire live target and feature bindings after the native rollback.
-    observed, body, cut = refresh()
+    observed, body, cut, excluded_wall = refresh()
     final = (initial[0], observed["update_stamp"], initial[2])
     guard(final[1])
     require(state(doc) == final, "state changed after downstream definition release")
     pattern, row = loft._resolve(app, doc, observed, plan["feature_name"], "CirPattern")
-    axis, origin, direction, radius, faces, seed = _census(app, body, cut)
+    axis, origin, direction, radius, faces, seed = _census(app, body, cut, excluded_wall)
     require(row["index"] == plan["feature_index"] and read(pattern, "IsFrozen") is False
             and all(same(app, resolve_verified_reference(extension, ref), item)
                     for ref, item in zip(refs, (pattern, axis))), "pattern or axis changed after selection release")

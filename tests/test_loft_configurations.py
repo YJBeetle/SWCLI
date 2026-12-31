@@ -2,6 +2,7 @@
 from copy import deepcopy
 from itertools import cycle
 import json
+import math
 import sys
 from types import SimpleNamespace as Obj
 from unittest.mock import Mock, patch
@@ -12,6 +13,7 @@ from swcli.hosts import windows_loft_configurations as configurations
 from swcli.hosts.windows_circular_patterns import _settings
 from swcli.hosts.windows_open_modes import open_modes_host_scope
 from swcli.loft_edit import OP, digest
+from swcli.loft_through_cut import CHECKS, CUT
 from swcli.mcp import DaemonBridge
 from swcli.operation_schemas import validate_operation_request
 from swcli.result_schemas import OperationResultInvalid, validate_operation_result
@@ -55,6 +57,10 @@ class Configurations(test_loft_edit.LoftEditFixture):
         if hasattr(self, "pattern"):
             features = result["parametric"]["features"]
             features.append(dict(name=self.pattern.Name, kind="CirPattern", index=len(features),
+                                 rolled_back=False, suppressed=False))
+        if hasattr(self, "bore"):
+            features = result["parametric"]["features"]
+            features.append(dict(name="Bore", kind="Cut", index=len(features),
                                  rolled_back=False, suppressed=False))
         return result
 
@@ -261,6 +267,140 @@ class Configurations(test_loft_edit.LoftEditFixture):
         self.pattern_data.ReleaseSelectionAccess.assert_called_once()
         self.cut.ModifyDefinition.assert_not_called()
 
+    def prepare_bore(self):
+        feature_index = self.plan.get("expected_downstream_pattern", self.plan)["feature_index"]+1
+        self.plan[CUT] = dict(feature_name="Bore", feature_index=feature_index, diameter_mm=1.2,
+                              opening_centers_mm=[[0, 0, 0], [0, 30, 0]])
+        body = self.scope_body
+        for face in body.faces:
+            if not hasattr(face, "_oleobj_"):
+                face._oleobj_ = object()
+        self.bore_wall = wall = self.native_object(
+            "bore-wall", _oleobj_=object(), GetBody=lambda: body, GetArea=math.pi*1.2*30/1e6,
+            FaceInSurfaceSense=True,
+            GetSurface=Obj(IsPlane=False, IsCylinder=True, CylinderParams=[0, 0, 0, 0, 1, 0, .0006]),
+        )
+        wall.GetClosestPointOn = lambda x, y, z: (.0006*x/math.hypot(x, z), y, .0006*z/math.hypot(x, z), 0., 0.)
+        self.bore_definition = Obj(GetEndCondition=lambda forward: 1, BothDirections=False,
+                                   IsThinFeature=False, GetDraftWhileExtruding=lambda forward: False)
+        self.bore = self.native_object("Bore", Name="Bore", GetTypeName2="Cut", IsFrozen=False,
+                                       GetFaceCount=1, GetFaces=[wall], GetDefinition=self.bore_definition)
+        wall.GetFeature = self.bore
+        wall.GetEdges = []
+        self.bore_caps = []
+        for end, (level, sign) in enumerate(((0., -1), (.03, 1))):
+            cap = self.native_object(
+                f"bore-cap-{end}", _oleobj_=object(), GetBody=lambda: body,
+                GetArea=.00005, FaceInSurfaceSense=False, Normal=[0, sign, 0],
+                GetSurface=Obj(IsPlane=True, IsCylinder=False, PlaneParams=[0, sign, 0, 0, level, 0]),
+                GetClosestPointOn=lambda x, y, z, level=level: (x, level, z, 0., 0.),
+            )
+            endpoint = (.0006, level, 0.)
+            rim = self.native_object(
+                f"bore-rim-{end}", _oleobj_=object(), GetBody=lambda: body, GetTwoAdjacentFaces2=[cap, wall],
+                GetCurve=Obj(IsLine=False, IsCircle=True, CircleParams=[0, level, 0, 0, 1, 0, .0006]),
+                GetCurveParams3=Obj(CurveType=3002, Sense=True, StartPoint=endpoint, EndPoint=endpoint,
+                                    UMinValue=0., UMaxValue=math.tau),
+            )
+            cap.GetLoopCount = 1
+            cap.GetLoops = [Obj(IsOuter=False, GetEdgeCount=1, GetEdges=[rim])]
+            wall.GetEdges.append(rim)
+            self.bore_caps.append(cap)
+        wall.GetEdgeCount = 2
+        body.faces.extend([wall, *self.bore_caps])
+        lookup = self.doc.FeatureByName
+        self.doc.FeatureByName = lambda name: self.bore if name == "Bore" else lookup(name)
+
+    def test_pattern_and_through_cut_survive_two_profile_replacements(self):
+        self.prepare_changed_profile()
+        self.prepare_two_replacements()
+        self.prepare_bore()
+        result = self.edit_owned()
+        self.assertTrue(result["ok"], result.get("error"))
+        evidence = result["loft_edit"]
+        rows = evidence[CHECKS]
+        self.assertEqual([row["phase"] for row in rows], ["peer-before", "primary-before", "peer-after", "primary-restored"])
+        self.assertEqual([row["stamp"] for row in rows], [row["stamp_after"] for row in evidence["downstream_pattern_checks"]])
+        for row in rows:
+            self.assertEqual(row["opening_centers_mm"], [[0, 0, 0], [0, 30, 0]])
+            self.assertAlmostEqual(row["diameter_mm"], 1.2)
+            self.assertAlmostEqual(row["wall_area_mm2"], math.pi*1.2*30)
+        self.cut.ModifyDefinition.assert_called_once()
+
+        command = ["document", "edit-loft", "--document", self.ctx["document_id"], "--if-update-stamp", "12",
+                   "--lease", self.ctx["lease_id"], "--plan", json.dumps(self.plan)]
+        self.assertEqual(_typed_operation(build_parser().parse_args(command)), (OP, self.plan, False, *self.ctx.values()))
+        reply = dict(api_version="swcli/v1", success=True, request_id="id", duration_ms=1, result=result)
+        with patch("swcli.sdk.client.call_daemon", return_value=reply):
+            Client(session_id="writer").execute(OP, self.plan, **self.ctx, request_id="id").require_result()
+        request = dict(operation=OP, parameters=self.plan, request_id="id", **self.ctx)
+        with patch("swcli.mcp.call_daemon", return_value=reply):
+            self.assertTrue(DaemonBridge(session_id="writer").call("execute", request)["success"])
+
+        moved = deepcopy(reply)
+        for row in moved["result"]["loft_edit"][CHECKS]:
+            for point in row["opening_centers_mm"]:
+                point[0] += .2
+        with patch("swcli.sdk.client.call_daemon", return_value=moved), self.assertRaises(ProtocolError):
+            Client(session_id="writer").execute(OP, self.plan, **self.ctx, request_id="id")
+        broken_stamp = deepcopy(result)
+        broken_stamp["loft_edit"][CHECKS][0]["stamp"] += 1
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, broken_stamp)
+
+    def test_downstream_through_cut_without_pattern_accepts_reversed_opening_order(self):
+        self.prepare_bore()
+        self.plan[CUT]["opening_centers_mm"].reverse()
+        result = self.edit_owned()
+        self.assertTrue(result["ok"], result.get("error"))
+        evidence = result["loft_edit"]
+        self.assertNotIn("downstream_pattern_checks", evidence)
+        self.assertEqual([row["opening_centers_mm"] for row in evidence[CHECKS]],
+                         [self.plan[CUT]["opening_centers_mm"]]*4)
+
+    def test_downstream_blind_cut_refused_before_commit(self):
+        self.prepare_pattern()
+        self.prepare_bore()
+        self.bore_definition.GetEndCondition = lambda forward: 0
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("single-direction through-all downstream Cut", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_downstream_through_cut_rim_must_be_an_inner_loop(self):
+        self.prepare_bore()
+        self.bore_caps[1].GetLoops[0].IsOuter = True
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("rim is not a unique inner cap loop", result["error"]["message"])
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_downstream_through_cut_wall_reference_change_after_commit(self):
+        self.prepare_bore()
+
+        def rebuild(top):
+            self.objects[self.bore_wall.reference] = self.bore_caps[0]
+            return True
+
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.assertIn("downstream Cut or wall reference changed", result["error"]["message"])
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_downstream_through_cut_requires_dual_config_and_distinct_feature(self):
+        self.prepare_pattern()
+        self.prepare_bore()
+        cut = self.plan[CUT]
+        single = dict(self.plan)
+        del single["all_configurations"], single["expected_downstream_pattern"]
+        conflict = dict(self.plan, **{CUT: dict(cut, feature_index=self.plan["expected_downstream_pattern"]["feature_index"])})
+        for request in (single, conflict):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, request, **self.ctx)
+
     def test_missing_rebuilt_peer_instance(self):
         self.prepare_pattern()
         wall = self.scope_body.faces[-1]
@@ -402,6 +542,7 @@ class Configurations(test_loft_edit.LoftEditFixture):
         self.prepare_resize("GK", "GHK")
         self.prepare_changed_profile()
         self.prepare_two_replacements()
+        self.prepare_bore()
         self.cut.GetDefinition.side_effect = cycle((self.passive, self.data))
         dirty = False
 
@@ -449,6 +590,7 @@ class Configurations(test_loft_edit.LoftEditFixture):
             self.plan.update(guides=list(old), replacement=list(new))
             result = self.edit_owned()
             self.assertTrue(result["ok"], result.get("error"))
+            self.assertEqual(len(result["loft_edit"][CHECKS]), 4)
             for row in result["loft_edit"]["configuration_checks"][1:]:
                 self.assertEqual(row["profiles"], ["P3", "P6", "P7"])
                 self.assertEqual(row["guides"], list(new))
