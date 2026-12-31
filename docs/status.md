@@ -2,6 +2,17 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 组合阵列公开写入、放样联动与局部形变诊断
+
+开发版，未发布。Windows SOLIDWORKS 2025 SP5 自建零件。CLI 和 MCP 本轮仅做离线合同与转发测试。
+以下列出各阶段实际使用的产品提交和 wheel 摘要前缀。
+
+| 范围 | 提交 | wheel | 实机覆盖 |
+| --- | --- | --- | --- |
+| [非圆组合阵列](verification/radial-pattern.md#非圆组合阵列公开接口) | `7e666b7f` | `5a7d2a5c5760` | 公开 SDK 创建、保存、独立只读重开及几何复测 |
+| [多截面与下游阵列](verification/loft-edit-130.md#双配置多截面与下游四实例阵列) | `159445ee` | `315584d23793` | 公开 SDK 双配置三次编辑，独立私有原生只读重开 |
+| [局部形变](verification/entity-counts.md#局部形变与引用追溯) | `2e7e8caf` | `59877590c5fa` | 公开 SDK 正反核对主曲率变化，旧点离面拒绝，不自动换绑 |
+
 ## 样条面追溯、双配置多截面和非圆切除组合
 
 开发版，未发布。Windows SOLIDWORKS 2025 SP5 分阶段验证，使用自建样件。
