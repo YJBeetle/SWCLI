@@ -1,6 +1,7 @@
 """A scoped full-turn pattern of one through loft and one through extrusion cut."""
 import math
 
+from ..combo_pattern import CUT_MAX_WALLS, CUT_MIN_WALLS, LOFT_WALLS, supported_wall_counts
 from ..cut_end import THROUGH_ALL
 from ..loft_downstream import rotate
 from ..radial_pattern import CREATE, delta, dot, require
@@ -96,7 +97,8 @@ def _cap(app, cap, faces, outer, expected, center, direction, radius):
         edges = _sequence(read(loop, "GetEdges"), "combo cap loop edges")
         number = read(loop, "GetEdgeCount")
         require(type(outer_loop) is bool and type(number) is int and number == len(edges)
-                and number == (1 if outer_loop else 4), "unexpected combo cap loop boundary")
+                and (number == 1 if outer_loop else CUT_MIN_WALLS <= number <= CUT_MAX_WALLS),
+                "unexpected combo cap loop boundary")
         require(all(not radial._pair(app, edge, prior) for edge in edges for prior in cap_edges)
                 and all(not radial._pair(app, edge, prior) for i, edge in enumerate(edges) for prior in edges[:i]),
                 "duplicate cap boundary edge")
@@ -111,7 +113,10 @@ def _cap(app, cap, faces, outer, expected, center, direction, radius):
             perimeter += 1
         else:
             key = frozenset(sides)
-            require(len(key) == 4 and key in expected and key not in appeared, "cap opening does not bind its four walls")
+            require(len(key) == number and key in expected and key not in appeared, "cap opening does not bind its walls")
+            if number != LOFT_WALLS:
+                require(all(read(read(edge, "GetCurve"), "IsLine") is True for edge in edges),
+                        "variable-wall through cut requires a polygonal cap opening")
             appeared.add(key)
     require(perimeter == 1 and appeared == expected, "incomplete combo cap openings")
 
@@ -120,7 +125,7 @@ def _cylinder(app, target, axis, groups, origin, direction, radius):
     faces = target.faces
     outer = radial._unique(app, axis, faces)
     all_walls = set().union(*groups)
-    require(len(all_walls) == 4*len(groups) and outer not in all_walls and len(faces) == len(all_walls)+3,
+    require(len(all_walls) == sum(map(len, groups)) and outer not in all_walls and len(faces) == len(all_walls)+3,
             "combo target is not one cylindrical stock with proven openings")
     axis_row = _geometry(axis)
     cylinder = axis_row["surface_geometry"].get("cylinder")
@@ -161,8 +166,9 @@ def _openings(target, instance, combo, bands, count):
                 "opening witness is outside the cylindrical stock")
     samples = sample_faces([target], points, normals=True)
     rows = []
-    for i, row in enumerate(samples):
-        walls = {item["face_index"] for item in instance["walls"][4*i:4*(i+1)]}
+    groups = instance["walls"][:LOFT_WALLS], instance["walls"][LOFT_WALLS:]
+    for group, row in zip(groups, samples):
+        walls = {item["face_index"] for item in group}
         distance = row["distance_mm"]
         require(row["face_index"] in walls and distance > tolerance
                 and row["normal_projection_mm"] >= distance*(1-1e-5), "opening witness is obstructed or incorrectly bound")
@@ -178,12 +184,15 @@ def _inspect(app, doc, seeds, pattern, axis, values):
     combo, count = values["combo"], values["total_instances"]
     origin, direction, radius = (combo[f"axis_{key}"] for key in ("origin_mm", "direction", "radius_mm"))
     seed_faces = [_feature_faces(app, seed, target) for seed in seeds]
+    counts = [len(group) for group in seed_faces]
+    require(supported_wall_counts(counts) and counts == [len(group) for group in combo["seed_wall_points_mm"]],
+            "native wall count differs from combo witnesses")
     pattern_faces = _feature_faces(app, pattern, target) if pattern is not None else None
     instances, copies = _observations(target, seed_faces, pattern_faces, origin, direction, count,
                                      combo["seed_wall_points_mm"], combo["wall_tolerance_mm"])
     require(pattern_faces is None or copies == pattern_faces, "native pattern has unwitnessed faces")
-    wall_groups = [{row["face_index"] for row in item["walls"][start:start+4]}
-                   for item in instances for start in (0, 4)]
+    wall_groups = [{row["face_index"] for row in group} for item in instances
+                   for group in (item["walls"][:LOFT_WALLS], item["walls"][LOFT_WALLS:])]
     bands = _cylinder(app, target, axis, wall_groups, origin, direction, radius)
     owners = {index: seed for seed, group in zip(seeds, seed_faces) for index in group}
     owners.update({index: pattern for index in copies})

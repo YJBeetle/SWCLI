@@ -23,6 +23,12 @@ BASE = dict(axis_id="outer-cylinder", seed_ids=["f-000001", "f-000002"],
             geometry_pattern=True, total_instances=3, combo=COMBO)
 
 
+def combo_with_wall_count(cut_walls):
+    combo = deepcopy(COMBO)
+    combo["seed_wall_points_mm"][1] = [[[i * 2 + j, 3, 1] for j in range(2)] for i in range(cut_walls)]
+    return combo
+
+
 def args(operation, combo):
     result = ["--request-id", REQUEST_ID, "feature", operation.split(".")[1]]
     if operation == radial_pattern.VERIFY:
@@ -36,27 +42,42 @@ def args(operation, combo):
 class ComboTransport(unittest.TestCase):
     def test_cli_sdk_mcp_forward_both_operations(self):
         for op in radial_pattern.OPERATIONS:
-            params = deepcopy(BASE)
-            if op == radial_pattern.VERIFY:
-                params["feature_id"] = "f-000003"
-            validate_operation_request(op, params, **CONTEXT)
-            for route in ("cli", "mcp", "sdk.client"):
-                with self.subTest(op=op, route=route), patch("swcli." + route + ".call_daemon", side_effect=stale_reply) as wire:
-                    if route == "cli":
-                        with redirect_stdout(io.StringIO()):
-                            self.assertEqual(cli.main(args(op, json.dumps(COMBO))), 1)
-                    elif route == "mcp":
-                        result = DaemonBridge().call("execute", dict(operation=op, parameters=params,
-                                                                    request_id=REQUEST_ID, **CONTEXT))
-                        self.assertEqual(result["error"]["code"], "DocumentUpdateConflict")
-                    else:
-                        method = getattr(Client().feature, op.split(".")[1].replace("-", "_"))
-                        self.assertEqual(method(**params, request_id=REQUEST_ID, **CONTEXT).raw["error"]["code"],
-                                         "DocumentUpdateConflict")
-                    wire.assert_called_once()
-                    self.assertEqual(wire.call_args.args, (op, params))
-                    for key, value in dict(CONTEXT, request_id=REQUEST_ID).items():
-                        self.assertEqual(wire.call_args.kwargs[key], value)
+            for walls in (3, 4):
+                params = dict(BASE, combo=combo_with_wall_count(walls))
+                if op == radial_pattern.VERIFY:
+                    params["feature_id"] = "f-000003"
+                validate_operation_request(op, params, **CONTEXT)
+                for route in ("cli", "mcp", "sdk.client"):
+                    with self.subTest(op=op, route=route, walls=walls), \
+                         patch("swcli." + route + ".call_daemon", side_effect=stale_reply) as wire:
+                        if route == "cli":
+                            with redirect_stdout(io.StringIO()):
+                                self.assertEqual(cli.main(args(op, json.dumps(params["combo"]))), 1)
+                        elif route == "mcp":
+                            result = DaemonBridge().call("execute", dict(operation=op, parameters=params,
+                                                                        request_id=REQUEST_ID, **CONTEXT))
+                            self.assertEqual(result["error"]["code"], "DocumentUpdateConflict")
+                        else:
+                            method = getattr(Client().feature, op.split(".")[1].replace("-", "_"))
+                            self.assertEqual(method(**params, request_id=REQUEST_ID, **CONTEXT).raw["error"]["code"],
+                                             "DocumentUpdateConflict")
+                        wire.assert_called_once()
+                        self.assertEqual(wire.call_args.args, (op, params))
+                        for key, value in dict(CONTEXT, request_id=REQUEST_ID).items():
+                            self.assertEqual(wire.call_args.kwargs[key], value)
+
+    def test_wall_count_and_target_face_budget(self):
+        for walls, count in ((3, 7), (4, 7), (5, 6), (6, 6)):
+            validate_operation_request(radial_pattern.CREATE,
+                                       dict(BASE, combo=combo_with_wall_count(walls), total_instances=count), **CONTEXT)
+        for walls in (5, 6):
+            with self.assertRaisesRegex(ValueError, "64-face"):
+                validate_operation_request(radial_pattern.CREATE,
+                                           dict(BASE, combo=combo_with_wall_count(walls), total_instances=7), **CONTEXT)
+        invalid = combo_with_wall_count(3)
+        invalid["seed_wall_points_mm"][0].pop()
+        with self.assertRaisesRegex(ValueError, "four loft walls"):
+            validate_operation_request(radial_pattern.CREATE, dict(BASE, combo=invalid), **CONTEXT)
 
     def test_cli_rejects_non_strict_json_without_transport(self):
         invalid = ('{"axis_radius_mm": NaN}', '{"axis_radius_mm": Infinity}',

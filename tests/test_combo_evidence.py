@@ -5,33 +5,36 @@ from jsonschema import Draft202012Validator
 
 from swcli import combo_pattern, radial_pattern
 from swcli.loft_downstream import rotate
-from test_combo_transport import BASE, COMBO
+from test_combo_transport import BASE, COMBO, combo_with_wall_count
 
 
-def result(create):
+def result(create, cut_walls=4, count=3):
+    combo = combo_with_wall_count(cut_walls)
+    total = 4 + cut_walls
     instances = []
-    count = BASE["total_instances"]
     for i in range(count):
         def turn(p):
-            return list(rotate(p, COMBO["axis_origin_mm"], COMBO["axis_direction"], i, count))
+            return list(rotate(p, combo["axis_origin_mm"], combo["axis_direction"], i, count))
         walls = []
-        for group in COMBO["seed_wall_points_mm"]:
+        for group in combo["seed_wall_points_mm"]:
             for points in group:
-                index = 8*i + len(walls)
+                index = total*i + len(walls)
                 samples = [dict(input_mm=turn(p), point_mm=turn(p), uv_native=[0, 0],
                                 distance_mm=0, face_index=index, body_index=0, tied_faces=1,
                                 outward_normal=turn([1, 0, 0]), normal_projection_mm=0) for p in points]
                 walls.append(dict(face_index=index, area_mm2=1, samples=samples))
-        openings = [dict(input_mm=turn(p), distance_mm=1) for p in COMBO["opening_points_mm"]]
+        openings = [dict(input_mm=turn(p), distance_mm=1) for p in combo["opening_points_mm"]]
         instances.append(dict(instance=i, walls=walls, openings=openings))
-    proof = dict(**{k: COMBO[k] for k in combo_pattern.AXIS}, instances=instances,
-                 seed_kinds=["BlendCut", "Cut"], target_face_count=27, update_stamp=123,
-                 seed_face_indices=[list(range(4)), list(range(4, 8))],
-                 pattern_face_indices=list(range(8, 24)), copied_face_indices=list(range(8, 24)),
+    copies = list(range(total, total*count))
+    proof = dict(**{k: combo[k] for k in combo_pattern.AXIS}, instances=instances,
+                 seed_kinds=["BlendCut", "Cut"], target_face_count=3+total*count, update_stamp=123,
+                 seed_face_indices=[list(range(4)), list(range(4, total))],
+                 pattern_face_indices=copies.copy(), copied_face_indices=copies.copy(),
                  unwitnessed_pattern_face_indices=[], control_bodies=[],
-                 clearance=dict(method="native-trimmed-face-extrema", checked_pairs=15, minimum_gap_mm=.5),
+                 clearance=dict(method="native-trimmed-face-extrema", checked_pairs=count*(2*count-1), minimum_gap_mm=.5),
                  scope=dict(loft_explicit=True, loft_released=True, cut_through_all=True))
-    return dict(**BASE, verification=proof, ok=True, feature_id="f-000003", rebuilt=create,
+    params = dict(BASE, combo=combo, total_instances=count)
+    return dict(**params, verification=proof, ok=True, feature_id="f-000003", rebuilt=create,
                 document=dict(type=1, modified=create, active=True, update_stamp=123),
                 mutation=dict(attempted=create, creation_returned=create, selection_access_attempted=True,
                               may_have_changed=True), cleanup_errors=[],
@@ -42,9 +45,20 @@ def result(create):
 class Evidence(unittest.TestCase):
     def test_both_modes(self):
         for name in radial_pattern.OPERATIONS:
-            reply = result(name == radial_pattern.CREATE)
-            Draft202012Validator(combo_pattern.PROOF).validate(reply["verification"])
-            radial_pattern.validate_result(name, reply)
+            for walls, n in ((3, 2), (3, 4), (4, 3), (4, 7), (5, 3), (6, 6)):
+                reply = result(name == radial_pattern.CREATE, walls, n)
+                with self.subTest(name=name, walls=walls, n=n):
+                    Draft202012Validator(combo_pattern.PROOF).validate(reply["verification"])
+                    radial_pattern.validate_result(name, reply)
+
+    def test_nonlegacy_wall_proof_rejects_schema_valid_incomplete_arrays(self):
+        for missing in ("seed", "instance"):
+            reply = result(True, 5)
+            proof = reply["verification"]
+            (proof["seed_face_indices"][1] if missing == "seed" else proof["instances"][1]["walls"]).pop()
+            Draft202012Validator(combo_pattern.PROOF).validate(proof)
+            with self.assertRaisesRegex(ValueError, "wall"):
+                radial_pattern.validate_result(radial_pattern.CREATE, reply)
 
     def test_schema_valid_but_inconsistent(self):
         for path, value in (
@@ -87,6 +101,10 @@ class AxisBinding(unittest.TestCase):
 
         groups = [{1, 2, 3, 4}, {5, 6, 7, 8}]
         self.assertIs(resolve(groups), cylinder)
+        triangle = [{1, 2, 3, 4}, {5, 6, 7}]
+        self.assertIs(resolve(triangle, **combo_with_wall_count(3)), cylinder)
+        with self.assertRaisesRegex(ValueError, "requested wall count differs"):
+            resolve(triangle)
         for options in (dict(axis_radius_mm=31), dict(axis_origin_mm=[1, 0, 0]), dict(axis_direction=[0, 0, -1])):
             with self.assertRaisesRegex(ValueError, "one matching"):
                 resolve(groups, **options)

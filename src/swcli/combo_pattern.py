@@ -2,6 +2,7 @@
 import math
 
 from .loft_downstream import rotate
+from .multibody_reference_contracts import MAX_MEMBERS
 
 
 def _array(item, low, high=None):
@@ -14,26 +15,32 @@ def _record(**properties):
 
 NUM = {"type": "number"}
 POS = dict(NUM, exclusiveMinimum=0)
-INDEX = dict(type="integer", minimum=0, maximum=63)
+INDEX = dict(type="integer", minimum=0, maximum=MAX_MEMBERS-1)
 POINT = _array(NUM, 3)
 YES = {"type": "boolean", "const": True}
 AXIS = dict(axis_origin_mm=POINT, axis_direction=POINT, axis_radius_mm=POS)
-INPUT = _record(**AXIS, seed_wall_points_mm=_array(_array(_array(POINT, 2), 4), 2),
+LOFT_WALLS = 4
+CUT_MIN_WALLS, CUT_MAX_WALLS = 3, 6
+MIN_WALLS, MAX_WALLS = LOFT_WALLS+CUT_MIN_WALLS, LOFT_WALLS+CUT_MAX_WALLS
+_MAX_COPY_WALLS = max((min(7, (MAX_MEMBERS-3)//walls)-1)*walls for walls in range(MIN_WALLS, MAX_WALLS+1))
+INPUT = _record(**AXIS, seed_wall_points_mm=_array(_array(_array(POINT, 2), CUT_MIN_WALLS, CUT_MAX_WALLS), 2),
                 opening_points_mm=_array(POINT, 2), wall_tolerance_mm=dict(POS, maximum=.1),
                 expected_after_volume_mm3=POS)
 SAMPLE = _record(input_mm=POINT, point_mm=POINT, uv_native=_array(NUM, 2), distance_mm=NUM,
                  face_index=INDEX, body_index={"type": "integer", "const": 0},
                  tied_faces={"type": "integer", "const": 1}, outward_normal=POINT, normal_projection_mm=NUM)
 WALL = _record(face_index=INDEX, area_mm2=POS, samples=_array(SAMPLE, 2))
-INSTANCE = _record(instance=INDEX, walls=_array(WALL, 8),
+INSTANCE = _record(instance=INDEX, walls=_array(WALL, MIN_WALLS, MAX_WALLS),
                    openings=_array(_record(input_mm=POINT, distance_mm=POS), 2))
 CONTROL = _record(volume_mm3=POS, area_mm2=POS, centroid_mm=POINT, face_count={"type": "integer", "minimum": 1})
 CLEARANCE = _record(method={"type": "string", "const": "native-trimmed-face-extrema"},
                     checked_pairs={"type": "integer", "minimum": 1}, minimum_gap_mm=POS)
 PROOF = _record(**AXIS, seed_kinds=_array({"type": "string", "enum": ["BlendCut", "Cut"]}, 2),
-                unwitnessed_pattern_face_indices=_array(INDEX, 0), target_face_count={"type": "integer", "minimum": 1, "maximum": 64},
-                seed_face_indices=_array(_array(INDEX, 4), 2), pattern_face_indices=_array(INDEX, 8, 48),
-                copied_face_indices=_array(INDEX, 8, 48), update_stamp={"type": "integer", "minimum": 0},
+                unwitnessed_pattern_face_indices=_array(INDEX, 0),
+                target_face_count={"type": "integer", "minimum": 1, "maximum": MAX_MEMBERS},
+                seed_face_indices=_array(_array(INDEX, CUT_MIN_WALLS, CUT_MAX_WALLS), 2),
+                pattern_face_indices=_array(INDEX, MIN_WALLS, _MAX_COPY_WALLS),
+                copied_face_indices=_array(INDEX, MIN_WALLS, _MAX_COPY_WALLS), update_stamp={"type": "integer", "minimum": 0},
                 instances=_array(INSTANCE, 2, 7), control_bodies=_array(CONTROL, 0, 3),
                 scope=_record(loft_explicit=YES, loft_released=YES, cut_through_all=YES), clearance=CLEARANCE)
 
@@ -51,6 +58,10 @@ def _point(p):
     return type(p) is list and len(p) == 3 and all(_number(x) and abs(x) <= 1e6 for x in p)
 
 
+def supported_wall_counts(counts):
+    return len(counts) == 2 and counts[0] == LOFT_WALLS and CUT_MIN_WALLS <= counts[1] <= CUT_MAX_WALLS
+
+
 def check_request(values):
     plan = values["combo"]
     require(values["axis_id"] == "outer-cylinder" and values["geometry_pattern"] is True
@@ -63,7 +74,11 @@ def check_request(values):
         "axis_radius_mm", "expected_after_volume_mm3", "wall_tolerance_mm")) and tol <= .1
         and _point(plan["axis_origin_mm"]) and _point(plan["axis_direction"])
         and abs(math.hypot(*plan["axis_direction"])-1) <= 1e-9, "invalid combo axis, volume or tolerance")
-    walls = [wall for group in plan["seed_wall_points_mm"] for wall in group]
+    groups = plan["seed_wall_points_mm"]
+    counts = [len(group) for group in groups]
+    require(supported_wall_counts(counts), "expected four loft walls and three to six through-cut walls")
+    require(3 + sum(counts)*values["total_instances"] <= MAX_MEMBERS, "combo target exceeds the 64-face bound")
+    walls = [wall for group in groups for wall in group]
     points = [p for wall in walls for p in wall] + plan["opening_points_mm"]
     require(all(_point(p) and all(math.dist(p, q) > 2*tol for q in points[:i]) for i, p in enumerate(points)),
             "expected distinct, finite wall and opening samples")
@@ -88,24 +103,27 @@ def validate_result(result, creating):
             and abs(after-combo["expected_after_volume_mm3"]) <= 1e-4
             and (after < before if creating else abs(before-after) <= 1e-4), "combo target volume differs")
     clearance = proof["clearance"]
+    counts = [len(group) for group in combo["seed_wall_points_mm"]]
+    total_walls = sum(counts)
     require(all(proof[k] == combo[k] for k in AXIS)
             and proof["seed_kinds"] == ["BlendCut", "Cut"] and len(proof["instances"]) == n
-            and proof["target_face_count"] == 3 + 8*n
+            and proof["target_face_count"] == 3 + total_walls*n
             and clearance["checked_pairs"] == n*(2*n-1)
             and _number(clearance["minimum_gap_mm"]) and clearance["minimum_gap_mm"] > 0,
             "inconsistent axis, face count or separation evidence")
+    require([len(group) for group in proof["seed_face_indices"]] == counts, "combo seed wall count differs")
     origin, direction = combo["axis_origin_mm"], combo["axis_direction"]
     tol = combo["wall_tolerance_mm"]
     walls = [w for group in combo["seed_wall_points_mm"] for w in group]
     seen, copies = set(), set()
     for i, instance in enumerate(proof["instances"]):
-        require(type(instance["instance"]) is int and instance["instance"] == i,
-                "missing or unordered combo instance")
+        require(type(instance["instance"]) is int and instance["instance"] == i and len(instance["walls"]) == total_walls,
+                "missing or unordered combo instance or walls")
         for j, wall in enumerate(instance["walls"]):
             face = wall["face_index"]
             seed = proof["instances"][0]["walls"][j]
             require(type(face) is int and face not in seen and 0 <= face < proof["target_face_count"]
-                    and (i or face in proof["seed_face_indices"][j//4])
+                    and (i or face in proof["seed_face_indices"][int(j >= counts[0])])
                     and _number(wall["area_mm2"]) and wall["area_mm2"] > 0
                     and math.isclose(seed["area_mm2"], wall["area_mm2"], rel_tol=1e-7, abs_tol=1e-5),
                     "duplicate, misbound or changed wall")

@@ -30,7 +30,9 @@ class NativeClearance(unittest.TestCase):
             self.addCleanup(mock.stop)
 
     def walls(self, xmin, xmax, zmax):
-        corners = ((xmin, -zmax), (xmax, -zmax), (xmax, zmax), (xmin, zmax))
+        return self.wall_faces(((xmin, -zmax), (xmax, -zmax), (xmax, zmax), (xmin, zmax)))
+
+    def wall_faces(self, corners):
         faces = []
         for a, b in zip(corners, (*corners[1:], corners[0])):
             face = NS(GetArea=1e-6, GetEdgeCount=4, body=self.target,
@@ -72,6 +74,14 @@ class NativeClearance(unittest.TestCase):
             face._oleobj_.InvokeTypes.assert_called_once_with(59, 0, 1, (9, 0), ())
             sheet._FlagAsMethod.assert_called_once_with("GetExtremePoint")
             self.assertEqual(sheet.GetExtremePoint.call_count, 4)
+
+    def test_triangle_checks_all_native_walls_and_retains_the_same_pair_count(self):
+        self.groups = (self.groups[0], self.wall_faces(((3.65, -.35), (4.15, 0.), (3.65, .35))))
+        result = self.prove()
+        self.assertEqual(result["checked_pairs"], 28)
+        self.assertAlmostEqual(result["minimum_gap_mm"], .7498)
+        for member in [face for group in self.groups for face in group]:
+            member._oleobj_.InvokeTypes.assert_called_once()
 
     def test_relocation_and_reversed_axis(self):
         reference = self.prove()

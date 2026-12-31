@@ -1,6 +1,7 @@
 """Bind the requested cylinder to the single owner of both seed wall sets."""
 import math
 
+from ..combo_pattern import LOFT_WALLS, supported_wall_counts
 from ..radial_pattern import dot, project, require
 from .windows import _com_value as get
 from .windows_entity_geometry import _numbers
@@ -15,10 +16,12 @@ def resolve(app, doc, seeds, combo):
     require([_types(f)[1] for f in seeds] == ["BlendCut", "Cut"], "expected ordered BlendCut and Cut")
     bodies = observe_census(app, doc, faces_only=True)
     walls = _sequence(get(seeds[0], "GetFaces"), "loft walls")
-    require(len(walls) == 4, "expected four loft walls")
+    require(len(walls) == LOFT_WALLS, "expected four loft walls")
     target = bodies[_unique(app, get(walls[0], "GetBody"), [b.body for b in bodies])]
     first, second = [_feature_faces(app, f, target) for f in seeds]
-    require(len(first) == len(second) == 4 and not first & second, "ambiguous seed walls")
+    counts = [len(first), len(second)]
+    require(supported_wall_counts(counts) and counts == [len(group) for group in combo["seed_wall_points_mm"]]
+            and not first & second, "ambiguous seed walls or requested wall count differs")
     origin, direction = combo["axis_origin_mm"], combo["axis_direction"]
     matches = []
     for face in target.faces:

@@ -14,23 +14,27 @@ class Caps(unittest.TestCase):
         self.origin = [0., 0., 0.]
         self.direction = [0., -1., 0.]
         self.radius = 5.
-        self.faces = [NS() for _ in range(11)]
-        self.groups = [{3, 4, 5, 6}, {7, 8, 9, 10}]
-        for sign, cap in zip((-1, 1), self.faces[1:3]):
-            cap.origin = [0., -sign*15., 0.]
-            cap.normal = [0., -sign, 0.]
-            loops = []
-            for neighbors in ([0], *[sorted(group) for group in self.groups]):
-                edges = [NS(GetTwoAdjacentFaces2=[self.faces[i], cap], center_mm=cap.origin) for i in neighbors]
-                loops.append(NS(IsOuter=len(edges) == 1, GetEdges=edges, GetEdgeCount=len(edges)))
-            cap.GetLoops = loops[::-1]
-            cap.GetLoopCount = len(loops)
-        self.target = NS(faces=self.faces)
+        self.stock()
         mocks = patch.multiple(combo, _geometry=self.geometry,
                                observe_edge_geometry=lambda edge: dict(center_mm=edge.center_mm),
                                _circle=lambda row: dict(row, radius_mm=self.radius, axis_direction=self.direction))
         mocks.start()
         self.addCleanup(mocks.stop)
+
+    def stock(self, cut_walls=4):
+        self.faces = [NS() for _ in range(7+cut_walls)]
+        self.groups = [{3, 4, 5, 6}, set(range(7, 7+cut_walls))]
+        for sign, cap in zip((-1, 1), self.faces[1:3]):
+            cap.origin = [0., -sign*15., 0.]
+            cap.normal = [0., -sign, 0.]
+            loops = []
+            for neighbors in ([0], *[sorted(group) for group in self.groups]):
+                edges = [NS(GetTwoAdjacentFaces2=[self.faces[i], cap], center_mm=cap.origin,
+                            GetCurve=NS(IsLine=i != 0)) for i in neighbors]
+                loops.append(NS(IsOuter=len(edges) == 1, GetEdges=edges, GetEdgeCount=len(edges)))
+            cap.GetLoops = loops[::-1]
+            cap.GetLoopCount = len(loops)
+        self.target = NS(faces=self.faces)
 
     def geometry(self, face):
         if face is self.faces[0]:
@@ -43,12 +47,28 @@ class Caps(unittest.TestCase):
                               self.direction, self.radius)
 
     def test_complete_caps_with_two_independent_opening_loops(self):
-        self.assertEqual(self.observe(), (-15, 15))
+        for walls in range(3, 7):
+            with self.subTest(walls=walls):
+                self.stock(walls)
+                self.assertEqual(self.observe(), (-15, 15))
+
+    def test_mixed_quad_slot_stays_valid_but_nonpolygons_cannot_use_variable_wall_count(self):
+        for walls in range(3, 7):
+            with self.subTest(walls=walls):
+                self.stock(walls)
+                for face in self.faces[1:3]:
+                    for edge in face.GetLoops[0].GetEdges[:2]:
+                        edge.GetCurve.IsLine = False
+                if walls == 4:
+                    self.assertEqual(self.observe(), (-15, 15))
+                else:
+                    with self.assertRaisesRegex(ValueError, "polygonal cap opening"):
+                        self.observe()
 
     def test_interchanged_wall_applies_to_neither_group(self):
         first, second, _ = self.faces[1].GetLoops
         first.GetEdges[0], second.GetEdges[0] = second.GetEdges[0], first.GetEdges[0]
-        with self.assertRaisesRegex(ValueError, "four walls"):
+        with self.assertRaisesRegex(ValueError, "bind its walls"):
             self.observe()
 
     def test_missing_rim_reference_and_extra_target_face_fail_closed(self):
@@ -71,6 +91,16 @@ class Caps(unittest.TestCase):
             rows[0]["normal_projection_mm"] = -.2
             with self.assertRaisesRegex(ValueError, "obstructed"):
                 combo._openings(self.target, instance, config, (-15, 15), 4)
+
+    def test_opening_witness_can_bind_last_wall_of_a_six_wall_cut(self):
+        self.stock(6)
+        config = dict(axis_origin_mm=self.origin, axis_direction=self.direction, axis_radius_mm=self.radius,
+                      opening_points_mm=[[1., 0., 0.], [3., 0., 0.]], wall_tolerance_mm=.01)
+        instance = dict(instance=0, walls=[dict(face_index=i) for i in range(3, 13)])
+        samples = [dict(face_index=index, distance_mm=.2, normal_projection_mm=.2, input_mm=p)
+                   for index, p in zip((3, 12), config["opening_points_mm"])]
+        with patch.object(combo, "sample_faces", return_value=samples):
+            self.assertEqual(len(combo._openings(self.target, instance, config, (-15, 15), 4)), 2)
 
 
 class Lifecycle(unittest.TestCase):

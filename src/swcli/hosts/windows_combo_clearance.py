@@ -2,6 +2,7 @@
 import math
 from itertools import combinations
 
+from ..combo_pattern import supported_wall_counts
 from .native_trace import native_call
 from .windows import _com_value as get
 from .windows_entity_observation import _identical, _sequence, face_dispatch
@@ -140,14 +141,14 @@ def prove_clearance(app, document, body, seed_faces, origin_mm, direction, total
     """Prove every rotated pair is disjoint using native extrema of complete sidewalls.
 
     The caller must have verified each through-cut is bounded by the supplied
-    four trimmed walls and two planar openings whose edges lie on those walls.
+    trimmed walls and two planar openings whose edges lie on those walls.
     A linear functional attains its planar opening extreme on its boundary.
     The wall extrema therefore bound the entire closed cut volume.
     """
     _require(type(total_instances) is int and 2 <= total_instances <= 60, "invalid clearance instance count")
     _require(_finite_vector(origin_mm, _MAX_COORD_MM), "invalid clearance axis origin")
-    _require(len(seed_faces) == 2 and all(len(group) == 4 for group in seed_faces),
-             "clearance requires two complete four-wall cuts")
+    _require(supported_wall_counts([len(group) for group in seed_faces]),
+             "clearance requires all four loft walls and three to six through-cut walls")
     basis = _basis(direction)
     before, _, active = _state(app, document)
     _require(not before["editing"] and _identical(app, active, document) and _identical(app, document, active),
