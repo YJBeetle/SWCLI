@@ -274,9 +274,15 @@ def run(ctx, values, result, guard, selection, seeds, feature, axis, reference):
     require(radial._count(selection) == 0, "combo definition did not restore selection")
     axis = resolve_verified_reference(extension, reference)
     live = observe_census(app, doc, faces_only=True)
-    current = _loft_scope(app, doc, seeds[0], live, read(axis, "GetBody"), selection, result, guard, current)
+    # Creating the copies changes the body topology. Bind its successor through
+    # the original persistent cylinder, then require stable identity across scope access.
+    owner = read(axis, "GetBody")
+    successor = live[radial._unique(app, owner, [row.body for row in live])]
+    if not create:
+        radial._match(app, successor.body, target.body, "unchanged combo target")
+    current = _loft_scope(app, doc, seeds[0], live, successor.body, selection, result, guard, current)
     axis = resolve_verified_reference(extension, reference)
-    radial._match(app, read(axis, "GetBody"), target.body, "combo target body")
+    radial._match(app, read(axis, "GetBody"), successor.body, "combo target body")
     _sources(app, doc, seeds, feature)
     proof, final, remaining, _, _, final_stock = _inspect(app, doc, seeds, feature, axis, values)
     _same_controls(app, controls, remaining, before["control_bodies"], proof["control_bodies"])

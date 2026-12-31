@@ -182,3 +182,21 @@ class Lifecycle(unittest.TestCase):
             self.run_combo()
         self.loft_access.assert_called_once()
         self.create.assert_not_called()
+
+    def test_rebind_new_body_only_after_creation(self):
+        def rebuilt(*args):
+            self.body = self.target.body = self.axis.GetBody = object()
+            return self.write(*args)
+        self.create.side_effect = rebuilt
+        self.run_combo()
+        self.create.assert_called_once()
+
+    def test_reject_axis_owner_switch_during_final_scope_access(self):
+        def switch(*args):
+            if self.state["modified"]:
+                self.axis.GetBody = object()
+            return self.scope(*args)
+        self.loft_access.side_effect = switch
+        with self.assertRaisesRegex(RuntimeError, "combo target body"):
+            self.run_combo()
+        self.create.assert_called_once()
