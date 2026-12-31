@@ -1,17 +1,20 @@
 """Equal-angle cut patterns in model coordinates. Lengths in millimetres."""
 import math
 
+from . import combo_pattern
+
 CREATE = "feature.radial-pattern"
 VERIFY = "feature.verify-radial-pattern"
 OPERATIONS = CREATE, VERIFY
 FEATURE = {"type": "string", "pattern": "^f-[a-z0-9]{6}$"}
 PARAMETERS = {
-    "axis_id": {"type": "string", "pattern": "^[ef]-[a-z0-9]{6}$"},
+    "axis_id": {"type": "string", "pattern": "^(?:[ef]-[a-z0-9]{6}|outer-cylinder)$"},
     "seed_ids": {"type": "array", "items": FEATURE, "minItems": 1, "maxItems": 8, "uniqueItems": True},
     "geometry_pattern": {"type": "boolean"},
     "total_instances": {"type": "integer", "minimum": 2, "maximum": 60},
 }
 OPTIONS = {
+    "combo": combo_pattern.INPUT,
     "stationary_ids": PARAMETERS["seed_ids"],
     "chamfer_id": FEATURE, "chamfer_cut_id": FEATURE,
     "fillet_id": FEATURE, "fillet_cut_id": FEATURE,
@@ -27,7 +30,9 @@ DESCRIPTION = ("Full turn on one cylindrical disk. Axis is a registered RefAxis 
                "chamfer owner still assigns the fillet to the other Cut. Rim patterns require a "
                "saved clean Z disk alone in a hidden session, outer cylinder, geometry pattern on "
                "and at most 64 faces. "
-               "Open writable for creation or read-only for verification. ")
+               "Open writable for creation or read-only for verification. "
+               "Alternatively pass combo with axis_id outer-cylinder, ordered BlendCut and Cut IDs, "
+               "2–7 instances, geometry pattern on, two samples per wall and an opening per seed. ")
 DESCRIPTIONS = {
     CREATE: DESCRIPTION + "Create once on the active writable part. Save separately. To include one "
                           "explicit-scope through SketchHole alongside 1–7 Cuts, supply its ID both in "
@@ -111,6 +116,10 @@ def rim_owners(values):
 def check_request(values):
     n, seeds = values["total_instances"], values["seed_ids"]
     require(type(seeds) is list and all(type(s) is str for s in seeds), "expected seed ID list")
+    if "combo" in values:
+        combo_pattern.check_request(values)
+    else:
+        require(values["axis_id"] != "outer-cylinder", "outer-cylinder requires combo")
     fixed = values.get("stationary_ids", [])
     require(type(fixed) is list and ("stationary_ids" not in values or 1 <= len(fixed) <= 8),
             "expected 1–8 stationary Cut IDs when supplied")
@@ -251,6 +260,10 @@ def validate_result(name, result):
     if not result["ok"]:
         return
     proof = result["verification"]
+    if "combo" in result:
+        combo_pattern.validate_result(result, creating)
+        return
+    require("seeds" in proof, "missing circular hole proof")
     fixed = "stationary_ids" in result
     require(fixed == ("stationary_ids" in proof) == ("stationary_holes" in proof)
             and (not fixed or (proof["stationary_ids"] == result["stationary_ids"]

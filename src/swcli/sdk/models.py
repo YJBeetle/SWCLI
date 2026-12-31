@@ -3382,14 +3382,15 @@ class FeatureListParameters(TypedDict, total=False):
     circular_patterns: bool
     reference_axes: bool
     simple_holes: bool
+    loft_cuts: bool
 
 
 class FeatureListResultFeaturesItem(TypedDict):
     feature_id: str
     name: str
     type: str
-    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet', 'CirPattern', 'RefAxis', 'SketchHole']
-    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer', 'fillet', 'circular-pattern', 'reference-axis', 'simple-hole']
+    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet', 'CirPattern', 'RefAxis', 'SketchHole', 'BlendCut']
+    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer', 'fillet', 'circular-pattern', 'reference-axis', 'simple-hole', 'loft-cut']
 
 
 class FeatureListResultObservationBefore(TypedDict):
@@ -3419,7 +3420,7 @@ class FeatureListResult(_FeatureListResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers', 'part-fillets', 'part-circular-patterns', 'part-reference-axes', 'part-simple-holes']
+    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers', 'part-fillets', 'part-circular-patterns', 'part-reference-axes', 'part-simple-holes', 'part-loft-cuts']
     features: List[FeatureListResultFeaturesItem]
     count: int
     observation: FeatureListResultObservation
@@ -6393,6 +6394,16 @@ class FeatureLinearPatternResult(_FeatureLinearPatternResultRequired, total=Fals
     references: FeatureLinearPatternSetPitchResultBeforeReferences
 
 
+class FeatureRadialPatternParametersCombo(TypedDict):
+    axis_origin_mm: List[float]
+    axis_direction: List[float]
+    axis_radius_mm: float
+    seed_wall_points_mm: List[List[List[List[float]]]]
+    opening_points_mm: List[List[float]]
+    wall_tolerance_mm: float
+    expected_after_volume_mm3: float
+
+
 class _FeatureRadialPatternParametersRequired(TypedDict):
     axis_id: str
     seed_ids: List[str]
@@ -6401,6 +6412,7 @@ class _FeatureRadialPatternParametersRequired(TypedDict):
 
 
 class FeatureRadialPatternParameters(_FeatureRadialPatternParametersRequired, total=False):
+    combo: FeatureRadialPatternParametersCombo
     stationary_ids: List[str]
     chamfer_id: str
     chamfer_cut_id: str
@@ -6473,6 +6485,71 @@ class FeatureRadialPatternResultVerification(_FeatureRadialPatternResultVerifica
     fillet: FeatureRadialPatternResultVerificationFillet
 
 
+class FeatureRadialPatternResultVerificationComboInstancesItemWallsItemSamplesItem(TypedDict):
+    input_mm: List[float]
+    point_mm: List[float]
+    uv_native: List[float]
+    distance_mm: float
+    face_index: int
+    body_index: Literal[0]
+    tied_faces: Literal[1]
+    outward_normal: List[float]
+    normal_projection_mm: float
+
+
+class FeatureRadialPatternResultVerificationComboInstancesItemWallsItem(TypedDict):
+    face_index: int
+    area_mm2: float
+    samples: List[FeatureRadialPatternResultVerificationComboInstancesItemWallsItemSamplesItem]
+
+
+class FeatureRadialPatternResultVerificationComboInstancesItemOpeningsItem(TypedDict):
+    input_mm: List[float]
+    distance_mm: float
+
+
+class FeatureRadialPatternResultVerificationComboInstancesItem(TypedDict):
+    instance: int
+    walls: List[FeatureRadialPatternResultVerificationComboInstancesItemWallsItem]
+    openings: List[FeatureRadialPatternResultVerificationComboInstancesItemOpeningsItem]
+
+
+class FeatureRadialPatternResultVerificationComboControlBodiesItem(TypedDict):
+    volume_mm3: float
+    area_mm2: float
+    centroid_mm: List[float]
+    face_count: int
+
+
+class FeatureRadialPatternResultVerificationComboScope(TypedDict):
+    loft_explicit: Literal[True]
+    loft_released: Literal[True]
+    cut_through_all: Literal[True]
+
+
+class FeatureRadialPatternResultVerificationComboClearance(TypedDict):
+    method: Literal['native-trimmed-face-extrema']
+    checked_pairs: int
+    minimum_gap_mm: float
+
+
+class FeatureRadialPatternResultVerificationCombo(TypedDict):
+    axis_origin_mm: List[float]
+    axis_direction: List[float]
+    axis_radius_mm: float
+    seed_kinds: List[Literal['BlendCut', 'Cut']]
+    unwitnessed_pattern_face_indices: List[int]
+    target_face_count: int
+    seed_face_indices: List[List[int]]
+    pattern_face_indices: List[int]
+    copied_face_indices: List[int]
+    update_stamp: int
+    instances: List[FeatureRadialPatternResultVerificationComboInstancesItem]
+    control_bodies: List[FeatureRadialPatternResultVerificationComboControlBodiesItem]
+    scope: FeatureRadialPatternResultVerificationComboScope
+    clearance: FeatureRadialPatternResultVerificationComboClearance
+
+
 class _FeatureRadialPatternResultRequired(TypedDict):
     ok: bool
     action: Literal['feature.radial-pattern']
@@ -6490,11 +6567,12 @@ class FeatureRadialPatternResult(_FeatureRadialPatternResultRequired, total=Fals
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     feature_id: str
-    verification: FeatureRadialPatternResultVerification
+    verification: Union[FeatureRadialPatternResultVerification, FeatureRadialPatternResultVerificationCombo]
     before_volume_mm3: float
     after_volume_mm3: float
     rebuilt: bool
     diagnostics: DocumentCreateResultDiagnostics
+    combo: FeatureRadialPatternParametersCombo
     stationary_ids: List[str]
     chamfer_id: str
     chamfer_cut_id: str
@@ -6512,6 +6590,7 @@ class _FeatureVerifyRadialPatternParametersRequired(TypedDict):
 
 
 class FeatureVerifyRadialPatternParameters(_FeatureVerifyRadialPatternParametersRequired, total=False):
+    combo: FeatureRadialPatternParametersCombo
     stationary_ids: List[str]
     chamfer_id: str
     chamfer_cut_id: str
@@ -6536,11 +6615,12 @@ class FeatureVerifyRadialPatternResult(_FeatureVerifyRadialPatternResultRequired
     document: DocumentState
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    verification: FeatureRadialPatternResultVerification
+    verification: Union[FeatureRadialPatternResultVerification, FeatureRadialPatternResultVerificationCombo]
     before_volume_mm3: float
     after_volume_mm3: float
     rebuilt: bool
     diagnostics: DocumentCreateResultDiagnostics
+    combo: FeatureRadialPatternParametersCombo
     stationary_ids: List[str]
     chamfer_id: str
     chamfer_cut_id: str

@@ -92,6 +92,10 @@ class Models:
             return self.union([self.type({"const": v}, name) for v in values])
         for key in ("anyOf", "oneOf"):
             if key in schema:
+                if key == "oneOf" and name in ("FeatureRadialPatternResultVerification",
+                                                "FeatureVerifyRadialPatternResultVerification"):
+                    holes, combo = schema[key]
+                    return self.union([self.type(holes, name), self.type(combo, name + "Combo")])
                 # Retain the public Z-axis verification TypedDict name for existing callers.
                 if name == "FeatureFullCirclePatternResultVerification" and key == "oneOf":
                     legacy, projected = schema[key]

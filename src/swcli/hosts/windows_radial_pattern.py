@@ -322,6 +322,18 @@ def _run(ctx, values, result):
     binding = None
     key = values["axis_id"]
     extension = get(doc, "Extension")
+    if "combo" in values:
+        from . import windows_combo_axis, windows_combo_pattern
+
+        mixed_path = get(doc, "GetPathName")
+        require(type(mixed_path) is str and mixed_path.strip() and not initial["modified"]
+                and read_only is (not create), "expected saved clean combo part with matching access")
+        guard(True)
+        axis = windows_combo_axis.resolve(app, doc, seeds, values["combo"])
+        reference = capture_verified_reference(app, extension, axis)
+        _match(app, axis, resolve_verified_reference(extension, reference), "combo cylinder")
+        guard(True)
+        return windows_combo_pattern.run(ctx, values, result, guard, selection, seeds, feature, axis, reference)
     if key.startswith("e-"):
         binding = entry.entities.resolve(key, kind="face", configuration=initial["configuration"],
                                          update_stamp=initial["update_stamp"]).binding

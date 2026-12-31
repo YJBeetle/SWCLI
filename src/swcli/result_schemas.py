@@ -2579,6 +2579,9 @@ _RADIAL_FIELDS = {
     **{key: _PATTERN_FIELDS[key] for key in (
         "cleanup_errors", "before_volume_mm3", "after_volume_mm3", "rebuilt", "diagnostics")},
 }
+_RADIAL_FIELDS["verification"] = {"oneOf": [
+    _RADIAL_FIELDS["verification"], radial_pattern.combo_pattern.PROOF,
+]}
 for _radial in radial_pattern.OPERATIONS:
     _fields = {**_RADIAL_FIELDS, **radial_pattern.OPTIONS}
     if _radial == radial_pattern.CREATE:

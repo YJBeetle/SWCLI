@@ -78,6 +78,13 @@ def _polygon_vertices(text):
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
+def _combo_json(text):
+    value = _strict_json(text)
+    if not isinstance(value, dict):
+        raise ValueError("expected a combo object")
+    return value
+
+
 def _strict_json(text):
     """Parse JSON without duplicate keys or non-finite values."""
     def object_pairs(pairs):
@@ -1545,7 +1552,8 @@ def build_parser() -> argparse.ArgumentParser:
         radial.add_argument("--fillet-cut-id", help="identify the filleted Cut among --seed-id values")
         radial.add_argument("--chamfer-id", help="dependent upper-rim chamfer for one Cut seed")
         radial.add_argument("--chamfer-cut-id", help="identify the chamfered Cut among --seed-id values")
-        radial.add_argument("--axis-id", required=True, help="RefAxis feature or outer cylinder face")
+        radial.add_argument("--combo", type=_combo_json, help="JSON wall and opening witnesses for a loft cut and through cut")
+        radial.add_argument("--axis-id", required=True, help="RefAxis feature, outer cylinder face or outer-cylinder with --combo")
         radial.add_argument("--seed-id", action="append", dest="seed_ids", required=True)
         radial.add_argument("--stationary-id", action="append", dest="stationary_ids",
                             help="registered through-all Cut to leave fixed; repeat for each non-seed Cut")
