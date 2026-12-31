@@ -2,6 +2,16 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 双配置下游重建、混合孔口阵列和曲面追溯
+
+开发提交 `90a413f52ef33b99a383000a79d413412a7be6d1`，未发布。Windows SOLIDWORKS 2025 SP5
+共三次制样、五轮专项，均正常退出。集成后 484 项定向测试通过。CLI 与 MCP 仅离线验证。
+三项使用同一 wheel，SHA-256 `5c541c6bf6ca46339d944492b656efc85854c303301a3158658787c7fcbaa788`。
+
+- 公开 SDK [双配置放样编辑](verification/loft-edit-130.md#双配置放样的下游阵列核验)前后逐实例核对下游圆周阵列，保存后以独立原生脚本只读复核。
+- 公开 SDK [混合种子阵列](verification/radial-pattern.md#孔口圆角和倒角混合阵列)创建和独立重开通过，两个贯穿切除分别带不同孔口处理。
+- 公开 SDK [曲面采样追溯](verification/entity-counts.md#曲面采样追溯)只读复核两个保存版本，记录两侧法向、缺口距离、面积和原生引用命中。仅作局部采样判断。
+
 ## 双配置截面替换、圆角阵列与面追溯
 
 开发版，未发布。Windows SOLIDWORKS 2025 SP5 合成件两次制样及五轮专项均正常退出，无强制清理。集成后 447 项定向测试通过。CLI 和 MCP 仅离线验证。
