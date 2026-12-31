@@ -57,7 +57,7 @@ class Configurations(test_loft_edit.LoftEditFixture):
         with open_modes_host_scope(True):
             return self.run_edit()
 
-    def prepare_pattern(self):
+    def prepare_pattern(self, *, wall_radius=None):
         self.plan["expected_downstream_pattern"] = dict(
             feature_name="Pattern", feature_index=7, total_instances=4,
             seed_wall_points_mm=[[1.5, 15, 0]], seed_opening_point_mm=[2.2, 15, 0],
@@ -72,13 +72,15 @@ class Configurations(test_loft_edit.LoftEditFixture):
         # Use a single seed wall and three repeated walls. Nearest-point
         # coordinates belong to individual native face doubles.
         directions = [(1, 0), (0, -1), (-1, 0), (0, 1)]
+        if wall_radius is None:
+            wall_radius = lambda: .0015
         for i, (x, z) in enumerate(directions):
             face = faces[1] if i == 0 else self.native_object(f"pattern-wall-{i}", GetBody=lambda: self.scope_body)
             if i:
                 faces.append(face)
             face._oleobj_ = object()
             face.GetSurface = Obj(IsCylinder=False)
-            face.GetClosestPointOn = lambda *point, x=x, z=z: (.0015*x, .015, .0015*z, 0., 0.)
+            face.GetClosestPointOn = lambda _, y, __, x=x, z=z: (wall_radius()*x, y, wall_radius()*z, 0., 0.)
             if i == 0:
                 self.cut.GetFaces = [face]
         self.pattern_data = Obj(**dict(_settings(False, 360, 4), EqualSpacing=True, GeometryPattern=True),
@@ -138,6 +140,79 @@ class Configurations(test_loft_edit.LoftEditFixture):
         self.assertEqual(result["loft_edit"]["after"]["profiles"], ["P3", "P5"])
         self.assertEqual(len(result["loft_edit"]["downstream_pattern_checks"]), 4)
         self.cut.ModifyDefinition.assert_called_once()
+
+    def prepare_changed_profile(self, *, rebuild_peer=True):
+        changed = set()
+
+        def configuration():
+            return self.doc.ConfigurationManager.ActiveConfiguration.Name
+
+        def rebuild(top):
+            if rebuild_peer or configuration() == "Default":
+                changed.add(configuration())
+            return True
+
+        self.prepare_pattern(wall_radius=lambda: .0017 if configuration() in changed else .0015)
+        self.doc.ForceRebuild3.side_effect = rebuild
+        self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
+        self.plan["expected_downstream_pattern"].update(after_seed_wall_points_mm=[[1.7, 15, 0]],
+                                                       after_seed_opening_point_mm=[2.3, 15, 0])
+
+    def test_downstream_replacement_proves_new_walls_in_each_configuration(self):
+        self.prepare_changed_profile()
+        result = self.edit_owned()
+        self.assertTrue(result["ok"], result.get("error"))
+        rows = result["loft_edit"]["downstream_pattern_checks"]
+        self.assertEqual([row["instances"][0]["walls"][0]["expected_mm"][0] for row in rows], [1.5, 1.5, 1.7, 1.7])
+        self.assertEqual([row["instances"][0]["opening_expected_mm"][0] for row in rows], [2.2, 2.2, 2.3, 2.3])
+        for row in rows[:2]:
+            for instance in row["instances"]:
+                self.assertAlmostEqual(instance["after_wall_distances_mm"][0], .2)
+        self.cut.ModifyDefinition.assert_called_once()
+
+        reply = dict(api_version="swcli/v1", success=True, request_id="id", duration_ms=1, result=result)
+        with patch("swcli.sdk.client.call_daemon", return_value=reply):
+            Client(session_id="writer").document.edit_loft(**self.plan, **self.ctx, request_id="id").require_result()
+        with patch("swcli.mcp.call_daemon", return_value=reply):
+            request = dict(operation=OP, parameters=self.plan, request_id="id", **self.ctx)
+            self.assertTrue(DaemonBridge(session_id="writer").call("execute", request)["success"])
+        for phase, fields in ((0, dict(after_wall_distances_mm=[0.])),
+                              (2, dict(opening_expected_mm=[2.2, 15, 0]))):
+            bad = deepcopy(reply)
+            bad["result"]["loft_edit"]["downstream_pattern_checks"][phase]["instances"][0].update(fields)
+            with patch("swcli.sdk.client.call_daemon", return_value=bad), self.assertRaises(ProtocolError):
+                Client(session_id="writer").execute(OP, self.plan, **self.ctx, request_id="id")
+
+    def test_downstream_replacement_already_present_refused_before_commit(self):
+        self.prepare_changed_profile()
+        self.plan["expected_downstream_pattern"]["after_seed_wall_points_mm"] = [[1.5, 15.1, 0]]
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("already present before editing", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_downstream_replacement_stale_peer_walls_refused_after_commit(self):
+        self.prepare_changed_profile(rebuild_peer=False)
+        result = self.edit_owned()
+        self.assertFalse(result["ok"])
+        self.assertIn("instance wall", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.assertTrue(result["loft_edit"]["configuration_restored"])
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_downstream_replacement_requires_paired_distinct_points(self):
+        self.prepare_changed_profile()
+        settings = self.plan["expected_downstream_pattern"]
+        plans = [dict(self.plan, intent="replace-guides", replacement=["G", "K"])]
+        missing = dict(settings)
+        del missing["after_seed_opening_point_mm"]
+        for downstream in (missing, dict(settings, after_seed_wall_points_mm=settings["seed_wall_points_mm"]),
+                           dict(settings, after_seed_opening_point_mm=settings["after_seed_wall_points_mm"][0])):
+            plans.append(dict(self.plan, expected_downstream_pattern=downstream))
+        for plan in plans:
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, plan, **self.ctx)
 
     def test_downstream_wrong_seed_stops_before_commit(self):
         self.prepare_pattern()

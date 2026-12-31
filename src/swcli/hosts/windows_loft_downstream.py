@@ -2,7 +2,7 @@
 import math
 import sys
 
-from ..loft_downstream import rotate
+from ..loft_downstream import AFTER_WALLS, PHASES, rotate, witnesses
 from . import windows_loft_edit as loft
 from .native_trace import native_call
 from .windows import _com_value as read
@@ -125,7 +125,7 @@ def observe(app, doc, frame, cut, target, plan, phase, refresh, guard, result, p
     require(row["index"] == plan["feature_index"] and read(pattern, "IsFrozen") is False
             and all(same(app, resolve_verified_reference(extension, ref), item)
                     for ref, item in zip(refs, (pattern, axis))), "pattern or axis changed after selection release")
-    instances = _instances(faces, seed, origin, direction, plan)
+    instances = _instances(faces, seed, origin, direction, plan, phase)
     guard(final[1])
     require(state(doc) == final, "state changed during downstream geometry")
     result["loft_edit"]["downstream_pattern_checks"].append(dict(
@@ -136,13 +136,13 @@ def observe(app, doc, frame, cut, target, plan, phase, refresh, guard, result, p
     return refs
 
 
-def _instances(faces, seed, origin, direction, plan):
+def _instances(faces, seed, origin, direction, plan, phase):
     count = plan["total_instances"]
-    points = plan["seed_wall_points_mm"]
+    points, opening_point = witnesses(plan, phase)
     require(len(seed) == len(points), "require one witness per native seed wall")
-    used, witnesses = set(), []
+    used, instances = set(), []
     for i in range(count):
-        opening = rotate(plan["seed_opening_point_mm"], origin, direction, i, count)
+        opening = rotate(opening_point, origin, direction, i, count)
         clearance = 1000*_nearest(faces, [v/1000 for v in opening])[0]
         require(clearance >= plan["minimum_opening_clearance_mm"], "downstream opening witness is obstructed")
         walls = []
@@ -155,5 +155,22 @@ def _instances(faces, seed, origin, direction, plan):
             used.add(index)
             walls.append(dict(face_index=index, expected_mm=expected,
                               nearest_mm=[v*1000 for v in closest], error_mm=error))
-        witnesses.append(dict(instance=i, walls=walls, opening_distance_mm=clearance))
-    return witnesses
+        instance = dict(instance=i, walls=walls, opening_distance_mm=clearance)
+        if AFTER_WALLS in plan:
+            instance["opening_expected_mm"] = opening
+            if phase in PHASES[:2]:
+                # Measure prospective walls against the entire old target. A
+                # different point on a wall that already exists proves no edit.
+                known = {tuple(point): wall["error_mm"] for point, wall in zip(points, walls)}
+                distances = []
+                for point in plan[AFTER_WALLS]:
+                    if tuple(point) in known:
+                        distances.append(known[tuple(point)])
+                    else:
+                        expected = rotate(point, origin, direction, i, count)
+                        distances.append(1000*_nearest(faces, [v/1000 for v in expected])[0])
+                require(max(distances) > plan["wall_tolerance_mm"],
+                        "downstream replacement wall was already present before editing")
+                instance["after_wall_distances_mm"] = distances
+        instances.append(instance)
+    return instances

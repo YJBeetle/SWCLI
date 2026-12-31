@@ -9,6 +9,8 @@ POINT = {"type": "array", "minItems": 3, "maxItems": 3,
          "items": dict(NUMBER, minimum=-1e6, maximum=1e6)}
 WALLS = {"type": "array", "minItems": 1, "maxItems": 8}
 PHASES = ("peer-before", "primary-before", "peer-after", "primary-restored")
+AFTER_WALLS = "after_seed_wall_points_mm"
+AFTER_OPENING = "after_seed_opening_point_mm"
 
 
 def _object(**properties):
@@ -21,21 +23,25 @@ INPUT = _object(
     wall_tolerance_mm={"type": "number", "exclusiveMinimum": 0, "maximum": .1},
     minimum_opening_clearance_mm={"type": "number", "exclusiveMinimum": 0, "maximum": 1000},
 )
+INPUT["properties"].update({AFTER_WALLS: INPUT["properties"]["seed_wall_points_mm"], AFTER_OPENING: POINT})
+INPUT["dependentRequired"] = {AFTER_WALLS: [AFTER_OPENING], AFTER_OPENING: [AFTER_WALLS]}
+INSTANCE = _object(instance=INDEX, opening_distance_mm=NUMBER, walls=dict(WALLS, items=_object(
+    face_index=INDEX, expected_mm=POINT, nearest_mm=POINT, error_mm=NUMBER)))
+INSTANCE["properties"].update(opening_expected_mm=POINT,
+                              after_wall_distances_mm=dict(WALLS, items=dict(NUMBER, minimum=0)))
 OUTPUT = dict(type="array", maxItems=4, items=_object(
     phase={"type": "string", "enum": list(PHASES)}, configuration=NAME,
     feature_name=NAME, feature_index=INDEX, total_instances=COUNT, axis_origin_mm=POINT, axis_direction=POINT,
     axis_radius_mm={"type": "number", "exclusiveMinimum": 0}, stamp_before=INDEX, stamp_after=INDEX,
-    instances=dict(type="array", minItems=2, maxItems=16, items=_object(
-        instance=INDEX, opening_distance_mm=NUMBER, walls=dict(WALLS, items=_object(
-            face_index=INDEX, expected_mm=POINT, nearest_mm=POINT, error_mm=NUMBER)),
-    )),
+    instances=dict(type="array", minItems=2, maxItems=16, items=INSTANCE),
 ))
 
 
 def validate(plan, loft_names):
     settings = plan["expected_downstream_pattern"]
     name = settings["feature_name"]
-    points = [*settings["seed_wall_points_mm"], settings["seed_opening_point_mm"]]
+    walls = settings["seed_wall_points_mm"]
+    points = [*walls, settings["seed_opening_point_mm"]]
     tolerance = settings["wall_tolerance_mm"]
     clearance = settings["minimum_opening_clearance_mm"]
     if ("all_configurations" not in plan or name.strip() != name or "\x00" in name
@@ -45,6 +51,21 @@ def validate(plan, loft_names):
     if (not 0 < tolerance <= .1 or not tolerance < clearance <= 1000
             or any(math.dist(p, q) <= 2*tolerance for i, p in enumerate(points) for q in points[:i])):
         raise ValueError("invalid or indistinguishable downstream witnesses")
+    if (AFTER_WALLS in settings) != (AFTER_OPENING in settings):
+        raise ValueError("supply both replacement wall and opening witnesses")
+    if AFTER_WALLS in settings:
+        after = settings[AFTER_WALLS]
+        points = [*after, settings[AFTER_OPENING]]
+        if (plan["intent"] != "replace-profiles"
+                or any(math.dist(p, q) <= 2*tolerance for i, p in enumerate(points) for q in points[:i])
+                or not any(all(math.dist(p, q) > 2*tolerance for q in walls) for p in after)):
+            raise ValueError("require distinct replacement profile witnesses")
+
+
+def witnesses(plan, phase):
+    if phase in PHASES[2:] and AFTER_WALLS in plan:
+        return plan[AFTER_WALLS], plan[AFTER_OPENING]
+    return plan["seed_wall_points_mm"], plan["seed_opening_point_mm"]
 
 
 def rotate(point, origin, direction, index, total):
@@ -80,6 +101,9 @@ def check_rows(rows, primary, peer, start, first, checks):
             distance = instance["opening_distance_mm"]
             if not math.isfinite(distance) or distance <= 0 or len(instance["walls"]) != seed_count:
                 raise ValueError("incomplete downstream instance witnesses")
+            if (not all(math.isfinite(coord) for coord in instance.get("opening_expected_mm", ()))
+                    or not all(math.isfinite(dist) for dist in instance.get("after_wall_distances_mm", ()))):
+                raise ValueError("invalid downstream replacement witness geometry")
             for wall in instance["walls"]:
                 index = wall["face_index"]
                 difference = math.dist(wall["expected_mm"], wall["nearest_mm"])
@@ -106,13 +130,27 @@ def check_reply(plan, rows, frame):
     for row in rows:
         if any(plan[k] != row[k] for k in ("feature_name", "feature_index", "total_instances")):
             raise ValueError("wrong downstream pattern")
+        walls, opening = witnesses(plan, row["phase"])
+        changed = AFTER_WALLS in plan
+        cross_check = changed and row["phase"] in PHASES[:2]
         for instance in row["instances"]:
+            def expected(point):
+                return rotate(point, row["axis_origin_mm"], row["axis_direction"],
+                              instance["instance"], row["total_instances"])
+
             if (instance["opening_distance_mm"] < plan["minimum_opening_clearance_mm"]
-                    or len(instance["walls"]) != len(plan["seed_wall_points_mm"])):
+                    or len(instance["walls"]) != len(walls)):
                 raise ValueError("downstream opening or wall count differs from plan")
-            for seed, wall in zip(plan["seed_wall_points_mm"], instance["walls"]):
-                expected = rotate(seed, row["axis_origin_mm"], row["axis_direction"],
-                                  instance["instance"], row["total_instances"])
-                if (math.dist(expected, wall["expected_mm"]) > 1e-9
+            if (changed != ("opening_expected_mm" in instance)
+                    or changed and math.dist(expected(opening), instance["opening_expected_mm"]) > 1e-9):
+                raise ValueError("downstream opening point differs from plan")
+            if cross_check != ("after_wall_distances_mm" in instance):
+                raise ValueError("wrong downstream replacement wall proof scope")
+            if cross_check:
+                distances = instance["after_wall_distances_mm"]
+                if len(distances) != len(plan[AFTER_WALLS]) or max(distances) <= plan["wall_tolerance_mm"]:
+                    raise ValueError("downstream replacement wall was already present before editing")
+            for seed, wall in zip(walls, instance["walls"]):
+                if (math.dist(expected(seed), wall["expected_mm"]) > 1e-9
                         or wall["error_mm"] > plan["wall_tolerance_mm"]):
                     raise ValueError("downstream wall differs from plan")
