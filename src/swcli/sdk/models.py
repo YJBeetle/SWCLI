@@ -2847,7 +2847,7 @@ class DocumentCheckRollbackResult(_DocumentCheckRollbackResultRequired, total=Fa
     needs_rebuild: int
 
 
-class DocumentEditLoftParametersExpectedDownstreamPattern(TypedDict):
+class _DocumentEditLoftParametersExpectedDownstreamPatternRequired(TypedDict):
     feature_name: str
     feature_index: int
     total_instances: int
@@ -2855,6 +2855,11 @@ class DocumentEditLoftParametersExpectedDownstreamPattern(TypedDict):
     seed_opening_point_mm: List[float]
     wall_tolerance_mm: float
     minimum_opening_clearance_mm: float
+
+
+class DocumentEditLoftParametersExpectedDownstreamPattern(_DocumentEditLoftParametersExpectedDownstreamPatternRequired, total=False):
+    after_seed_wall_points_mm: List[List[float]]
+    after_seed_opening_point_mm: List[float]
 
 
 class _DocumentEditLoftParametersRequired(TypedDict):
@@ -2927,10 +2932,15 @@ class DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItemWall
     error_mm: float
 
 
-class DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItem(TypedDict):
+class _DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItemRequired(TypedDict):
     instance: int
     opening_distance_mm: float
     walls: List[DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItemWallsItem]
+
+
+class DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItem(_DocumentEditLoftResultLoftEditDownstreamPatternChecksItemInstancesItemRequired, total=False):
+    opening_expected_mm: List[float]
+    after_wall_distances_mm: List[float]
 
 
 class DocumentEditLoftResultLoftEditDownstreamPatternChecksItem(TypedDict):
@@ -6395,6 +6405,7 @@ class FeatureRadialPatternParameters(_FeatureRadialPatternParametersRequired, to
     chamfer_id: str
     chamfer_cut_id: str
     fillet_id: str
+    fillet_cut_id: str
     simple_hole_id: str
 
 
@@ -6488,6 +6499,7 @@ class FeatureRadialPatternResult(_FeatureRadialPatternResultRequired, total=Fals
     chamfer_id: str
     chamfer_cut_id: str
     fillet_id: str
+    fillet_cut_id: str
     simple_hole_id: str
 
 
@@ -6504,6 +6516,7 @@ class FeatureVerifyRadialPatternParameters(_FeatureVerifyRadialPatternParameters
     chamfer_id: str
     chamfer_cut_id: str
     fillet_id: str
+    fillet_cut_id: str
 
 
 class _FeatureVerifyRadialPatternResultRequired(TypedDict):
@@ -6532,6 +6545,7 @@ class FeatureVerifyRadialPatternResult(_FeatureVerifyRadialPatternResultRequired
     chamfer_id: str
     chamfer_cut_id: str
     fillet_id: str
+    fillet_cut_id: str
 
 
 class _FeatureFullCirclePatternParametersRequired(TypedDict):
