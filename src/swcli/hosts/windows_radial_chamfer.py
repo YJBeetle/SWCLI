@@ -41,7 +41,7 @@ def _owned(feature):
     return face
 
 
-def _check_features(app, doc, rims, complete):
+def _check_features(app, doc, cuts, rims, complete):
     tree = [(feature, _types(feature)[1]) for feature in _list_features(app, doc)]
     for kind, (_, feature) in rims.items():
         family = kind.capitalize()
@@ -52,7 +52,7 @@ def _check_features(app, doc, rims, complete):
         require(not any(flags[k] for k in ("suppressed", "frozen", "rolled_back", "equation_count",
                                            "has_design_table", "view_only")), "protected "+family)
     if not complete:
-        _unique(app, tree[-1][0], [feature for _, feature in rims.values()])
+        _unique(app, tree[-1][0], [*cuts, *(feature for _, feature in rims.values())])
 
 
 def _torus(face):
@@ -64,7 +64,7 @@ def _torus(face):
 
 
 def disk(app, doc, values, cuts, fixed, rims, axis, binding, measured, *, complete, original):
-    _check_features(app, doc, rims, complete)
+    _check_features(app, doc, [*cuts, *fixed], rims, complete)
     observed, handles = observe_part_faces_with_handles(app, doc)
     require(observed["ok"], str(observed.get("error", "incomplete faces")))
     rows = observed["faces"]

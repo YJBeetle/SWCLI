@@ -112,16 +112,22 @@ class PublicRim(unittest.TestCase):
         for i in range(1, 7):
             a = i*math.tau/7
             x, y = 2+11*math.cos(a)-3*math.sin(a), 1+11*math.sin(a)+3*math.cos(a)
-            edges = [test_rim_pattern_probe.circle(x, y, z, 1) for z in (0, 6)]
-            for cap, row, edge in zip(disk.handles[-2:], disk.rows[-2:], edges):
-                cap.face.GetEdges.append(edge)
-                cap.face.GetEdgeCount += 1
-                row["area_mm2"] -= math.pi
-            disk.handles.insert(-2, NS(face=NS(GetEdges=edges, GetEdgeCount=2), body=t.body))
-            row = deepcopy(disk.rows[1])
-            row["surface_geometry"]["cylinder"]["axis_point_mm"] = [x, y, 0]
-            disk.rows.insert(-2, row)
-            disk.volume -= 6*math.pi
+            self.add_bore(disk, x, y, 1)
+
+    def add_bore(self, disk, x, y, radius):
+        edges = [test_rim_pattern_probe.circle(x, y, z, radius) for z in (0, 6)]
+        area = math.pi * radius**2
+        for cap, row, edge in zip(disk.handles[-2:], disk.rows[-2:], edges):
+            cap.face.GetEdges.append(edge)
+            cap.face.GetEdgeCount += 1
+            row["area_mm2"] -= area
+        wall = NS(GetEdges=edges, GetEdgeCount=2)
+        disk.handles.insert(-2, NS(face=wall, body=self.t.body))
+        disk.rows.insert(-2, dict(surface_kind="cylinder", area_mm2=math.tau*radius*6,
+                                  surface_geometry={"cylinder": dict(axis_point_mm=[x, y, 0],
+                                                                      radius_mm=radius, axis_direction=(0, 0, 1))}))
+        disk.volume -= 6*area
+        return NS(GetFaces=[wall])
 
     def test_two_cuts_read_and_create(self):
         self.two_cuts()
@@ -232,6 +238,45 @@ class PublicRim(unittest.TestCase):
 
     def test_mixed_create_and_verify_bind_both_rims(self):
         self.mixed()
+        self.check_mixed()
+
+    def add_cut(self, feature_id, distance, radius, *, stationary=False):
+        t = self.t
+        cut = NS(GetTypeName2="Cut", GetFaceCount=1, GetDefinition=t.seeds[0].GetDefinition)
+        cut.Select2 = lambda append, mark: t.choose(mark, cut)
+        t.registry[feature_id] = cut
+        t.tree.append(cut)
+        if stationary:
+            t.values["stationary_ids"] = [feature_id]
+        else:
+            t.values["seed_ids"].insert(0, feature_id)
+            t.data.GetPatternFeatureCount += 1
+            t.data.PatternFeatureArray.insert(0, cut)
+        for count, disk in self.disks.items():
+            for i in range(1 if stationary else count or 1):
+                a = i*math.tau/7
+                bore = self.add_bore(disk, 2-distance*math.sin(a), 1+distance*math.cos(a), radius)
+                if i == 0:
+                    disk.cuts.append(bore)
+        t.seeds.append(cut)
+
+    def test_explicit_mixed_create_and_verify_with_plain_and_stationary_cuts(self):
+        self.mixed()
+        self.t.values["fillet_cut_id"] = "f-000003"
+        self.add_cut("f-000007", 16, .75)
+        self.add_cut("f-000008", 0, .5, stationary=True)
+        self.check_mixed()
+
+    def test_explicit_mixed_rejects_wrong_owner_among_three_before_write(self):
+        self.mixed()
+        self.t.values["fillet_cut_id"] = "f-000007"
+        self.add_cut("f-000007", 16, .75)
+        result = self.t.invoke()
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["mutation"]["attempted"])
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def check_mixed(self):
         t = self.t
         for operation in radial.OPERATIONS:
             if operation == radial.VERIFY:
@@ -247,6 +292,9 @@ class PublicRim(unittest.TestCase):
             self.assertEqual(verification["fillet"]["cut_id"], "f-000003")
             self.assertEqual(len(verification["chamfer"]["cones"]), 7)
             self.assertEqual(len(verification["fillet"]["rounds"]), 7)
+            self.assertEqual(len(verification["holes"]), 7*len(t.values["seed_ids"]))
+            if "stationary_ids" in t.values:
+                self.assertEqual(verification["stationary_holes"], [dict(center_mm=[2, 1, 0], radius_mm=.5)])
             request, reply = test_radial_pattern.example(operation)
             request["parameters"] = t.values
             original = reply["result"]
@@ -428,6 +476,53 @@ class PublicRim(unittest.TestCase):
 
 
 class Routes(unittest.TestCase):
+    def test_rim_owner_count_and_face_limit(self):
+        one = dict(PARAMS, chamfer_cut_id="f-000002")
+        eight = dict(one, seed_ids=["f-000002", *(f"f-{i:06}" for i in range(20, 27))],
+                     total_instances=6, fillet_id="f-000006", fillet_cut_id="f-000026")
+        for params in (one, eight):
+            validate_operation_request(radial.CREATE, params, **CONTEXT)
+        with self.assertRaisesRegex(ValueError, "64 faces"):
+            validate_operation_request(radial.CREATE, dict(eight, total_instances=7), **CONTEXT)
+
+    def test_explicit_owner_routes_and_preflight(self):
+        values = dict(PARAMS, seed_ids=["f-000007", "f-000003", "f-000002"], stationary_ids=["f-000008"],
+                      chamfer_cut_id="f-000002", fillet_id="f-000006", fillet_cut_id="f-000003")
+        for operation in radial.OPERATIONS:
+            params = dict(values, feature_id="f-000004") if operation == radial.VERIFY else values
+            validate_operation_request(operation, params, **CONTEXT)
+            self.assertEqual(radial.rim_owners(params), {"chamfer": 2, "fillet": 1})
+            for key in ("chamfer_id", "fillet_id", "chamfer_cut_id", "fillet_cut_id"):
+                with self.subTest(operation=operation, omitted=key), self.assertRaises(ValueError):
+                    validate_operation_request(operation, {k: v for k, v in params.items() if k != key}, **CONTEXT)
+            for owner in (params["chamfer_cut_id"], "f-000008", "f-000009"):
+                with self.assertRaises(ValueError):
+                    validate_operation_request(operation, dict(params, fillet_cut_id=owner), **CONTEXT)
+            with self.assertRaises(ValueError):
+                validate_operation_request(operation, dict(params, total_instances=13), **CONTEXT)
+            argv = ["--request-id", REQUEST_ID, "feature", operation.split(".")[1]]
+            if operation == radial.VERIFY:
+                argv.append(params["feature_id"])
+            argv += ["--axis-id", params["axis_id"], "--geometry-pattern", "on", "--total-instances", "7",
+                     "--document", CONTEXT["document_id"], "--if-update-stamp", "12", "--lease", CONTEXT["lease_id"],
+                     "--json", "--stationary-id", "f-000008"]
+            for key in ("chamfer_id", "chamfer_cut_id", "fillet_id", "fillet_cut_id"):
+                argv += ["--"+key.replace("_", "-"), params[key]]
+            for seed in params["seed_ids"]:
+                argv += ["--seed-id", seed]
+            for route in ("cli", "mcp", "sdk.client"):
+                with patch("swcli."+route+".call_daemon", side_effect=stale_reply) as wire:
+                    if route == "cli":
+                        with redirect_stdout(io.StringIO()):
+                            self.assertEqual(cli.main(argv), 1)
+                    elif route == "mcp":
+                        DaemonBridge().call("execute", dict(operation=operation, parameters=params,
+                                                           request_id=REQUEST_ID, **CONTEXT))
+                    else:
+                        Client().execute(operation, params, **CONTEXT, request_id=REQUEST_ID)
+                    wire.assert_called_once()
+                    self.assertEqual(wire.call_args.args, (operation, params))
+
     def test_contracts(self):
         for operation in radial.OPERATIONS:
             for multi in (False, True):
@@ -447,7 +542,7 @@ class Routes(unittest.TestCase):
         if multi:
             params.pop("stationary_ids")
             params.update(seed_ids=["f-000002", "f-000003"], chamfer_cut_id="f-000002")
-            for bad in (dict(chamfer_cut_id="f-000004"), dict(seed_ids=["f-000002"]), dict(total_instances=21)):
+            for bad in (dict(chamfer_cut_id="f-000004"), dict(seed_ids=["f-000003"]), dict(total_instances=21)):
                 with self.assertRaises(ValueError):
                     validate_operation_request(operation, dict(params, **bad), **CONTEXT)
             args += ["--chamfer-cut-id", "f-000002"]

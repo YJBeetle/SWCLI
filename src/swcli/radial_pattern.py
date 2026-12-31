@@ -11,18 +11,22 @@ PARAMETERS = {
     "geometry_pattern": {"type": "boolean"},
     "total_instances": {"type": "integer", "minimum": 2, "maximum": 60},
 }
-OPTIONS = {"stationary_ids": PARAMETERS["seed_ids"], "chamfer_id": FEATURE, "chamfer_cut_id": FEATURE, "fillet_id": FEATURE}
+OPTIONS = {
+    "stationary_ids": PARAMETERS["seed_ids"],
+    "chamfer_id": FEATURE, "chamfer_cut_id": FEATURE,
+    "fillet_id": FEATURE, "fillet_cut_id": FEATURE,
+}
 DESCRIPTION = ("Full turn on one cylindrical disk. Axis is a registered RefAxis parallel to the holes "
                "or the outer cylindrical face. Supply 1–8 distinct through-all Cut seeds, 2–60 "
                "instances including seeds. Explicitly list up to 8 other through-all Cuts in stationary_ids "
                "to keep their holes fixed. Account for every Cut; maximum 60 holes including fixed holes. "
-               "Explicit geometry pattern switch. To repeat one Cut with its upper rim chamfer, supply "
-               "the Cut in seed_ids and a separate chamfer_id. For two Cuts, also name the one "
-               "owning the rim via chamfer_cut_id. Requires a saved clean Z disk alone "
-               "in a hidden session, outer cylinder, geometry pattern on and at most 64 faces. "
-               "Supply fillet_id for one Cut with a constant-radius upper rim fillet. "
-               "Supply both rim IDs with two Cuts and chamfer_cut_id to repeat the chamfer on "
-               "the named Cut and the fillet on the other Cut. "
+               "Explicit geometry pattern switch. To repeat an upper rim chamfer or constant-radius "
+               "fillet, supply chamfer_id or fillet_id and identify its owning seed with "
+               "chamfer_cut_id or fillet_cut_id. Each rim must belong to a different Cut. "
+               "A sole Cut can omit its owner ID. With two Cuts and both rim IDs, naming only the "
+               "chamfer owner still assigns the fillet to the other Cut. Rim patterns require a "
+               "saved clean Z disk alone in a hidden session, outer cylinder, geometry pattern on "
+               "and at most 64 faces. "
                "Open writable for creation or read-only for verification. ")
 DESCRIPTIONS = {
     CREATE: DESCRIPTION + "Create once on the active writable part. Save separately. To include one "
@@ -85,10 +89,22 @@ def require(condition, message):
 def rim_owners(values):
     """Map each requested upper rim to its index in the Cut seed list."""
     owners = {}
-    if "chamfer_id" in values:
-        owners["chamfer"] = values["seed_ids"].index(values["chamfer_cut_id"]) if "chamfer_cut_id" in values else 0
-    if "fillet_id" in values:
-        owners["fillet"] = 1-owners["chamfer"] if "chamfer" in owners else 0
+    seeds = values["seed_ids"]
+    for kind in ("chamfer", "fillet"):
+        owner_key = kind + "_cut_id"
+        if kind + "_id" not in values:
+            require(owner_key not in values, owner_key + " requires " + kind + "_id")
+            continue
+        if owner_key in values:
+            require(values[owner_key] in seeds, owner_key + " must identify a Cut seed")
+            owners[kind] = seeds.index(values[owner_key])
+        elif len(seeds) == 1:
+            owners[kind] = 0
+        elif kind == "fillet" and len(seeds) == 2 and "chamfer" in owners:
+            owners[kind] = 1 - owners["chamfer"]
+        else:
+            raise ValueError(owner_key + " is required with multiple Cut seeds")
+    require(len(set(owners.values())) == len(owners), "each rim must bind a different Cut seed")
     return owners
 
 
@@ -103,17 +119,13 @@ def check_request(values):
     keys = [values["axis_id"], *seeds, *fixed]
     if "feature_id" in values:
         keys.append(values["feature_id"])
-    if "chamfer_cut_id" in values:
-        require("chamfer_id" in values and len(seeds) == 2 and values["chamfer_cut_id"] in seeds,
-                "chamfer_cut_id must identify one of two Cut seeds with a chamfer")
     rims = rim_owners(values)
     if rims:
         keys.extend(values[kind+"_id"] for kind in rims)
-        require(len(seeds) == (2 if "chamfer_cut_id" in values else 1) and len(rims) <= len(seeds)
-                and "simple_hole_id" not in values
+        require("simple_hole_id" not in values
                 and type(values["axis_id"]) is str and values["axis_id"].startswith("e-")
                 and values["geometry_pattern"] is True and 3+(len(seeds)+len(rims))*n+len(fixed) <= 64,
-                "rim pattern requires one Cut or an explicit chamfer parent among two, outer cylinder, geometry on and at most 64 faces")
+                "rim pattern requires through-all Cuts, outer cylinder, geometry on and at most 64 faces")
     require(all(type(k) is str for k in keys) and len(set(keys)) == len(keys) and type(values["geometry_pattern"]) is bool,
             "distinct axis, seeds, stationary cuts and pattern and boolean geometry_pattern required")
     if "simple_hole_id" in values:
@@ -301,11 +313,7 @@ def validate_reply(name, response, request):
     result = response["result"]
     validate_operation_result(name, result)
     require(result["ok"] is response["success"] and result["session_id"] == request["session_id"]
-            and ("stationary_ids" in result) == ("stationary_ids" in request["parameters"])
-            and ("chamfer_cut_id" in result) == ("chamfer_cut_id" in request["parameters"])
-            and ("fillet_id" in result) == ("fillet_id" in request["parameters"])
-            and ("chamfer_id" in result) == ("chamfer_id" in request["parameters"])
-            and ("simple_hole_id" in result) == ("simple_hole_id" in request["parameters"])
+            and all((key in result) == (key in request["parameters"]) for key in (*OPTIONS, "simple_hole_id"))
             and all(result[k] == v for k, v in request["parameters"].items()), "wrong pattern reply")
     if result["ok"] or "document" in result:
         require(result["document"]["document_id"] == request["document_id"], "wrong pattern document")

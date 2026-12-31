@@ -1540,9 +1540,10 @@ def build_parser() -> argparse.ArgumentParser:
             radial.add_argument("feature_id", help="registered circular pattern")
         else:
             radial.add_argument("--simple-hole-id", help="explicitly identify the one SketchHole among --seed-id values")
-        radial.add_argument("--fillet-id", help="constant-radius upper rim fillet; with a chamfer, binds the other Cut")
+        radial.add_argument("--fillet-id", help="dependent constant-radius upper-rim fillet")
+        radial.add_argument("--fillet-cut-id", help="identify the filleted Cut among --seed-id values")
         radial.add_argument("--chamfer-id", help="dependent upper-rim chamfer for one Cut seed")
-        radial.add_argument("--chamfer-cut-id", help="identify the chamfered Cut among two --seed-id values")
+        radial.add_argument("--chamfer-cut-id", help="identify the chamfered Cut among --seed-id values")
         radial.add_argument("--axis-id", required=True, help="RefAxis feature or outer cylinder face")
         radial.add_argument("--seed-id", action="append", dest="seed_ids", required=True)
         radial.add_argument("--stationary-id", action="append", dest="stationary_ids",
@@ -2999,16 +3000,10 @@ def _typed_operation(
                 **({"reopen_sha256": args.reopen_sha256} if args.reopen_sha256 is not None else {})),
                 args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command in ("radial-pattern", "verify-radial-pattern"):
+        from .radial_pattern import OPTIONS
         params = dict(axis_id=args.axis_id, seed_ids=args.seed_ids, total_instances=args.total_instances,
                       geometry_pattern=args.geometry_pattern == "on")
-        if args.fillet_id is not None:
-            params["fillet_id"] = args.fillet_id
-        if args.chamfer_id is not None:
-            params["chamfer_id"] = args.chamfer_id
-        if args.chamfer_cut_id is not None:
-            params["chamfer_cut_id"] = args.chamfer_cut_id
-        if args.stationary_ids is not None:
-            params["stationary_ids"] = args.stationary_ids
+        params.update({key: getattr(args, key) for key in OPTIONS if getattr(args, key) is not None})
         if args.feature_command == "verify-radial-pattern":
             params["feature_id"] = args.feature_id
         elif args.simple_hole_id is not None:
