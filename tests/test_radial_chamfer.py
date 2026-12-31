@@ -152,7 +152,7 @@ class PublicRim(unittest.TestCase):
                             dict(center_mm=[12.1, 0, 0], radius_mm=1)], total_instances=2)
         self.assertEqual(len(radial.plan(proof)), 4)
         with self.assertRaisesRegex(ValueError, "overlap"):
-            radial.cone_plan(proof, .5, 1)
+            radial.rim_plan(proof, {1: (.5, False)})
 
     def fillet(self):
         self.t.values["fillet_id"] = self.t.values.pop("chamfer_id")
@@ -177,6 +177,120 @@ class PublicRim(unittest.TestCase):
     def test_fillet_create_and_read_contract(self):
         self.fillet()
         self.contract("fillet", "radius_mm", "rounds")
+
+    def mixed(self):
+        self.two_cuts()
+        t = self.t
+        t.values["fillet_id"] = "f-000006"
+        self.round_settings = NS(
+            Type=0, ConicTypeForCrossSectionProfile=0, GetLoopCount=0, GetFeatureCount=0,
+            GetHoldLineCount=0, GetSetbackVerticesCount=0, GetEdgeCount=1, GetFaceCount=lambda _: 0,
+            DefaultRadius=.0004, PropagateToTangentFaces=False, AsymmetricFillet=False, IsMultipleRadius=False,
+            ConstantWidth=False, CurvatureContinuous=False, EnablePartialEdgeParameters=False,
+            AccessSelections=Mock(side_effect=self.access),
+            ReleaseSelectionAccess=Mock(spec=self.release, side_effect=self.release),
+            Edges=[self.disks[0].cuts[1].GetFaces[0].GetEdges[1]])
+        self.round = rounded = NS(GetTypeName2="Fillet", GetDefinition=self.round_settings,
+                                  Select2=lambda append, mark: t.choose(mark, rounded))
+        t.registry[t.values["fillet_id"]] = rounded
+        t.tree.insert(2, rounded)
+        t.data.GetPatternFeatureCount = 4
+        t.data.PatternFeatureArray = [self.bevel, t.seeds[1], rounded, t.seeds[0]]
+        for n in (1, 7):
+            g = self.disks[n]
+            for row, h in list(zip(g.rows, g.handles)):
+                cylinder = row["surface_geometry"].get("cylinder")
+                if not cylinder or cylinder["radius_mm"] != 1:
+                    continue
+                x, y, _ = cylinder["axis_point_mm"]
+                upper = h.face.GetEdges[1]
+                trim = test_rim_pattern_probe.circle(x, y, 5.6, 1)
+                h.face.GetEdges[1] = trim
+                row["area_mm2"] -= math.tau*.4
+                upper.radius_mm = 1.4
+                surface = NS(IsTorus=True, TorusParams=[x/1000, y/1000, .0056, 0, 0, -1, .0014, .0004])
+                face = NS(GetSurface=surface, GetEdges=[trim, upper], GetEdgeCount=2)
+                g.rows[-1]["area_mm2"] -= math.pi*(1.4**2-1)
+                g.rows.insert(-2, dict(surface_kind="unclassified", surface_geometry=dict(available=False),
+                                       area_mm2=math.tau*.4*(1.4*math.pi/2-.4)))
+                g.handles.insert(-2, NS(face=face, body=t.body))
+                g.volume -= math.tau*.4**2*(1.4*(1-math.pi/4)-.4/6)
+                if h.face is g.cuts[1].GetFaces[0]:
+                    g.rounded = face
+
+        def observe(*args):
+            rows, handles = self.observe(*args)
+            disk = self.disk()
+            if disk is not self.disks[0]:
+                self.round.GetFaceCount = 1
+                self.round.GetFaces = [disk.rounded]
+            return rows, handles
+
+        p = patch.object(rim, "observe_part_faces_with_handles", side_effect=observe)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_mixed_create_and_verify_bind_both_rims(self):
+        self.mixed()
+        t = self.t
+        for operation in radial.OPERATIONS:
+            if operation == radial.VERIFY:
+                t.doc.IsOpenedReadOnly = True
+                t.doc.GetSaveFlag = False
+                t.values["feature_id"] = "f-000004"
+                t.ctx.operation = operation
+                t.ctx.expected_update_stamp = t.doc.GetUpdateStamp
+            result = t.invoke()
+            self.assertTrue(result["ok"], result.get("error"))
+            verification = result["verification"]
+            self.assertEqual(verification["chamfer"]["cut_id"], "f-000002")
+            self.assertEqual(verification["fillet"]["cut_id"], "f-000003")
+            self.assertEqual(len(verification["chamfer"]["cones"]), 7)
+            self.assertEqual(len(verification["fillet"]["rounds"]), 7)
+            request, reply = test_radial_pattern.example(operation)
+            request["parameters"] = t.values
+            original = reply["result"]
+            original.update({k: deepcopy(v) for k, v in result.items() if k != "document"})
+            original["document"].update(path=t.doc.GetPathName, modified=t.doc.GetSaveFlag,
+                                        update_stamp=t.doc.GetUpdateStamp)
+            radial.validate_reply(operation, reply, request)
+            for key, value in (("cut_id", "f-000002"), ("radius_mm", .5)):
+                with patch.dict(original["verification"]["fillet"], {key: value}):
+                    with self.assertRaises(OperationResultInvalid):
+                        radial.validate_reply(operation, reply, request)
+        t.manager.CreateFeature.assert_called_once()
+        self.assertEqual(self.settings.ReleaseSelectionAccess.call_count, 2)
+        self.assertEqual(self.round_settings.ReleaseSelectionAccess.call_count, 2)
+
+    def test_mixed_second_wrong_definition_releases_without_creation(self):
+        self.mixed()
+        self.round_settings.Edges = self.settings.Edges
+        result = self.t.invoke()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["mutation"]["selection_access_attempted"])
+        self.settings.ReleaseSelectionAccess.assert_called_once()
+        self.round_settings.ReleaseSelectionAccess.assert_called_once()
+        self.t.manager.CreateFeature.assert_not_called()
+
+    def test_mixed_wrong_native_seed_membership_stops_after_single_creation(self):
+        self.mixed()
+        self.t.data.PatternFeatureArray[2] = self.bevel
+        result = self.t.invoke()
+        self.assertFalse(result["ok"])
+        self.assertIn("membership", result["error"]["message"])
+        self.assertTrue(result["mutation"]["creation_returned"])
+        self.t.data.ReleaseSelectionAccess.assert_called_once()
+        self.t.manager.CreateFeature.assert_called_once()
+
+    def test_mixed_both_enlarged_mouths_must_clear(self):
+        proof = dict(axis_mm=[0, 0, 0], disk_mm=[0, 0, 0], normal=[0, 0, 1],
+                     radius_mm=30, depth_mm=6, total_instances=2, seeds=[
+                         dict(center_mm=[10, 0, 0], radius_mm=1),
+                         dict(center_mm=[12.8, 0, 0], radius_mm=1)])
+        self.assertEqual(len(radial.rim_plan(proof, {0: (.5, False)})[0]), 2)
+        self.assertEqual(len(radial.rim_plan(proof, {1: (.5, True)})[1]), 2)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            radial.rim_plan(proof, {0: (.5, False), 1: (.5, True)})
 
     def test_fillet_wrong_original_edge(self):
         self.fillet()
@@ -251,7 +365,7 @@ class PublicRim(unittest.TestCase):
                      seeds=[dict(center_mm=[-2, 21, 0], radius_mm=1.5)], total_instances=30)
         self.assertEqual(len(radial.plan(proof)), 30)
         with self.assertRaisesRegex(ValueError, "overlap"):
-            radial.cone_plan(proof, .7)
+            radial.rim_plan(proof, {0: (.7, False)})
 
     def test_unverified_equal_distance_mode_releases_without_creating(self):
         self.settings.EqualDistance = True
@@ -320,11 +434,15 @@ class Routes(unittest.TestCase):
                 self.route(operation, multi)
 
             self.route(operation, False, rounded=True)
+            self.route(operation, True, rounded=True)
 
     def route(self, operation, multi, rounded=False):
         args = ["--request-id", REQUEST_ID, "feature", operation.split(".")[1]]
         params = deepcopy(PARAMS)
-        if rounded:
+        if rounded and multi:
+            params["fillet_id"] = "f-000006"
+            args += ["--fillet-id", "f-000006"]
+        elif rounded:
             params["fillet_id"] = params.pop("chamfer_id")
         if multi:
             params.pop("stationary_ids")
@@ -336,6 +454,13 @@ class Routes(unittest.TestCase):
         if operation == radial.VERIFY:
             params["feature_id"] = "f-000004"
             args.append(params["feature_id"])
+        if rounded and multi:
+            for bad in (dict(fillet_id=params["chamfer_id"]), dict(total_instances=16)):
+                with self.assertRaises(ValueError):
+                    validate_operation_request(operation, dict(params, **bad), **CONTEXT)
+            missing_owner = {k: v for k, v in params.items() if k != "chamfer_cut_id"}
+            with self.assertRaises(ValueError):
+                validate_operation_request(operation, missing_owner, **CONTEXT)
         for bad in (dict(geometry_pattern=False), dict(seed_ids=["f-000001", "f-000003"]),
                     dict(simple_hole_id="f-000002"), dict(chamfer_id="f-000003"),
                     dict(axis_id="f-000007"), dict(total_instances=31)):
@@ -343,7 +468,7 @@ class Routes(unittest.TestCase):
                 validate_operation_request(operation, dict(params, **bad), **CONTEXT)
         args += ["--axis-id", params["axis_id"], "--seed-id", "f-000002",
                  "--seed-id" if multi else "--stationary-id", "f-000003",
-                 "--fillet-id" if rounded else "--chamfer-id", "f-000005", "--geometry-pattern", "on", "--total-instances", "7",
+                 "--fillet-id" if rounded and not multi else "--chamfer-id", "f-000005", "--geometry-pattern", "on", "--total-instances", "7",
                  "--document", CONTEXT["document_id"], "--if-update-stamp", "12",
                  "--lease", CONTEXT["lease_id"], "--json"]
         for route in ("cli", "sdk.client", "mcp"):
@@ -355,6 +480,7 @@ class Routes(unittest.TestCase):
                     DaemonBridge().call("execute", dict(operation=operation, parameters=params,
                                                        request_id=REQUEST_ID, **CONTEXT))
                 else:
-                    Client().execute(operation, params, request_id=REQUEST_ID, **CONTEXT)
+                    method = getattr(Client().feature, operation.split(".")[1].replace("-", "_"))
+                    method(**params, request_id=REQUEST_ID, **CONTEXT)
                 wire.assert_called_once()
                 self.assertEqual(wire.call_args.args, (operation, params))

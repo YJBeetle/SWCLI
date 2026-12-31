@@ -1538,7 +1538,7 @@ def build_parser() -> argparse.ArgumentParser:
             radial.add_argument("feature_id", help="registered circular pattern")
         else:
             radial.add_argument("--simple-hole-id", help="explicitly identify the one SketchHole among --seed-id values")
-        radial.add_argument("--fillet-id", help="constant-radius upper rim fillet of a single Cut seed")
+        radial.add_argument("--fillet-id", help="constant-radius upper rim fillet; with a chamfer, binds the other Cut")
         radial.add_argument("--chamfer-id", help="dependent upper-rim chamfer for one Cut seed")
         radial.add_argument("--chamfer-cut-id", help="identify the chamfered Cut among two --seed-id values")
         radial.add_argument("--axis-id", required=True, help="RefAxis feature or outer cylinder face")

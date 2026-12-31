@@ -20,7 +20,9 @@ DESCRIPTION = ("Full turn on one cylindrical disk. Axis is a registered RefAxis 
                "the Cut in seed_ids and a separate chamfer_id. For two Cuts, also name the one "
                "owning the rim via chamfer_cut_id. Requires a saved clean Z disk alone "
                "in a hidden session, outer cylinder, geometry pattern on and at most 64 faces. "
-               "Alternatively supply fillet_id for one Cut with a constant-radius upper rim fillet. "
+               "Supply fillet_id for one Cut with a constant-radius upper rim fillet. "
+               "Supply both rim IDs with two Cuts and chamfer_cut_id to repeat the chamfer on "
+               "the named Cut and the fillet on the other Cut. "
                "Open writable for creation or read-only for verification. ")
 DESCRIPTIONS = {
     CREATE: DESCRIPTION + "Create once on the active writable part. Save separately. To include one "
@@ -80,6 +82,16 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def rim_owners(values):
+    """Map each requested upper rim to its index in the Cut seed list."""
+    owners = {}
+    if "chamfer_id" in values:
+        owners["chamfer"] = values["seed_ids"].index(values["chamfer_cut_id"]) if "chamfer_cut_id" in values else 0
+    if "fillet_id" in values:
+        owners["fillet"] = 1-owners["chamfer"] if "chamfer" in owners else 0
+    return owners
+
+
 def check_request(values):
     n, seeds = values["total_instances"], values["seed_ids"]
     require(type(seeds) is list and all(type(s) is str for s in seeds), "expected seed ID list")
@@ -91,21 +103,17 @@ def check_request(values):
     keys = [values["axis_id"], *seeds, *fixed]
     if "feature_id" in values:
         keys.append(values["feature_id"])
-    if "fillet_id" in values:
-        keys.append(values["fillet_id"])
-        require(len(seeds) == 1 and "chamfer_id" not in values and "simple_hole_id" not in values
-                and type(values["axis_id"]) is str and values["axis_id"].startswith("e-")
-                and values["geometry_pattern"] is True and 3+2*n+len(fixed) <= 64,
-                "fillet requires one Cut, no chamfer, outer cylinder, geometry on and at most 64 faces")
     if "chamfer_cut_id" in values:
         require("chamfer_id" in values and len(seeds) == 2 and values["chamfer_cut_id"] in seeds,
                 "chamfer_cut_id must identify one of two Cut seeds with a chamfer")
-    if "chamfer_id" in values:
-        keys.append(values["chamfer_id"])
-        require(len(seeds) == (2 if "chamfer_cut_id" in values else 1) and "simple_hole_id" not in values
+    rims = rim_owners(values)
+    if rims:
+        keys.extend(values[kind+"_id"] for kind in rims)
+        require(len(seeds) == (2 if "chamfer_cut_id" in values else 1) and len(rims) <= len(seeds)
+                and "simple_hole_id" not in values
                 and type(values["axis_id"]) is str and values["axis_id"].startswith("e-")
-                and values["geometry_pattern"] is True and 3+(len(seeds)+1)*n+len(fixed) <= 64,
-                "chamfer requires one Cut or an explicit parent among two, outer cylinder, geometry on and at most 64 faces")
+                and values["geometry_pattern"] is True and 3+(len(seeds)+len(rims))*n+len(fixed) <= 64,
+                "rim pattern requires one Cut or an explicit chamfer parent among two, outer cylinder, geometry on and at most 64 faces")
     require(all(type(k) is str for k in keys) and len(set(keys)) == len(keys) and type(values["geometry_pattern"]) is bool,
             "distinct axis, seeds, stationary cuts and pattern and boolean geometry_pattern required")
     if "simple_hole_id" in values:
@@ -183,36 +191,40 @@ def compare(actual, expected):
     require(not rest, "unexpected holes")
 
 
-def cone_plan(proof, distance, index=0, *, rounded=False):
-    """Check full-size mouths against each other, retained holes and the rim."""
-    seed = proof["seeds"][index]
-    require(math.isfinite(distance) and 1e-5 < distance < proof["depth_mm"]-1e-5
-            and math.dist(proof["normal"], [0, 0, 1]) < 1e-8
+def rim_plan(proof, sizes):
+    """Plan all enlarged mouths together, including clearance to retained holes."""
+    require(math.dist(proof["normal"], [0, 0, 1]) < 1e-8
             and math.dist(proof["disk_mm"], proof["axis_mm"]) < 1e-6, "invalid chamfer disk")
-    radius = seed["radius_mm"]
     mouths = proof["seeds"].copy()
-    mouths[index] = dict(seed, radius_mm=radius+distance)
+    areas = {}
+    for index, (distance, rounded) in sizes.items():
+        require(math.isfinite(distance) and 1e-5 < distance < proof["depth_mm"]-1e-5, "invalid rim setback")
+        seed = proof["seeds"][index]
+        radius = seed["radius_mm"]
+        mouths[index] = dict(seed, radius_mm=radius+distance)
+        areas[index] = (math.tau*distance*((radius+distance)*math.pi/2-distance) if rounded
+                        else math.pi*(2*radius+distance)*math.sqrt(2)*distance)
     count = proof["total_instances"]
-    # Rotate both groups together so enlarged rims cannot intersect plain copies.
-    planned = plan(dict(proof, seeds=mouths))[index*count:(index+1)*count]
-    surface = (math.tau*distance*((radius+distance)*math.pi/2-distance) if rounded
-               else math.pi*(2*radius+distance)*math.sqrt(2)*distance)
-    return [dict(center_mm=[*hole["center_mm"][:2], hole["center_mm"][2]+proof["depth_mm"]],
-                 area_mm2=surface) for hole in planned]
+    planned = plan(dict(proof, seeds=mouths))
+    return {index: [dict(center_mm=[*hole["center_mm"][:2], hole["center_mm"][2]+proof["depth_mm"]],
+                         area_mm2=surface) for hole in planned[index*count:(index+1)*count]]
+            for index, surface in areas.items()}
 
 
 def volume(proof, holes):
     value = area(proof, holes)*proof["depth_mm"]
+    copies = len(holes)//len(proof["seeds"])
     if "fillet" in proof:
         d = proof["fillet"]["radius_mm"]
         # Revolve the square less its inner quarter disk about the bore.
-        major = proof["seeds"][0]["radius_mm"]+d
-        value -= math.tau*d*d*(major*(1-math.pi/4)-d/6)*len(holes)
+        seed = proof["seeds"][proof["seed_ids"].index(proof["fillet"]["cut_id"])]
+        major = seed["radius_mm"]+d
+        value -= math.tau*d*d*(major*(1-math.pi/4)-d/6)*copies
     if "chamfer" in proof:
         d = proof["chamfer"]["distance_mm"]
         # Difference between the outer frustum and its through cylinder.
         seed = proof["seeds"][proof["seed_ids"].index(proof["chamfer"]["cut_id"])]
-        value -= math.pi*d*d*(seed["radius_mm"]+d/3)*(len(holes)//len(proof["seeds"]))
+        value -= math.pi*d*d*(seed["radius_mm"]+d/3)*copies
     return value
 
 
@@ -253,26 +265,23 @@ def validate_result(name, result):
                 and hole["feature_id"] in result["seed_ids"], "unsupported simple hole evidence")
         seed = proof["seeds"][result["seed_ids"].index(hole["feature_id"])]
         require(abs(hole["diameter_mm"]-2*seed["radius_mm"]) <= 1e-5, "wrong simple hole diameter")
-    require(("fillet" in proof) == ("fillet_id" in result), "missing or unsolicited rim fillet")
-    if "fillet" in proof:
-        fillet = proof["fillet"]
-        require(fillet["feature_id"] == result["fillet_id"] and fillet["cut_id"] == result["seed_ids"][0]
+    owners = rim_owners(result)
+    require(set(proof) & {"fillet", "chamfer"} == set(owners), "missing or unsolicited rim evidence")
+    sizes = {}
+    for kind, index in owners.items():
+        rim = proof[kind]
+        require(rim["feature_id"] == result[kind+"_id"] and rim["cut_id"] == result["seed_ids"][index]
                 and result["document"]["path"] and result["document"]["modified"] is creating,
-                "fillet does not bind the explicit Cut")
-        expected = cone_plan(proof, fillet["radius_mm"], rounded=True)
-        require(len(expected) == len(fillet["rounds"]) and all(
+                "rim does not bind its Cut")
+        rounded = kind == "fillet"
+        sizes[index] = (rim["radius_mm" if rounded else "distance_mm"], rounded)
+    expected_rims = rim_plan(proof, sizes) if sizes else {}
+    for kind, index in owners.items():
+        expected = expected_rims[index]
+        actual = proof[kind]["rounds" if kind == "fillet" else "cones"]
+        require(len(expected) == len(actual) and all(
             math.dist(a["center_mm"], b["center_mm"]) <= 1e-5 and abs(a["area_mm2"]-b["area_mm2"]) <= 1e-4
-            for a, b in zip(expected, fillet["rounds"])), "wrong toroidal face geometry")
-    require(("chamfer" in proof) == ("chamfer_id" in result), "missing or unsolicited chamfer proof")
-    if "chamfer" in proof:
-        bevel = proof["chamfer"]
-        require(bevel["feature_id"] == result["chamfer_id"] and bevel["cut_id"] == result.get("chamfer_cut_id", result["seed_ids"][0])
-                and result["document"]["path"] and result["document"]["modified"] is creating,
-                "chamfer does not bind the explicit seed pair")
-        expected = cone_plan(proof, bevel["distance_mm"], result["seed_ids"].index(bevel["cut_id"]))
-        require(len(expected) == len(bevel["cones"]) and all(
-            math.dist(a["center_mm"], b["center_mm"]) <= 1e-5 and abs(a["area_mm2"]-b["area_mm2"]) <= 1e-4
-            for a, b in zip(expected, bevel["cones"])), "wrong chamfer cone geometry")
+            for a, b in zip(expected, actual)), "wrong "+kind+" geometry")
     compare(proof["holes"], plan(proof))
     before = proof["seeds"] if creating else proof["holes"]
     for key, holes in (("before_volume_mm3", before), ("after_volume_mm3", proof["holes"])):

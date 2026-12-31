@@ -3,7 +3,7 @@ import math
 from contextlib import contextmanager
 
 from ..cut_end import THROUGH_ALL
-from ..radial_pattern import CREATE, FLAGS, PARAMETERS, area, compare, delta, dot, plan, project, require
+from ..radial_pattern import CREATE, FLAGS, PARAMETERS, area, check_request, compare, delta, dot, plan, project, require, rim_owners
 from . import windows_simple_holes as simple
 from .native_trace import native_call
 from .windows import _com_value as get, _error
@@ -281,6 +281,7 @@ def _definition(app, doc, feature, reference, seeds, settings, result, face):
 
 
 def _run(ctx, values, result):
+    check_request(values)
     app, entry, registry = ctx.app, ctx.entry, ctx.documents
     doc = entry.document
     create = ctx.operation == CREATE
@@ -330,21 +331,20 @@ def _run(ctx, values, result):
         axis = registry.resolve_feature(entry, key)
         reference = capture_verified_reference(app, extension, axis)
     axis_feature = axis if binding is None else None
-    hole = bevel = None
-    rim_kind = "fillet" if "fillet_id" in values else "chamfer"
-    if rim_kind+"_id" in values or "chamfer_cut_id" in values:
+    hole = None
+    rims = {}
+    owners = rim_owners(values)
+    if owners:
         from . import windows_radial_chamfer as rim
-        from ..radial_pattern import check_request
-
-        check_request(values)
-        owner = values["seed_ids"].index(values.get("chamfer_cut_id", values["seed_ids"][0]))
 
         mixed_path = get(doc, "GetPathName")
         require(binding is not None and values["geometry_pattern"] is True
                 and "simple_hole_id" not in values and read_only is (not create) and not initial["modified"]
                 and type(mixed_path) is str and mixed_path.strip(), "unsupported rim pattern context")
-        bevel = registry.resolve_feature(entry, values[rim_kind+"_id"])
-        require(bevel is not None, "missing rim feature")
+        for kind, owner in owners.items():
+            bevel = registry.resolve_feature(entry, values[kind+"_id"])
+            require(bevel is not None, "missing "+kind+" feature")
+            rims[kind] = (owner, bevel)
         guard(True)
         simple._guard(app, doc, write=False)
     elif not create or "simple_hole_id" in values:
@@ -364,19 +364,24 @@ def _run(ctx, values, result):
             simple._guard(app, doc, write=False)
 
     def observe(face, measured, *, complete, original=False):
-        if bevel is not None:
-            return rim.disk(app, doc, values, seeds, owner, stationary, bevel, face, binding, measured,
+        if rims:
+            return rim.disk(app, doc, values, seeds, stationary, rims, face, binding, measured,
                             complete=complete, original=original)
         return _disk(app, doc, values, seeds, stationary, face, binding, measured,
                      complete=complete, original=original)
 
-    native_seeds = seeds if bevel is None else [*seeds, bevel]
+    def observe_rim_definitions(proof, current):
+        for kind, (owner, bevel) in rims.items():
+            current = rim.definition(app, doc, bevel, seeds[owner], kind, proof, result, guard, current)
+        return current
+
+    native_seeds = [*seeds, *(bevel for _, bevel in rims.values())]
     _sources(app, doc, sources, axis_feature, feature, hole=hole)
     result["before_volume_mm3"] = _volume(doc, ctx.operation)
     before = observe(axis, result["before_volume_mm3"], complete=not create, original=True)
     if create and mixed_path is not None:
-        if bevel is not None:
-            stable = rim.definition(app, doc, bevel, seeds[owner], before, result, guard, initial)
+        if rims:
+            stable = observe_rim_definitions(before, initial)
         else:
             stable, previous = _hole_scope(app, doc, hole, 2*before["seeds"][index]["radius_mm"],
                                            guard, initial, result)
@@ -411,8 +416,8 @@ def _run(ctx, values, result):
         current, evidence = _hole_scope(app, doc, hole, 2*before["seeds"][index]["radius_mm"],
                                         guard, current, result)
         require(not create or evidence == previous, "simple hole definition changed during creation")
-    elif bevel is not None and not create:
-        current = rim.definition(app, doc, bevel, seeds[owner], before, result, guard, current)
+    elif rims and not create:
+        current = observe_rim_definitions(before, current)
     result["diagnostics"] = _healthy(doc)
     _sources(app, doc, sources, axis_feature, feature, hole=hole)
     resolved = resolve_verified_reference(extension, reference)
@@ -420,8 +425,8 @@ def _run(ctx, values, result):
         _match(app, axis_feature, resolved, "reference axis")
     result["after_volume_mm3"] = _volume(doc, ctx.operation)
     after = observe(resolved, result["after_volume_mm3"], complete=True)
-    if bevel is not None:
-        after[rim_kind]["released"] = True
+    for kind in rims:
+        after[kind]["released"] = True
     _unchanged(before, after)
     require(guard(False) == current and _count(selection) == 0, "state changed during readback")
     result["verification"] = dict(after, released=True, equal_spacing=True)
