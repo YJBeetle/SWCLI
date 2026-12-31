@@ -9352,6 +9352,7 @@ class _EntityFaceTraceParametersRequired(TypedDict):
 
 
 class EntityFaceTraceParameters(_EntityFaceTraceParametersRequired, total=False):
+    allow_deformation: bool
     require_double_curvature: bool
     bridge_mm: List[float]
     reference: str
@@ -9368,6 +9369,12 @@ class EntityFaceTraceResultSurfaceEvidence(_EntityFaceTraceResultSurfaceEvidence
     native_surface_types: List[Literal[4004, 4005, 4006, 4007, 4008, 4009, 4010]]
 
 
+class EntityFaceTraceResultDeformation(TypedDict):
+    distances_mm: List[float]
+    normal_deltas: List[float]
+    relative_curvature_deltas: List[List[float]]
+
+
 class _EntityFaceTraceResultRequired(TypedDict):
     ok: bool
     action: Literal['entity.face-trace']
@@ -9380,11 +9387,12 @@ class EntityFaceTraceResult(_EntityFaceTraceResultRequired, total=False):
     error: DocumentCreateResultError
     observation: FeatureListResultObservation
     reference: str
-    relation: Literal['capture', 'split', 'merge', 'sampled-split', 'sampled-merge']
+    relation: Literal['capture', 'split', 'merge', 'sampled-split', 'sampled-merge', 'sampled-rebind']
     face_indices: List[int]
     native_status: List[int]
     native_matches: List[int]
     surface_evidence: EntityFaceTraceResultSurfaceEvidence
+    deformation: EntityFaceTraceResultDeformation
 
 
 class EntityEdgePageParameters(TypedDict, total=False):
