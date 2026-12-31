@@ -70,10 +70,10 @@ class SurfaceProof(TestCase):
 
 class PrincipalCurvature(TestCase):
     @staticmethod
-    def measured(raw, sense=False):
-        surface = SimpleNamespace(EvaluateAtPoint=lambda *args: raw)
+    def measured(raw, sense=False, kind=4006, torus=False):
+        surface = SimpleNamespace(Identity=kind, IsSphere=False, IsTorus=torus, EvaluateAtPoint=lambda *args: raw)
         face = SimpleNamespace(GetSurface=lambda: surface, FaceInSurfaceSense=sense)
-        return native._principal(face, dict(point_mm=[0, 0, 0], outward_normal=[0, 0, 1]))
+        return native._principal(face, dict(point_mm=[0, 0, 0], outward_normal=[0, 0, 1]))[1]
 
     def test_units_and_normal_orientation(self):
         values = [0, 0, 1, 1, 0, 0, 0, 1, 0, 2000, -300]
@@ -93,6 +93,7 @@ class PrincipalCurvature(TestCase):
     def test_reject_mode_and_curvature_changes(self):
         whole, split = frame(False), frame(True)
         pairs = [[-.35, 2.], [-.35, 2.]]
+        whole["surface_evidence"][trace.SURFACE_TYPES] = [4006, 4006]
         whole["surface_evidence"][trace.CURVATURE] = pairs
         params = dict(reference=trace.encode(whole), bridge_mm=whole["bridge_mm"], witness_mm=whole["witness_mm"])
         with self.assertRaises(ValueError):
@@ -100,6 +101,7 @@ class PrincipalCurvature(TestCase):
         trace.validate_request(dict(params, require_double_curvature=True))
         with self.assertRaises(ValueError):
             trace.prove(whole, split)
+        split["surface_evidence"][trace.SURFACE_TYPES] = [4006, 4006]
         split["surface_evidence"][trace.CURVATURE] = pairs
         self.assertEqual(trace.prove(whole, split)[0], "sampled-split")
         self.assertEqual(trace.prove(split, whole)[0], "sampled-merge")
@@ -110,3 +112,20 @@ class PrincipalCurvature(TestCase):
             split["surface_evidence"][trace.CURVATURE] = [pairs[0], k]
             with self.assertRaises(ValueError):
                 trace.decode(trace.encode(split))
+
+    def test_native_type_disagreement(self):
+        raw = [0, 0, 1, 1, 0, 0, 0, 1, 0, 2000, -300]
+        for kind, torus in ((4006, True), (4002, False), (True, False), (None, False)):
+            with self.assertRaises(ValueError):
+                self.measured(raw, kind=kind, torus=torus)
+        whole, split = frame(False), frame(True)
+        for data in (whole, split):
+            data["surface_evidence"].update(native_surface_types=[4006, 4006],
+                principal_curvatures_per_mm=[[-.3, 2.], [-.3, 2.]])
+        split["surface_evidence"][trace.SURFACE_TYPES] = [4006, 4005]
+        with self.assertRaisesRegex(ValueError, "surface type changed"):
+            trace.prove(whole, split)
+        for bad in ([4006, 4005], [4006], [4006.0, 4006], [True, True], [4001, 4001]):
+            whole["surface_evidence"][trace.SURFACE_TYPES] = bad
+            with self.assertRaises(ValueError):
+                trace.decode(trace.encode(whole))

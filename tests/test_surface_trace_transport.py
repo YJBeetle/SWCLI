@@ -37,7 +37,7 @@ class SurfaceTraceTransport(unittest.TestCase):
         bridge = [0, 15, 5]
         params = dict(PARAMS, bridge_mm=bridge, require_double_curvature=True)
         plain = dict(normals=[[0, 1, 0], [0, 1, 0]], areas_mm2=[400], bridge_distance_mm=0)
-        curved = dict(plain, principal_curvatures_per_mm=[[0.01, 0.02], [-0.03, -0.01]])
+        curved = dict(plain, native_surface_types=[4006, 4006], principal_curvatures_per_mm=[[0.01, 0.02], [-0.03, -0.01]])
         state = dict(configuration="Default", update_stamp=0, modified=False, editing=False, foreground_present=True)
         doc = dict(document_id=CTX["document_id"], path=r"C:\p.sldprt", title="p.sldprt", type=1,
                    modified=False, update_stamp=0)

@@ -8,6 +8,9 @@ from .topology_face_relations import FaceScope, PlanarFace, prove_face_merge, pr
 from .topology_references import MAX_TOKEN_CHARS, _b64, _unb64, document_path
 
 CURVATURE = "principal_curvatures_per_mm"
+SURFACE_TYPES = "native_surface_types"
+# swSurfaceTypes_e excluding planes, cylinders and cones.
+CURVED_TYPES = (4004, 4005, 4006, 4007, 4008, 4009, 4010)
 MIN_CURVATURE = 1e-8
 HIT_MM = 1e-5
 CLEAR_MM = 1e-3
@@ -44,6 +47,8 @@ def result_fields():
         bridge_distance_mm={"type": "number"},
     ))
     fields["surface_evidence"]["properties"][CURVATURE] = _array(_array({"type": "number"}, 2, 2), 2, 2)
+    fields["surface_evidence"]["properties"][SURFACE_TYPES] = _array(
+        {"type": "integer", "enum": list(CURVED_TYPES)}, 2, 2)
     return fields, required
 
 
@@ -121,12 +126,19 @@ def _check_points(params):
 def _check_surface(data):
     _check_points(data)
     ev = data["surface_evidence"]
-    if type(ev) is not dict or set(ev) - {CURVATURE} != {"areas_mm2", "normals", "bridge_distance_mm"}:
+    if type(ev) is not dict or set(ev) - {CURVATURE, SURFACE_TYPES} != {"areas_mm2", "normals", "bridge_distance_mm"}:
         raise ValueError("missing surface evidence")
     areas, normals, gap = ev["areas_mm2"], ev["normals"], ev["bridge_distance_mm"]
     def finite(x):
         return type(x) in (float, int) and math.isfinite(x)
+    if (SURFACE_TYPES in ev) != (CURVATURE in ev):
+        raise ValueError("principal curvatures require native surface types")
     if CURVATURE in ev:
+        kinds = ev[SURFACE_TYPES]
+        if (type(kinds) is not list or len(kinds) != 2
+                or any(type(k) is not int or k not in CURVED_TYPES for k in kinds)
+                or (len(data["faces"]) == 1 and kinds[0] != kinds[1])):
+            raise ValueError("invalid native surface types")
         pairs = ev[CURVATURE]
         if (type(pairs) is not list or len(pairs) != 2
                 or any(type(pair) is not list or len(pair) != 2
@@ -168,6 +180,8 @@ def _sampled_relation(previous, current):
     a, b = previous["surface_evidence"], current["surface_evidence"]
     if a.keys() != b.keys():
         raise ValueError("curvature mode differs from capture")
+    if a.get(SURFACE_TYPES) != b.get(SURFACE_TYPES):
+        raise ValueError("witness native surface type changed")
     if CURVATURE in a and any(
             not math.isclose(k, other, rel_tol=1e-5, abs_tol=1e-9)
             for x, y in zip(a[CURVATURE], b[CURVATURE]) for k, other in zip(x, y)):

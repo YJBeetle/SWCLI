@@ -7,12 +7,17 @@ from .windows_entity_observation import _identical, classify_surface
 from .windows_multibody_references import confirm_census, observe_census
 from .windows_entity_geometry import _numbers
 from .native_trace import native_call
-from ..face_trace import HIT_MM, CLEAR_MM, CURVATURE, MIN_CURVATURE
+from ..face_trace import HIT_MM, CLEAR_MM, CURVATURE, MIN_CURVATURE, SURFACE_TYPES, CURVED_TYPES
 
 
 def _principal(face, sample):
     """Use the trimmed hit, with signs relative to the outward face normal."""
     surface = _com_value(face, "GetSurface")
+    kind = native_call("surface-trace", "ISurface.Identity", lambda: _com_value(surface, "Identity"))
+    if type(kind) is not int or kind not in CURVED_TYPES:
+        raise ValueError("unrecognized curved surface type")
+    if kind == 4006 and any(_com_value(surface, test) is not False for test in ("IsSphere", "IsTorus")):
+        raise ValueError("inconsistent native spline classification")
     xyz = [x / 1000 for x in sample["point_mm"]]
     raw = native_call("surface-trace", "ISurface.EvaluateAtPoint",
                       lambda: surface.EvaluateAtPoint(*xyz))
@@ -29,7 +34,7 @@ def _principal(face, sample):
     pair = sorted(sign * k / 1000 for k in values[9:])
     if min(map(abs, pair)) <= MIN_CURVATURE:
         raise ValueError("witness requires two nonzero principal curvatures")
-    return pair
+    return kind, pair
 
 
 def observe_surface_samples(app, document, points, bridge, *, require_double_curvature=False):
@@ -67,6 +72,8 @@ def observe_surface_samples(app, document, points, bridge, *, require_double_cur
         raise ValueError("bridge witness still touches the solid")
     evidence = dict(normals=normals, areas_mm2=areas, bridge_distance_mm=gap)
     if require_double_curvature:
-        evidence[CURVATURE] = [_principal(body.faces[index], row) for index, row in zip(indices, samples)]
+        measured = [_principal(body.faces[index], row) for index, row in zip(indices, samples)]
+        evidence[SURFACE_TYPES] = [kind for kind, _ in measured]
+        evidence[CURVATURE] = [pair for _, pair in measured]
     confirm_census(app, census, observe_census(app, document, faces_only=True))
     return body.body, faces, [0, len(faces)-1], evidence
